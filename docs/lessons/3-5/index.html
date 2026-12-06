@@ -96,7 +96,7 @@ pre.code { font-size: 13px; }
     <p class="lead">Мотор з уроку 3.3 крутився з якоюсь швидкістю, а серво має стати на заданий кут і втримати його. Розберемо, що всередині SG90 і чому воно слухає ширину імпульсу, а не заповнення. Порахуємо імпульс і код LEDC без жодної бібліотеки, перевіримо момент і струм, а в ДЗ потенціометр крутитиме вал градус у градус.</p>
     <ul class="chips" aria-label="Про урок">
       <li><span class="chip"><span class="k">≈</span> 35 хв читання</span></li>
-      <li><a class="chip" href="#lab">Потрібно: SG90, потенціометр 10&nbsp;кОм, 470&nbsp;мкФ, MB-102</a></li>
+      <li><a class="chip" href="#lab">Потрібно: SG90, потенціометр 10&nbsp;кОм, 300–470&nbsp;мкФ, MB-102</a></li>
       <li><a class="chip" href="../3-3/">Спершу: урок 3.3 · LEDC</a></li>
       <li><a class="chip" href="../3-2/">Урок 3.2 · калібрування АЦП</a></li>
     </ul>
@@ -486,7 +486,7 @@ int duty = (us * DUTY_FULL + PERIOD_US / 2) / PERIOD_US;</code></pre>
     <p>Потенціометр 10&nbsp;кОм — подільник від 3V3, повзунок на GPIO4 (ADC1_CH3)<sup class="cite" data-fact="s3-adc1-pins"></sup>. Сигнальний (оранжевий) дріт SG90 — на GPIO14: на N16R8 це звичайний вивід, не пов'язаний з PSRAM<sup class="cite" data-fact="wroom-gpio13-14-free"></sup>. Червоний дріт серво — на +5&nbsp;В верхньої шини MB-102, коричневий — на GND. Між +5&nbsp;В і GND — електролітичний конденсатор 470&nbsp;мкФ 16&nbsp;В, смужкою «−» до GND. GND плати з'єднана з GND модуля.</p>
     <figure class="dual wide" id="dual-srv" data-nets="v33=3V3; gpio4=GPIO4 · RP1; gpio14=GPIO14 · сигнал серво; v5=+5 В MB-102; gnd=GND">
       <div class="view" data-view="sch">
-        <svg viewBox="0 0 440 300" role="img" aria-label="Схема: 3V3 плати U1 живить потенціометр RP1 10 кОм, нижній вивід на землю, повзунок на GPIO4. GPIO14 іде на сигнальний вивід S серво M1 SG90. Вивід плюс серво — на +5 В модуля MB-102, мінус — на землю. Між +5 В і землею конденсатор C1 470 мкФ. GND плати і модуля спільна.">
+        <svg viewBox="0 0 440 300" role="img" aria-label="Схема: 3V3 плати U1 живить потенціометр RP1 10 кОм, нижній вивід на землю, повзунок на GPIO4. GPIO14 іде на сигнальний вивід S серво M1 SG90. Вивід плюс серво — на +5 В модуля MB-102, мінус — на землю. Між +5 В і землею конденсатор C1–C4: чотири конденсатори по 100 мкФ паралельно, разом 400 мкФ. GND плати і модуля спільна.">
           <rect class="sch-w" x="6" y="28" width="62" height="252" rx="3"/>
           <text class="sch-ref" x="6" y="18">U1 · ESP32-S3</text>
           <use class="sch-sym net-3v3" data-net="v33" href="#mcu-pin" x="88" y="50" transform="rotate(180 88 50)"/>
@@ -518,8 +518,8 @@ int duty = (us * DUTY_FULL + PERIOD_US / 2) / PERIOD_US;</code></pre>
           <path class="sch-w net-5v" data-net="v5" d="M290 150H390V170"/>
           <use class="sch-sym net-5v" data-net="v5" href="#dot" x="290" y="150"/>
           <use class="sch-sym" href="#cap-pol" x="390" y="170" transform="rotate(90 390 170)"/>
-          <text class="sch-ref" x="404" y="196">C1</text>
-          <text class="sch-val" x="390" y="272" text-anchor="middle">470 мкФ</text>
+          <text class="sch-ref" x="414" y="200">C1–C4</text>
+          <text class="sch-val" x="390" y="272" text-anchor="middle">4 × 100 мкФ</text>
           <path class="sch-w net-gnd" data-net="gnd" d="M320 248V262"/>
           <use class="sch-sym net-gnd" data-net="gnd" href="#gnd" x="320" y="262"/>
           <use class="sch-sym net-gnd" data-net="gnd" href="#gnd" x="390" y="230"/>
@@ -544,8 +544,8 @@ int duty = (us * DUTY_FULL + PERIOD_US / 2) / PERIOD_US;</code></pre>
   <section class="hs" id="lab">
     <h2><span class="n">09</span> Домашнє завдання: ручка і вал, градус у градус</h2>
     <p>Завдання LMS: потенціометр керує положенням вала сервоприводу в пропорції 1:1. Розбіжність кутів повороту серво й потенціометра обрізається, і використовується тільки та частина діапазону, яка збігається. Кут відхилення від крайнього лівого положення логується в консолі. Код і результат — на GitHub, у назві репозиторію, гілки чи коміту — номер модуля й уроку, посилання — у LMS.</p>
-    <p>Потрібно: плата YD-ESP32-S3, макетка, модуль MB-102 і його живлення, потенціометр 10&nbsp;кОм, серво SG90, конденсатор 470&nbsp;мкФ на 16&nbsp;В або більше, дроти. Бажано транспортир (паперовий, з принтера) і мультиметр.</p>
-    <div class="note"><b>Стан коду.</b> Прошивка нижче лежить у репозиторії як проєкт <a href="https://github.com/grok-rs/platformio-projects/tree/main/esp32-s3-servo-pot">esp32-s3-servo-pot</a> (C і Rust на ESP-IDF, однаковий текст у консолі). Обидві версії зібрано без жодного попередження, але <b>не прошито</b>: на платі ми їх ще не запускали, і жодного числа на цій сторінці на платі не виміряно. Якщо щось не збереться або поведеться дивно, напишіть в «Обговоренні».</div>
+    <p>Потрібно: плата YD-ESP32-S3, макетка, модуль MB-102 і його живлення, потенціометр 10&nbsp;кОм, серво SG90, конденсатори 300–470&nbsp;мкФ разом (у нас чотири по 100&nbsp;мкФ паралельно) на 10&nbsp;В або більше, дроти. Бажано транспортир (паперовий, з принтера) і мультиметр.</p>
+    <div class="note"><b>Стан коду.</b> Прошивка нижче лежить у репозиторії як проєкт <a href="https://github.com/grok-rs/platformio-projects/tree/main/esp32-s3-servo-pot">esp32-s3-servo-pot</a> (C і Rust на ESP-IDF, однаковий текст у консолі). Обидві версії зібрано без жодного попередження. <b>C-версію перевірено на платі 6.12.2026</b>: в усіх 1123 рядках лога вал = ручка − 45° з точністю до 1°, вал проходить 0…180°, за вікном — «упор», нерухома ручка 22&nbsp;с не дала жодного рядка (лог і розбір — у README проєкту). Кут транспортиром не міряли; Rust-версію на платі ще не запускали. Якщо щось не збереться або поведеться дивно, напишіть в «Обговоренні».</div>
     <p><b>Як ми розуміємо «1:1 з обрізанням»:</b></p>
     <ul>
       <li>Градус ручки = градус вала. Ручка ходить на ≈270° (<code>POT_DEG</code>; у багатьох 16-мм потенціометрів механічний хід близько 300°, а напруга змінюється на трохи меншому куті — поміряйте свій), серво — на 180°.</li>
@@ -1094,12 +1094,12 @@ document.addEventListener('study:ready', () => {
      top jumper 5 В, bottom jumper OFF (the bottom «+» rail is the 3V3 rail fed from j28). Pot RP1 on the left
      (19/21/23). SG90 above the right end of the board, its connector on three jumpers: brown → top− 57, red → top+ 58,
      orange → f60, and GPIO14 (j47) → j60 along the lane under row j. 5 V crosses the top rail break by a red bridge
-     31 → 33; the right top− half gets GND from a49 (board GND); 470 µF across the top rails at column 38.
+     31 → 33; the right top− half gets GND from a49 (board GND); 3 × 100 µF across the top rails at columns 14, 34, 41, 51 (4 × 100 µF).
      The SG90 is drawn here (kit.js has no servo): body 22,8 × 12,2 mm, ears to 32 mm, at real scale (0,1 mm units).
      ===================================================================== */
   const K = window.Kit, KP = K.P;
   const NETCOL = { 'net-3v3': 'n33', 'net-gnd': 'ngnd', 'net-sig': 'nsig', 'net-sig2': 'nsig2', 'net-5v': 'n5' };
-  const BC = { c0: 28, rp1: 19, sg: 57, cap: 38 };
+  const BC = { c0: 28, rp1: 19, sg: 57, cap: 34 };
   function sg90(parent, x, y) {
     // origin = output shaft centre, body vertical (cable leaves at the bottom)
     const g = mk('g', { transform: `translate(${x} ${y})` }, parent);
@@ -1140,8 +1140,13 @@ document.addEventListener('study:ready', () => {
     };
     // parts
     out.rp1 = K.part('pot', { parent: svg, value: 'B10K', ...H(BC.rp1, 'f'), title: `Потенціометр RP1 10 кОм: виводи f${BC.rp1} (GND), f${BC.rp1 + 2} (повзунок, GPIO4), f${BC.rp1 + 4} (3V3)` });
-    const cp = bb.rail('top', '+', BC.cap);
-    out.cap = K.part('cap-electrolytic', { parent: svg, uf: 470, volts: 16, x: cp.x, y: cp.y, rot: 90, title: `Конденсатор C1 470 мкФ 16 В між верхніми шинами в стовпчику ${BC.cap}: «+» на шині плюс 5 В, «−» на шині мінус` });
+    // four 100 µF in parallel (= 400 µF) across the top rails: column 14 on the left half (fed by MB-102, bridged 31→33),
+    // 34, 41 and 51 on the right (the GND wires at 28 and 49 sit between)
+    out.caps = [14, 34, 41, 51].map((c, i) => {
+      const cp = bb.rail('top', '+', c);
+      return K.part('cap-electrolytic', { parent: svg, uf: 100, volts: 16, x: cp.x, y: cp.y, rot: 90, title: `Конденсатор C${i + 1} 100 мкФ між верхніми шинами в стовпчику ${c}: «+» на шині плюс 5 В, «−» на шині мінус; чотири паралельно = 400 мкФ` });
+    });
+    out.cap = out.caps[0];
     // the servo above the board, its connector on three jumpers
     const pin = (c) => ({ x: H(c, 'a').x, y: bb.rail('top', '+', c).y - KP * 3.2 });
     const conn = mk('g', {}, svg);
