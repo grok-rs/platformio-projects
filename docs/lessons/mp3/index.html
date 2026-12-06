@@ -1,0 +1,1824 @@
+<!doctype html>
+<html lang="uk">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Міні-проєкт 3 · Енкодер, серво, сейф і калькулятор</title>
+<meta name="description" content="Міні-проєкт модуля 3 на ESP32-S3 (ESP-IDF, C і Rust): рефакторинг класного коду «світло → серво» з SMA, а також три завдання на енкодері KY-040 — серво з кроком 8-4-2-1°, кодовий сейф з трьома спробами і реле, калькулятор у консолі з символом \b. Стенд у браузері, скінченні автомати, схема і макетка.">
+<link rel="icon" href="../../favicon.svg" type="image/svg+xml">
+<link rel="icon" href="../../favicon-32.png" sizes="32x32" type="image/png">
+<link rel="apple-touch-icon" href="../../apple-touch-icon.png">
+<link rel="manifest" href="../../manifest.webmanifest">
+<meta name="theme-color" content="#f4f0e8">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Literata:opsz,wght@7..72,600..750&family=Onest:wght@400..700&family=JetBrains+Mono:wght@400..700&display=swap">
+<link rel="stylesheet" href="../../assets/study.css">
+<link rel="stylesheet" href="../../site-nav.css">
+<script src="../../site-theme.js"></script>
+<style>
+/* Page widgets only; colours come from study.css tokens. */
+.svg-t { fill: var(--ink); font: 500 13px var(--f-body); }
+.svg-m { fill: var(--muted); font: 500 13px var(--f-mono); }
+.svg-b { fill: var(--ink); font: 600 14px var(--f-body); }
+.net-in { stroke: var(--teach); color: var(--teach); }
+text.net-in { fill: currentColor; stroke: none; }
+pre.code { font-size: 13px; }
+.seg { display: inline-flex; flex-wrap: wrap; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+.seg button { min-height: 42px; padding: 8px 12px; border: 0; background: var(--panel); color: var(--ink); font: 600 15px var(--f-body); cursor: pointer; }
+.seg button + button { border-left: 1px solid var(--line); }
+.seg button[aria-pressed="true"] { background: var(--accent); color: var(--accent-ink); }
+.tbl-wrap { overflow-x: auto; }
+.tbl-modes { border-collapse: collapse; width: 100%; font-size: 15px; }
+.tbl-modes td, .tbl-modes th { padding: 6px 8px; border-bottom: 1px solid var(--line); text-align: left; vertical-align: top; }
+.tbl-modes code { white-space: nowrap; }
+.fixlist li { margin: 6px 0; }
+.isr-badge { display: inline-block; font: 600 14px var(--f-mono); padding: 2px 8px; border-radius: 6px; border: 1px solid var(--line); }
+
+/* ---------- lab «Стенд у браузері» (#bench) ---------- */
+.bn-grid { display: grid; gap: 14px; grid-template-columns: minmax(0, 1fr); align-items: start; }
+@media (min-width: 900px) { .bn-grid { grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); } }
+#bn-stage svg { border: 1px solid var(--line); border-radius: 10px; background: var(--panel); touch-action: none; }
+#bn-stage svg:focus-visible { outline: 3px solid var(--focus, var(--accent)); outline-offset: 2px; }
+.term-wrap { display: flex; flex-direction: column; min-width: 0; border-radius: 10px; background: #12181c; border: 1px solid var(--line); overflow: hidden; }
+.term-h { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 6px 10px; border-bottom: 1px solid #2a343a; color: #a9b8c0; font: 600 13px var(--f-mono); }
+.term-h label { display: inline-flex; gap: 6px; align-items: center; cursor: pointer; }
+pre.term { flex: 1; margin: 0; padding: 8px 12px; min-height: 230px; max-height: 300px; background: none; border: 0; border-radius: 0; box-shadow: none; color: #9ef0b0; font: 500 14px/1.5 var(--f-mono); white-space: pre-wrap; overflow-y: auto; overflow-x: hidden; word-break: break-all; }
+pre.term .cur { background: #9ef0b0; color: #12181c; }
+.bn-ctl { display: flex; flex-wrap: wrap; gap: 8px 10px; align-items: center; margin: 10px 0 0; }
+.bn-ctl .btn { min-height: 44px; }
+.bn-ctl .swbtn { min-width: 140px; }
+.bn-ctl .swbtn.down { background: var(--accent); color: var(--accent-ink); }
+.bn-ldr { display: none; gap: 10px 16px; flex-wrap: wrap; align-items: center; margin: 10px 0 0; }
+.bn-ldr.on { display: flex; }
+.bn-ldr .lab-range { display: grid; grid-template-columns: auto minmax(140px, 1fr) auto; gap: 8px; align-items: center; flex: 1 1 280px; font-size: 15px; }
+.bn-ldr label.ck { display: inline-flex; gap: 6px; align-items: center; font-size: 15px; }
+
+/* ---------- state machines ---------- */
+.sm-grid { display: grid; gap: 12px; grid-template-columns: minmax(0, 1fr); }
+.sm-grid figure { margin: 0; }
+.sm svg { display: block; width: 100%; height: auto; max-width: 620px; margin-inline: auto; }
+.sm .n rect { fill: var(--panel); stroke: var(--line-strong); stroke-width: 1.5; transition: fill var(--t2, .2s), stroke var(--t2, .2s); }
+.sm .n.on rect { fill: color-mix(in srgb, var(--accent) 22%, var(--panel)); stroke: var(--accent); stroke-width: 3; }
+.sm .n text { fill: var(--ink); font: 600 14px var(--f-body); text-anchor: middle; dominant-baseline: central; }
+.sm .e { fill: none; stroke: var(--muted); stroke-width: 1.6; }
+.sm .l { fill: var(--muted); font: 500 12px var(--f-body); }
+.sm .l.c { text-anchor: middle; }
+
+/* ---------- quadrature widget ---------- */
+#qd-svg { display: block; width: 100%; max-width: 620px; height: auto; margin: 6px auto 0; }
+.qd-row { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; margin: 8px 0; }
+.qd-tbl { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 4px; max-width: 420px; margin: 8px auto 0; font: 500 13px var(--f-mono); }
+.qd-tbl span { padding: 4px 2px; text-align: center; border: 1px solid var(--line); border-radius: 6px; background: var(--panel); }
+.qd-tbl span.p { color: var(--ok); } .qd-tbl span.m { color: var(--bad); }
+.qd-tbl span.hit { outline: 3px solid var(--accent); }
+
+/* ---------- \b widget ---------- */
+.bs-out { display: grid; gap: 8px; grid-template-columns: minmax(0, 1fr); margin: 8px 0; }
+@media (min-width: 700px) { .bs-out { grid-template-columns: 1fr 1fr; } }
+.bs-out pre { margin: 0; min-height: 64px; padding: 8px 12px; border-radius: 8px; background: #12181c; color: #9ef0b0; font: 500 15px/1.5 var(--f-mono); white-space: pre-wrap; word-break: break-all; }
+.bs-out pre .cur { background: #9ef0b0; color: #12181c; }
+.bs-out b { display: block; font-size: 13px; color: var(--muted); margin-bottom: 4px; }
+
+/* ---------- Kit bench ---------- */
+.kit-bench .kb-strip { fill: transparent; stroke-width: 7; stroke-opacity: 0; transition: stroke-opacity var(--t2, .2s); }
+.kit-bench .kb-strip.net-on { stroke-opacity: 1; fill: color-mix(in srgb, currentColor 16%, transparent); }
+.bb-mp3 { display: block; width: 100%; height: auto; margin-inline: auto; }
+
+/* ---------- «Знайди несправність» code panel ---------- */
+.hk-code { margin-top: 8px; border: 1px solid var(--line); border-radius: 8px; background: var(--sunk); overflow: hidden; }
+.hk-h { padding: 5px 12px; border-bottom: 1px solid var(--line); font: 600 13px var(--f-mono); color: var(--muted); }
+.hk-code pre { margin: 0; padding: 8px 0; border: 0; border-radius: 0; background: none; box-shadow: none; max-width: none; color: var(--ink); font: 14px/1.55 var(--f-mono); font-variant-ligatures: none; overflow-x: auto; }
+.hk-l { display: block; padding: 0 12px; border-left: 3px solid transparent; white-space: pre; }
+.hn-stage .hk-l[data-hunt] { border-left-color: var(--line-strong); }
+.hn-stage .hk-l[data-hunt]:hover, .hn-stage .hk-l[data-hunt]:focus-visible { filter: none; background: color-mix(in srgb, var(--focus, var(--accent)) 12%, transparent); }
+.hn-stage .hk-l.hn-hit { filter: none; border-left-color: var(--bad); background: color-mix(in srgb, var(--bad) 14%, transparent); }
+.hn-stage .hk-l.hn-found { filter: none; border-left-color: var(--ok); background: color-mix(in srgb, var(--ok) 16%, transparent); }
+</style>
+</head>
+<body data-lesson="mp3">
+<nav class="site-nav" aria-label="Навігація сайтом" data-page="lesson:mp3">
+  <a class="sn-home" href="../../"><img src="../../favicon.svg" alt="">← Карта курсу</a>
+</nav>
+<main class="hub">
+
+  <!-- ============================================================ 00 header -->
+  <header id="top">
+    <p class="eyebrow">Модуль 3 · Міні-проєкт 3 · ср 25.11</p>
+    <h1>Енкодер, серво, сейф <span>і калькулятор</span></h1>
+    <p class="lead">На занятті ми разом написали «світло → серво»: фоторезистор на GPIO9 повертає вал SG90. Удома цей код треба порефакторити, а потім зробити три пристрої з одним енкодером KY-040 і однією кнопкою: серво з точним кроком, кодовий сейф і калькулятор, що друкує вираз у консолі на місці, символом <code>\b</code>. Усе це — ті самі LEDC, АЦП, опитування і антибрязкіт з уроків 3.1–3.6, складені в скінченні автомати.</p>
+    <ul class="chips" aria-label="Про урок">
+      <li><span class="chip"><span class="k">≈</span> 35 хв читання</span></li>
+      <li><a class="chip" href="#lab">Потрібно: KY-040, SG90, пасивний зумер, 2N2222, модуль реле, BC547B, LDR, MB-102</a></li>
+      <li><a class="chip" href="../3-6/">Спершу: урок 3.6 · енкодер</a></li>
+      <li><a class="chip" href="../3-5/">Урок 3.5 · серво</a></li>
+      <li><a class="chip" href="../mp3-review/">Далі: розбір мініпроєкту, сб 28.11</a></li>
+    </ul>
+    <div class="actions">
+      <a class="btn primary" href="#check">Я це знаю → до самоперевірки</a>
+    </div>
+  </header>
+
+  <!-- ============================================================ lab: bench (not a section.hs: the TOC skips it) -->
+  <section class="lab wide" id="bench" aria-labelledby="bench-h">
+    <header class="lab-head"><h2 id="bench-h">Лабораторія · стенд у браузері</h2><p>Та сама логіка, що в прошивках <code>esp32-s3-encoder-servo</code>: той самий декодер енкодера, ті самі правила й ті самі байти в консолі, разом з <code>\b</code>. Крутіть ручку (тягніть мишею або пальцем, стрілки ← → на клавіатурі, кнопки нижче), натискайте SW коротко або довго.</p></header>
+    <div class="lab-ctl">
+      <div class="seg" role="group" aria-label="Прошивка" id="bn-mode">
+        <button type="button" data-m="servo" aria-pressed="true">1 · Серво</button>
+        <button type="button" data-m="safe" aria-pressed="false">2 · Сейф</button>
+        <button type="button" data-m="calc" aria-pressed="false">3 · Калькулятор</button>
+        <button type="button" data-m="ldr" aria-pressed="false">Класний: світло → серво</button>
+      </div>
+    </div>
+    <div class="lab-stage">
+      <div class="bn-grid">
+        <div id="bn-stage"></div>
+        <div class="term-wrap">
+          <div class="term-h"><span>pio device monitor · 115200</span><label><input type="checkbox" id="bn-raw"> сирі байти</label></div>
+          <pre class="term" id="bn-term" aria-live="polite" aria-label="Консоль плати"></pre>
+        </div>
+      </div>
+      <div class="bn-ctl">
+        <button type="button" class="btn" id="bn-ccw" aria-label="Одне клацання проти годинникової стрілки">⟲ клацання</button>
+        <button type="button" class="btn" id="bn-cw" aria-label="Одне клацання за годинниковою стрілкою">клацання ⟳</button>
+        <button type="button" class="btn" id="bn-fast" title="5 клацань по 25 мс: швидке обертання" aria-label="Швидко: п'ять клацань за годинниковою стрілкою">швидко ⟳⟳</button>
+        <button type="button" class="btn swbtn" id="bn-sw" aria-label="Кнопка енкодера SW: коротко або довго (0,8 с)">SW (тримайте 0,8 с — довге)</button>
+        <button type="button" class="btn ghost" id="bn-rst" title="Кнопка RST на платі: перезапуск прошивки">RST</button>
+        <label class="ck"><input type="checkbox" id="bn-bounce"> брязкіт</label>
+        <label class="ck"><input type="checkbox" id="bn-sound"> звук</label>
+      </div>
+      <div class="bn-ldr" id="bn-ldr">
+        <label class="lab-range">Світло <input type="range" id="bn-lux" min="0" max="100" step="1" value="50" aria-label="Освітлення фоторезистора, відсотків"><output id="bn-lux-out">50 %</output></label>
+        <label class="ck"><input type="checkbox" id="bn-noise" checked> шум ±150 мВ</label>
+        <label class="ck"><input type="checkbox" id="bn-sma" checked> SMA з 8</label>
+      </div>
+    </div>
+    <div class="lab-read">
+      <div><b>Стан автомата</b><output id="bn-st">—</output></div>
+      <div><b>Кут серво</b><output id="bn-ang">90°</output></div>
+      <div><b>Імпульс</b><output id="bn-us">1500 мкс</output></div>
+      <div><b>Заповнення, 14 біт</b><output id="bn-duty">1228</output></div>
+      <div><b>Останні переходи</b><output id="bn-q">—</output></div>
+    </div>
+    <p class="lab-note"><b>Це модель, а не вимір.</b> Тексти, правила й порядок байтів узято з <code>src/*.c</code>; серво повертається з паспортною швидкістю SG90, 0,1&nbsp;с на 60°<sup class="cite" data-fact="sg90-specs"></sup>. Код сейфа на стенді — <code>2580</code>, як <code>SECRET</code> у прошивці. Звук вимкнено за замовчуванням; зумер показано хвилями.</p>
+    <a class="lab-more" href="../3-6/">Енкодер і таблиця переходів з уроку 3.6 →</a>
+    <div class="missions" id="bn-ms"></div>
+  </section>
+
+  <!-- ============================================================ 01 why -->
+  <section class="hs" id="why">
+    <h2><span class="n">01</span> Навіщо це</h2>
+    <p>Модуль 3 дав окремі цеглинки: АЦП з калібруванням, SMA, ШІМ на LEDC, серво, енкодер з антибрязкотом. У справжньому пристрої вони працюють разом в одному циклі, і саме там з'являються нові питання. Як не загубити клацання, поки пищить зумер? Як надрукувати цифру «на місці», а не новим рядком? Як не заплутатися в купі прапорців «уже натиснуто», «вже введено першу цифру»?</p>
+    <p>Відповідь на останнє — <b>скінченний автомат</b>: одна змінна «стан» і ясні правила переходів. Усі три завдання — автомати з двома входами (клацання ±1 і кнопка) і кількома виходами (серво, зумер, реле, консоль).</p>
+    <figure>
+      <svg viewBox="0 0 340 130" role="img" aria-label="Ліворуч два входи: клацання енкодера плюс або мінус один і кнопка. У центрі блок «стан і правила». Праворуч чотири виходи: серво, зумер, реле і консоль.">
+        <defs><marker id="w-arr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="var(--muted)"/></marker></defs>
+        <rect x="6" y="22" width="92" height="30" rx="8" fill="var(--panel)" stroke="var(--line-strong)"/>
+        <text class="svg-t" x="52" y="42" text-anchor="middle">клацання ±1</text>
+        <rect x="6" y="74" width="92" height="30" rx="8" fill="var(--panel)" stroke="var(--line-strong)"/>
+        <text class="svg-t" x="52" y="94" text-anchor="middle">кнопка</text>
+        <path d="M100 37H128M100 89H128" stroke="var(--muted)" stroke-width="2" marker-end="url(#w-arr)"/>
+        <rect x="134" y="30" width="86" height="66" rx="10" fill="var(--panel)" stroke="var(--accent)" stroke-width="2"/>
+        <text class="svg-b" x="177" y="58" text-anchor="middle">стан</text>
+        <text class="svg-m" x="177" y="78" text-anchor="middle">+ правила</text>
+        <path d="M222 63H244" stroke="var(--muted)" stroke-width="2" marker-end="url(#w-arr)"/>
+        <text class="svg-t" x="252" y="24">серво</text>
+        <text class="svg-t" x="252" y="52">зумер</text>
+        <text class="svg-t" x="252" y="80">реле</text>
+        <text class="svg-t" x="252" y="108">консоль</text>
+      </svg>
+      <figcaption>Один цикл раз на 1&nbsp;мс опитує енкодер і кнопку, а автомат вирішує, що змінити на виходах.</figcaption>
+    </figure>
+  </section>
+
+  <!-- ============================================================ 02 goals -->
+  <section class="hs" id="goals">
+    <h2><span class="n">02</span> Після уроку ви зможете</h2>
+    <ul>
+      <li><b>знайти</b> в класному коді неявні помилки (макрос без дужок, ціле ділення, перекручене відображення кутів) і <b>пояснити</b>, чому вони не ламають збірку;</li>
+      <li><b>декодувати</b> KY-040 таблицею переходів так, щоб одне клацання давало рівно ±1 навіть із брязкотом;</li>
+      <li><b>намалювати</b> скінченний автомат для пристрою і <b>перенести</b> його в код без зайвих прапорців;</li>
+      <li><b>друкувати</b> в консоль «на місці» символом <code>\b</code> і знати, де він не спрацює;</li>
+      <li><b>зібрати</b> стенд: серво від 5&nbsp;В MB-102, зумер через ключ, реле через BC547B, усе зі спільною GND.</li>
+    </ul>
+  </section>
+
+  <!-- ============================================================ «Коротко» -->
+  <aside class="tldr" aria-labelledby="tldr-h">
+    <h2 class="tldr-h" id="tldr-h">Коротко</h2>
+    <p class="tldr-time">≈ 12 хв основне · стенд і ДЗ — ще ≈ 3 год</p>
+    <ol>
+      <li>Рефакторинг класного коду: 14 біт LEDC замість 12, формула заповнення без «4095/20», чесні 10…170°, SMA з 8 вимірів, <code>vTaskDelayUntil</code> і один рядок логу на 0,5&nbsp;с. <a href="#poe">→ 05</a></li>
+      <li>Енкодер: опитування раз на 1&nbsp;мс, таблиця 16 переходів, крок лише в стані спокою 11. Брязкіт дає +1 і −1, які взаємно знищуються. <a href="#ideas">→ 04</a></li>
+      <li>Кожне завдання — скінченний автомат: крок 8→4→2→1→8; сейф «цифра → підтвердження → перевірка»; калькулятор «число → дія → число → результат». <a href="#ideas">→ 04</a></li>
+      <li><code>\b</code> лише зсуває курсор на клітинку ліворуч. Щоб стерти довше поле, допишіть пробіли і поверніться ще раз. Рядок без <code>\n</code> треба виштовхнути <code>fflush(stdout)</code>. <a href="#example">→ 06</a></li>
+      <li>Серво живиться від шини 5&nbsp;В MB-102, не від 3V3 плати; 470&nbsp;мкФ на шині і спільна GND. Зумер пасивний: йому потрібна частота з окремого таймера LEDC. <a href="#circuit">→ 08</a></li>
+    </ol>
+  </aside>
+
+  <!-- ============================================================ 03 warm-up -->
+  <section class="hs" id="warmup">
+    <h2><span class="n">03</span> Розминка: згадаймо</h2>
+    <div class="quiz" data-mode="warmup" data-from="auto" data-n="3"></div>
+  </section>
+
+  <!-- ============================================================ 04 ideas -->
+  <section class="hs" id="ideas">
+    <h2><span class="n">04</span> Головні ідеї</h2>
+
+    <article class="idea">
+      <h3>Енкодер: таблиця переходів і стан спокою 11</h3>
+      <p>KY-040 має два контакти, CLK (фаза A) і DT (фаза B), з підтяжками 10&nbsp;кОм на «+»<sup class="cite" data-fact="ky040-module"></sup>. У спокої (у фіксованому положенні, «клацанні») обидва розімкнені: стан 11. За одне клацання вони проходять повний цикл з чотирьох станів: за стрілкою 11 → 01 → 00 → 10 → 11, проти стрілки навпаки.</p>
+      <p>Кожну мілісекунду читаємо обидва виводи і рахуємо індекс <code>(старий&nbsp;&lt;&lt;&nbsp;2)&nbsp;|&nbsp;новий</code>. За ним таблиця з 16 чисел каже: +1, −1 або 0 (стан не змінився чи стрибнув через один, тобто це брязкіт або пропуск). Суму накопичуємо, а крок віддаємо, лише коли енкодер повернувся у 11: сума ≥&nbsp;2 — це +1, ≤&nbsp;−2 — це −1. Брязкіт однієї фази дає по черзі +1 і −1, і вони взаємно знищуються<sup class="cite" data-fact="quad-bounce-cancel"></sup>, тож окремого антибрязкоту для CLK і DT не треба.</p>
+      <div class="panel wide" id="qd">
+        <div class="ph"><h3>Декодер крок за кроком</h3><span class="small">той самий код, що в <code>encoder_step()</code></span></div>
+        <div class="pb">
+          <div class="qd-row">
+            <div class="seg" role="group" aria-label="Напрям" id="qd-dir"><button type="button" data-d="1" aria-pressed="true">за стрілкою</button><button type="button" data-d="-1" aria-pressed="false">проти</button></div>
+            <label class="ck"><input type="checkbox" id="qd-bounce"> брязкіт на кожному фронті</label>
+            <button type="button" class="btn" id="qd-step">Наступний перехід →</button>
+            <button type="button" class="btn ghost" id="qd-reset">↺</button>
+          </div>
+          <svg id="qd-svg" viewBox="0 0 600 170" role="img" aria-label="Часова діаграма двох фаз енкодера, CLK і DT, для одного клацання. Вертикальна риска показує поточний перехід. Під діаграмою сума кроків і результат."></svg>
+          <div class="qd-tbl" id="qd-tbl" aria-label="Таблиця переходів: 16 комірок, індекс старий*4+новий"></div>
+          <p class="calc-out" id="qd-out" aria-live="polite"></p>
+        </div>
+      </div>
+      <p class="key"><b>Головне</b>Крок рахуємо лише в стані спокою 11, а не на кожному фронті. Тоді одне клацання — рівно ±1, а брязкіт і пропущений перехід не дають зайвих кроків.</p>
+    </article>
+
+    <article class="idea">
+      <h3>Скінченний автомат замість купи прапорців</h3>
+      <p>Спершу малюємо стани й переходи, потім пишемо код. Стан — одна змінна (<code>step</code>, <code>pos</code>, <code>stage</code>). Перехід — <code>if</code> на подію «клацання» або «кнопка». Нижче три автомати домашнього завдання; на стенді вгорі активний стан підсвічується.</p>
+      <div class="sm-grid">
+        <figure class="sm" id="sm-servo">
+          <svg viewBox="0 0 400 150" role="img" aria-label="Автомат серво: чотири стани кроку, 8, 4, 2 і 1 градус. Коротке натискання переводить до меншого кроку, з 1 градуса назад до 8. Клацання змінює кут на крок, на краю — писк. Довге натискання ставить кут 90 градусів і крок не змінює.">
+            <defs><marker id="sm-a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="var(--muted)"/></marker></defs>
+            <text class="l" x="8" y="16">клацання: кут ± крок (0…180°, на краю писк) · довге: кут 90°</text>
+            <g class="n" data-st="s8"><rect x="8" y="44" width="70" height="36" rx="18"/><text x="43" y="62">крок 8°</text></g>
+            <g class="n" data-st="s4"><rect x="114" y="44" width="70" height="36" rx="18"/><text x="149" y="62">4°</text></g>
+            <g class="n" data-st="s2"><rect x="220" y="44" width="70" height="36" rx="18"/><text x="255" y="62">2°</text></g>
+            <g class="n" data-st="s1"><rect x="322" y="44" width="70" height="36" rx="18"/><text x="357" y="62">1°</text></g>
+            <path class="e" d="M80 62H110" marker-end="url(#sm-a)"/><path class="e" d="M186 62H216" marker-end="url(#sm-a)"/><path class="e" d="M292 62H318" marker-end="url(#sm-a)"/>
+            <text class="l c" x="96" y="38">кн.</text><text class="l c" x="202" y="38">кн.</text><text class="l c" x="306" y="38">кн.</text>
+            <path class="e" d="M357 82V112H43V86" marker-end="url(#sm-a)"/>
+            <text class="l c" x="200" y="132">кнопка після 1° — знову 8°</text>
+          </svg>
+          <figcaption>Завдання 1. Крок — це стан; кут — просто число, яке клацання змінює.</figcaption>
+        </figure>
+        <figure class="sm" id="sm-safe">
+          <svg viewBox="0 0 420 236" role="img" aria-label="Автомат сейфа. Стан «чекаємо» — перше клацання починає цифру 0 і переводить у «крутимо цифру». Клацання в той самий бік додає одиницю, після 9 знову 0. Клацання в інший бік підтверджує цифру і починає наступну, а після останньої цифри переходить до перевірки. Вірний код — «відчинено», кнопка зачиняє. Невірний код або кнопка під час введення — мінус спроба, повернення до «чекаємо», після третьої — «тривога».">
+            <defs><marker id="sm-b" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="var(--muted)"/></marker></defs>
+            <g class="n" data-st="idle"><rect x="8" y="30" width="104" height="40" rx="20"/><text x="60" y="50">чекаємо</text></g>
+            <g class="n" data-st="digit"><rect x="154" y="30" width="128" height="40" rx="20"/><text x="218" y="50">крутимо цифру</text></g>
+            <g class="n" data-st="check"><rect x="318" y="30" width="94" height="40" rx="20"/><text x="365" y="50">перевірка</text></g>
+            <g class="n" data-st="open"><rect x="318" y="160" width="94" height="40" rx="20"/><text x="365" y="180">відчинено</text></g>
+            <g class="n" data-st="alarm"><rect x="8" y="160" width="104" height="40" rx="20"/><text x="60" y="180">тривога</text></g>
+            <path class="e" d="M112 50H150" marker-end="url(#sm-b)"/><text class="l c" x="134" y="22">клац.</text>
+            <path class="e" d="M200 28C200 2 236 2 236 28" marker-end="url(#sm-b)"/><text class="l" x="244" y="14">той бік: +1, 9→0</text>
+            <path class="e" d="M284 50H314" marker-end="url(#sm-b)"/><text class="l c" x="298" y="86">інший бік</text><text class="l c" x="298" y="100">після N-ї</text>
+            <path class="e" d="M206 72V100H96V74" marker-end="url(#sm-b)"/><text class="l c" x="150" y="92">кнопка</text>
+            <path class="e" d="M340 72V122H60V74" marker-end="url(#sm-b)"/><text class="l c" x="200" y="116">невірно</text>
+            <path class="e" d="M365 72V156" marker-end="url(#sm-b)"/><text class="l" x="372" y="118">вірно</text>
+            <path class="e" d="M36 72V156" marker-end="url(#sm-b)" stroke-dasharray="5 4"/><text class="l" x="44" y="146">3-тя невдача</text>
+            <text class="l" x="130" y="226">«кнопка» і «невірно» — мінус спроба; відчинено → кнопка: зачинити</text>
+          </svg>
+          <figcaption>Завдання 2. «Інший бік до N-ї цифри» — та сама дуга «крутимо цифру»: підтвердили одну і почали наступну з 0.</figcaption>
+        </figure>
+        <figure class="sm" id="sm-calc">
+          <svg viewBox="0 0 420 120" role="img" aria-label="Автомат калькулятора: перше число, кнопка, дія, кнопка, друге число, кнопка — друк результату і повернення до першого числа.">
+            <defs><marker id="sm-c" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="var(--muted)"/></marker></defs>
+            <g class="n" data-st="a"><rect x="8" y="30" width="110" height="40" rx="20"/><text x="63" y="50">перше число</text></g>
+            <g class="n" data-st="op"><rect x="156" y="30" width="100" height="40" rx="20"/><text x="206" y="50">дія + − × ÷</text></g>
+            <g class="n" data-st="b"><rect x="296" y="30" width="116" height="40" rx="20"/><text x="354" y="50">друге число</text></g>
+            <path class="e" d="M120 50H152" marker-end="url(#sm-c)"/><path class="e" d="M258 50H292" marker-end="url(#sm-c)"/>
+            <text class="l c" x="136" y="22">кн.</text><text class="l c" x="275" y="22">кн.</text>
+            <path class="e" d="M354 72V96H63V74" marker-end="url(#sm-c)"/>
+            <text class="l c" x="208" y="112">кнопка: « = результат», новий рядок</text>
+          </svg>
+          <figcaption>Завдання 3. Клацання в кожному стані змінює лише своє поле: число або знак дії.</figcaption>
+        </figure>
+      </div>
+      <p class="key"><b>Головне</b>Якщо в коді з'являється третій булевий прапорець, намалюйте автомат. Зазвичай прапорці зводяться до однієї змінної стану.</p>
+    </article>
+
+    <article class="idea">
+      <h3><code>\b</code>: курсор назад, а не «стерти»</h3>
+      <p>Символ BS (0x08, у C <code>'\b'</code>) у терміналі лише зсуває курсор на одну клітинку ліворуч<sup class="cite" data-fact="mp3-backspace-bs"></sup>. Наступний символ ляже поверх старого. Тому заміна цифри в сейфі — це <code>"\b7"</code>, а коротше поле в калькуляторі (10 → 9) — <code>"\b\b9 \b"</code>: пробіл затирає хвіст, ще один <code>\b</code> повертає курсор.</p>
+      <p>Друге: <code>stdout</code> буферизований, і рядок без <code>\n</code> може застрягти в буфері. Після кожного часткового друку — <code>fflush(stdout)</code> (у Rust — <code>stdout().flush()</code>)<sup class="cite" data-fact="mp3-stdout-buffer"></sup>.</p>
+      <div class="panel wide" id="bs">
+        <div class="ph"><h3>Байти → екран</h3><span class="small">той самий термінал, що на стенді</span></div>
+        <div class="pb">
+          <div class="seg" role="group" aria-label="Приклад" id="bs-pick">
+            <button type="button" data-k="safe" aria-pressed="true">сейф: 0 → 3</button>
+            <button type="button" data-k="pad" aria-pressed="false">10 → 9 з пробілом</button>
+            <button type="button" data-k="nopad" aria-pressed="false">10 → 9 без пробілу</button>
+            <button type="button" data-k="op" aria-pressed="false">«+» → «×»</button>
+          </div>
+          <div class="bs-out">
+            <div><b>Байти, які надіслала плата</b><pre id="bs-raw"></pre></div>
+            <div><b>Що показує термінал</b><pre id="bs-scr"></pre></div>
+          </div>
+          <p class="calc-out" id="bs-note" aria-live="polite"></p>
+        </div>
+      </div>
+      <p><b>Де <code>\b</code> працює.</b> У терміналах: <code>pio device monitor</code> (pyserial miniterm; його типовий фільтр <code>default</code> замінює керівні символи значками, але <code>\r \n \b \t</code> пропускає<sup class="cite" data-fact="mp3-miniterm-default"></sup>), <code>idf.py monitor</code>, picocom, screen, minicom, PuTTY. <b>Де ні:</b> монітор порту Arduino IDE не є терміналом і показує <code>\b</code> як невидимий або дивний символ<sup class="cite" data-fact="mp3-arduino-monitor-bs"></sup>; так само веб-консолі, що просто дописують текст. Ще одна пастка: <code>×</code> і <code>÷</code> займають у UTF-8 по два байти, але одну клітинку екрана, тож назад треба стільки <code>\b</code>, скільки <b>клітинок</b>, а не байтів<sup class="cite" data-fact="mp3-utf8-width"></sup>.</p>
+      <p class="key"><b>Головне</b><code>\b</code> переміщує курсор, а стирає пробіл. Довжину поля рахуйте в клітинках, а після друку без <code>\n</code> викликайте <code>fflush</code>.</p>
+    </article>
+
+    <article class="idea">
+      <h3>Серво: ширина імпульсу → код заповнення</h3>
+      <p>Положення SG90 задає ширина імпульсу, а період 20&nbsp;мс (50&nbsp;Гц) — лише звичай<sup class="cite" data-fact="servo-pulse-width"></sup>. Ми беремо 500&nbsp;мкс = 0° і 2500&nbsp;мкс = 180°, як у класному коді. На 50&nbsp;Гц LEDC S3 дає до 14 біт<sup class="cite" data-fact="idf-ledc-freq-res"></sup>:</p>
+      <p class="formula">duty = t<sub>мкс</sub> × 2<sup>14</sup> / 20&nbsp;000</p>
+      <p>1500&nbsp;мкс → 1228; один код — 1,22&nbsp;мкс, тобто ≈0,11°. У класних 12 бітах код — 4,88&nbsp;мкс, ≈0,44°<sup class="cite" data-fact="lms-err-mp3-12bit"></sup>. Мертва зона SG90 — близько 10&nbsp;мкс<sup class="cite" data-fact="sg90-specs"></sup>, тож вистачило б і 12 біт, але 14 нічого не коштують. Множимо до ділення, щоб не втратити дріб: <code>us * (1 &lt;&lt; 14) / 20000</code>.</p>
+      <p class="key"><b>Головне</b>Одна формула з іменованими константами замість «магічних» 4095/20: зміните частоту чи розрядність — код залишиться правильним.</p>
+    </article>
+
+    <article class="idea">
+      <h3>Пасивний зумер: частота — це нота</h3>
+      <p>Активний зумер пищить сам від постійної напруги; пасивному потрібна змінна, і висота тону дорівнює частоті. Тому зумер сидить на <b>власному таймері</b> LEDC: таймер 0 зайнятий серво на 50&nbsp;Гц, а таймер 1 ми перестроюємо <code>ledc_set_freq()</code> під кожну ноту. Заповнення 50&nbsp;% (512 з 1024) — звук, 0 — тиша. У S3 таймерів чотири, каналів вісім<sup class="cite" data-fact="s3-ledc-timers-channels"></sup>.</p>
+      <p>Короткий писк у завданні 1 не блокує цикл: вмикаємо звук і запам'ятовуємо момент <code>beep_end</code>, а цикл сам вимкне його, коли час мине. Мелодії сейфа блокують навмисно: під час «тривоги» вводити все одно нічого.</p>
+      <p class="key"><b>Головне</b>Один таймер — одна частота. Серво і зумер на одному таймері заважали б одне одному: як LED і мотор в уроці 3.3.</p>
+    </article>
+
+    <article class="idea">
+      <h3>Живлення серво і спільна земля</h3>
+      <p>SG90 розрахований на 4,8–5&nbsp;В<sup class="cite" data-fact="sg90-specs"></sup>, а на старті й під навантаженням бере стрибками сотні міліампер. Від виводу 3V3 плати це просаджує живлення ESP32-S3 аж до скидання детектором brownout (≈2,44&nbsp;В)<sup class="cite" data-fact="s3-brownout-default"></sup>. Тому червоний дріт — на шину 5&nbsp;В модуля MB-102, конденсатор 470&nbsp;мкФ просто в шинах біля серво, а GND плати, MB-102 і серво — спільна. Сигнал 3,3&nbsp;В серво розуміє.</p>
+      <p class="key"><b>Головне</b>Сигнал з плати, енергія з MB-102, земля спільна. Те саме правило, що для мотора і реле.</p>
+    </article>
+  </section>
+
+  <!-- ============================================================ 05 POE -->
+  <section class="hs" id="poe">
+    <h2><span class="n">05</span> Спрогнозуйте → перевірте → поясніть</h2>
+    <p>Усі три питання — про класний код з LMS, який ми рефакторимо. Він збирається без помилок.</p>
+
+    <div class="predict" data-ok="0"
+         data-why="Макрос — це підстановка тексту. <code>SERVO_PERIOD_MS</code> стає <code>1000/50</code> без дужок, і вираз читається як <code>4095 / 1000 / 50</code> = 4 / 50 = <b>0</b> у цілих числах. Заповнення 0 — імпульсів немає, серво «обм'якає». Тому в класі цей рядок і закоментували, а замість нього написали <code>4095 / 20</code>. Ліки: дужки в макросі <code>(1000 / SERVO_FREQ)</code> або <code>static const</code>, а краще — одна формула в мікросекундах.<sup class='cite' data-fact='lms-err-mp3-period-macro'></sup>">
+      <span class="tag">Спрогнозуйте</span>
+      <p><code>#define SERVO_PERIOD_MS 1000/SERVO_FREQ</code> (50 Гц), <code>SERVO_MAX_DUTY</code> = 4095. Скільки дає закоментований рядок <code>(SERVO_MAX_DUTY / SERVO_PERIOD_MS) * val_us / 1000</code> для 1500 мкс?</p>
+      <div class="opts">
+        <button class="opt">0: серво без імпульсів</button>
+        <button class="opt">307: правильний код</button>
+        <button class="opt">Не збереться</button>
+      </div>
+      <div class="fb" aria-live="polite"></div>
+    </div>
+
+    <div class="predict" data-ok="1"
+         data-why="<code>mad_map(10, 10, 170, 500, 2500)</code> = 500 мкс, а 500 мкс у цьому ж коді — це 0°. Тобто «10…170°» лише надруковано: насправді вал ходить усі 0…180°, і межі-«калібрування» не працюють. Правильно: спершу кут 10…170°, потім 0…180° → 500…2500 мкс, тоді 10° = 611 мкс.<sup class='cite' data-fact='lms-err-mp3-deg-map'></sup>">
+      <span class="tag">Спрогнозуйте</span>
+      <p>У класному коді <code>SERVO_MIN_DEG = 10</code>, <code>SERVO_MAX_DEG = 170</code>. У повній темряві (50 мВ) лог пише <code>val_deg = 10</code>. На який кут насправді стане вал?</p>
+      <div class="opts">
+        <button class="opt">10°, як надруковано</button>
+        <button class="opt">0°: 10° відображено в 500 мкс</button>
+        <button class="opt">90°, бо 50 мВ — поза діапазоном</button>
+      </div>
+      <div class="fb" aria-live="polite"></div>
+    </div>
+
+    <div class="predict" data-ok="2"
+         data-why="<code>vTaskDelay(100 мс)</code> відраховує від моменту виклику. До нього цикл ще читає АЦП і друкує п'ять рядків: на 115 200 бод це ≈100 байт, майже 9 мс лише на передачу, якщо UART. Період — 100 мс плюс робота, і він «пливе». <code>vTaskDelayUntil</code> будить у момент «попередній + період», тому похибка не накопичується.<sup class='cite' data-fact='idf-delay-until'></sup>">
+      <span class="tag">Спрогнозуйте</span>
+      <p>Суперцикл: читання АЦП, п'ять <code>printf</code>, <code>ledc_set_duty</code>, потім <code>vTaskDelay(pdMS_TO_TICKS(100))</code>. Скільки разів на секунду оновлюється серво?</p>
+      <div class="opts">
+        <button class="opt">Рівно 10</button>
+        <button class="opt">Більше за 10</button>
+        <button class="opt">Трохи менше за 10, і період залежить від того, скільки друкуємо</button>
+      </div>
+      <div class="fb" aria-live="polite"></div>
+    </div>
+  </section>
+
+  <!-- ============================================================ 06 worked example -->
+  <section class="hs" id="example">
+    <h2><span class="n">06</span> Розбираємо приклад: «234 + 77 = 311» байт за байтом</h2>
+    <p>Калькулятор пам'ятає <code>shown</code> — скільки клітинок займає поле, яке ми зараз редагуємо. Кожне оновлення: <code>shown</code> разів <code>\b</code>, нове значення, і якщо воно коротше — пробіли та ще стільки ж <code>\b</code>. Функція <code>redraw()</code> повертає нову ширину.</p>
+    <div class="tbl-wrap">
+    <table class="tbl-modes">
+      <thead><tr><th>Подія</th><th>Байти (⌫ = <code>\b</code>)</th><th>Екран після</th><th><code>shown</code></th></tr></thead>
+      <tbody>
+        <tr><td>старт, клацання ⟳</td><td><code>1</code></td><td><code>1</code></td><td>1</td></tr>
+        <tr><td>… до 9, ще клацання</td><td><code>⌫10</code></td><td><code>10</code></td><td>2</td></tr>
+        <tr><td>клацання ⟲ (10 → 9)</td><td><code>⌫⌫9␠⌫</code></td><td><code>9</code></td><td>1</td></tr>
+        <tr><td>… до 234 (швидко, крок 10), кнопка</td><td><code>␠+␠</code></td><td><code>234 + </code></td><td>2 (поле дії)</td></tr>
+        <tr><td>клацання ⟳: дія «−»</td><td><code>⌫⌫-␠</code></td><td><code>234 - </code></td><td>2</td></tr>
+        <tr><td>клацання ⟲: знову «+», кнопка</td><td><code>⌫⌫+␠</code></td><td><code>234 + </code></td><td>0 (нове поле)</td></tr>
+        <tr><td>… до 77, кнопка</td><td><code>␠=␠311↵</code></td><td><code>234 + 77 = 311</code></td><td>0</td></tr>
+      </tbody>
+    </table>
+    </div>
+    <p>Ділення: <code>10 ÷ 3 = 3.33</code> — два знаки з округленням у цілих числах: <code>(a·100 + b/2) / b</code> = 333, далі <code>333 / 100</code> і <code>333 % 100</code>. <code>42 ÷ 0</code> друкує <code>помилка: ділення на 0</code>, а не перезавантажує плату: ціле ділення на нуль на Xtensa — виняток процесора, тож перевіряємо <code>b == 0</code> до ділення.</p>
+    <p>Перевірте на стенді: режим «Калькулятор», увімкніть «сирі байти» — побачите ту саму послідовність.</p>
+  </section>
+
+  <!-- ============================================================ 07 mistakes -->
+  <section class="hs" id="mistakes">
+    <h2><span class="n">07</span> Типові помилки</h2>
+    <div class="myths">
+      <div class="myth">
+        <p class="seems">Одне клацання = один фронт CLK, отже рахуємо фронти.</p>
+        <p class="truth">Між двома клацаннями KY-040 чотири переходи, а брязкіт додає зайві фронти. Рахувати фронти CLK — це 2 або більше «кроків» на клацання і хибний напрям на брязкоті. Таблиця переходів і крок у стані 11 дають рівно ±1<sup class="cite" data-fact="quad-bounce-cancel"></sup>.</p>
+        <p class="test">Віджет «Декодер крок за кроком» у розділі 04, галочка «брязкіт».</p>
+      </div>
+      <div class="myth">
+        <p class="seems">Антибрязкіт енкодера: приймати зміну не частіше ніж раз на 20 мс.</p>
+        <p class="truth">Так губляться справжні кроки при швидкому обертанні: фази змінюються частіше. Час-блокування — для кнопки SW; для фаз — таблиця<sup class="cite" data-fact="lms-err-3-6-lockout"></sup>.</p>
+        <p class="test">Стенд: «швидко ⟳⟳» дає 5 клацань за 125 мс, і всі 5 зараховано.</p>
+      </div>
+      <div class="myth">
+        <p class="seems"><code>printf("\b%c", c)</code> одразу видно в консолі.</p>
+        <p class="truth">Рядок без <code>\n</code> сидить у буфері <code>stdout</code>, доки не прийде <code>\n</code> або <code>fflush(stdout)</code><sup class="cite" data-fact="mp3-stdout-buffer"></sup>. Симптом: цифри з'являються пачкою після натискання кнопки.</p>
+        <p class="test">«Знайди несправність» нижче, справа 2.</p>
+      </div>
+      <div class="myth">
+        <p class="seems">Серво можна живити від виводу 3V3 плати, воно ж маленьке.</p>
+        <p class="truth">SG90 — це 4,8–5&nbsp;В і стрибки струму на кожному русі<sup class="cite" data-fact="sg90-specs"></sup>. Від 3V3 плата перезавантажується з <code>Brownout detector was triggered</code><sup class="cite" data-fact="s3-brownout-default"></sup>. Живлення — від шини 5&nbsp;В MB-102.</p>
+        <p class="test">Схема в розділі 08.</p>
+      </div>
+      <div class="myth">
+        <p class="seems">Зумер вмикається <code>gpio_set_level(15, 1)</code>.</p>
+        <p class="truth">Так пищить лише активний зумер. Пасивному потрібна частота: LEDC, 50&nbsp;% заповнення, частота = нота. Від постійного рівня він мовчить і даремно гріє ключ.</p>
+        <p class="test">Ідея «Пасивний зумер» у розділі 04.</p>
+      </div>
+    </div>
+    <!-- «Знайди несправність»: firmware fragments, exactly one fault per case (Study.hunt, script below) -->
+    <div class="hunt" id="hunt-mp3"></div>
+  </section>
+
+  <!-- ============================================================ 08 circuit -->
+  <section class="hs" id="circuit">
+    <h2><span class="n">08</span> Схема і макетка</h2>
+    <p>Один стенд для всіх завдань. Енкодер KY-040: CLK → GPIO5, DT → GPIO6, SW → GPIO7, «+» модуля на 3,3&nbsp;В (тоді його підтяжки на CLK і DT тягнуть до 3,3&nbsp;В), а на SW підтяжки немає — вмикаємо внутрішню<sup class="cite" data-fact="ky040-module"></sup>. Серво: сигнал GPIO14, живлення з шини 5&nbsp;В MB-102. Зумер на GPIO15 через ключ 2N2222 (база через 1&nbsp;кОм) від 5&nbsp;В, з діодом 1N4148 паралельно. Реле — модуль 5&nbsp;В через BC547B на GPIO2, як у <a href="../mp1/">міні-проєкті 1</a>: HIGH на GPIO2 вмикає реле (модуль active-LOW<sup class="cite" data-fact="relay-module-active-low"></sup>). Фоторезистор класного проєкту — дільник з 10&nbsp;кОм на GPIO9 (ADC1_CH8)<sup class="cite" data-fact="s3-adc1-pins"></sup>.</p>
+    <figure class="dual wide" id="dual-mp3" data-nets="v33=3V3; gpio5=GPIO5 · CLK; gpio6=GPIO6 · DT; gpio7=GPIO7 · SW; gpio14=GPIO14 · серво; gpio15=GPIO15 · зумер; gpio2=GPIO2 · реле; v5=+5 В MB-102; gnd=GND">
+      <div class="view" data-view="sch">
+        <svg viewBox="0 0 520 420" role="img" aria-label="Схема: плата U1 ESP32-S3. Ліворуч виводи 3V3, GPIO5, GPIO6, GPIO7, GPIO15, GPIO2, GPIO14, GND. Енкодер KY-040: CLK на GPIO5, DT на GPIO6, SW на GPIO7, плюс на 3V3, GND на землю. GPIO15 через R1 1 кОм на базу VT1 2N2222; у колекторі пасивний зумер BZ1 з діодом VD1 1N4148 паралельно до +5 В; емітер на землю. GPIO2 через R3 10 кОм на базу VT2 BC547B; колектор на вхід IN модуля реле, R4 10 кОм між IN і VCC модуля (+5 В); емітер на землю. GPIO14 на сигнал серво M1 SG90; серво живиться від +5 В MB-102, C1 470 мкФ між +5 В і землею. Усі землі спільні.">
+          <rect class="sch-w" x="6" y="28" width="62" height="372" rx="3"/>
+          <text class="sch-ref" x="6" y="18">U1 · ESP32-S3</text>
+          <use class="sch-sym net-3v3" data-net="v33" href="#mcu-pin" x="88" y="50" transform="rotate(180 88 50)"/>
+          <text class="sch-pin net-3v3" data-net="v33" x="60" y="55" text-anchor="end">3V3</text>
+          <use class="sch-sym net-sig" data-net="gpio5" href="#mcu-pin" x="88" y="80" transform="rotate(180 88 80)"/>
+          <text class="sch-pin net-sig" data-net="gpio5" x="60" y="85" text-anchor="end">GPIO5</text>
+          <use class="sch-sym net-sig2" data-net="gpio6" href="#mcu-pin" x="88" y="104" transform="rotate(180 88 104)"/>
+          <text class="sch-pin net-sig2" data-net="gpio6" x="60" y="109" text-anchor="end">GPIO6</text>
+          <use class="sch-sym net-in" data-net="gpio7" href="#mcu-pin" x="88" y="128" transform="rotate(180 88 128)"/>
+          <text class="sch-pin net-in" data-net="gpio7" x="60" y="133" text-anchor="end">GPIO7</text>
+          <use class="sch-sym net-sig2" data-net="gpio15" href="#mcu-pin" x="88" y="200" transform="rotate(180 88 200)"/>
+          <text class="sch-pin net-sig2" data-net="gpio15" x="60" y="205" text-anchor="end">GPIO15</text>
+          <use class="sch-sym net-sig" data-net="gpio2" href="#mcu-pin" x="88" y="276" transform="rotate(180 88 276)"/>
+          <text class="sch-pin net-sig" data-net="gpio2" x="60" y="281" text-anchor="end">GPIO2</text>
+          <use class="sch-sym net-sig3" data-net="gpio14" href="#mcu-pin" x="88" y="346" transform="rotate(180 88 346)"/>
+          <text class="sch-pin net-sig3" data-net="gpio14" x="60" y="351" text-anchor="end">GPIO14</text>
+          <use class="sch-sym net-gnd" data-net="gnd" href="#mcu-pin" x="88" y="384" transform="rotate(180 88 384)"/>
+          <text class="sch-pin net-gnd" data-net="gnd" x="60" y="389" text-anchor="end">GND</text>
+          <!-- KY-040 box -->
+          <rect class="sch-w" x="150" y="36" width="70" height="128" rx="4"/>
+          <text class="sch-ref" x="150" y="28">ENC1 · KY-040</text>
+          <text class="sch-pin" x="156" y="55">+</text><text class="sch-pin" x="156" y="85">CLK</text><text class="sch-pin" x="156" y="109">DT</text><text class="sch-pin" x="156" y="133">SW</text><text class="sch-pin" x="156" y="157">GND</text>
+          <path class="sch-w net-3v3" data-net="v33" d="M88 50H150"/>
+          <path class="sch-w net-sig" data-net="gpio5" d="M88 80H150"/>
+          <path class="sch-w net-sig2" data-net="gpio6" d="M88 104H150"/>
+          <path class="sch-w net-in" data-net="gpio7" d="M88 128H150"/>
+          <path class="sch-w net-gnd" data-net="gnd" d="M220 154H236V164"/>
+          <use class="sch-sym net-gnd" data-net="gnd" href="#gnd" x="236" y="164"/>
+          <text class="sch-val" x="226" y="88">SW: підтяжка</text><text class="sch-val" x="226" y="102">всередині S3</text>
+          <!-- buzzer key: R1 → VT1 2N2222; BZ1 ∥ VD1 between +5 V and the collector -->
+          <path class="sch-w net-sig2" data-net="gpio15" d="M88 200H110"/>
+          <use class="sch-sym" href="#res" x="110" y="200"/>
+          <text class="sch-ref" x="140" y="188" text-anchor="middle">R1</text><text class="sch-val" x="140" y="220" text-anchor="middle">1 кОм</text>
+          <path class="sch-w" d="M170 200H300"/>
+          <use class="sch-sym" href="#npn" x="300" y="200"/>
+          <text class="sch-ref" x="340" y="206">VT1</text><text class="sch-val" x="340" y="222">2N2222</text>
+          <use class="sch-sym net-gnd" data-net="gnd" href="#gnd" x="330" y="230"/>
+          <path class="sch-w" d="M330 170V160H404V156"/>
+          <use class="sch-sym" href="#dot" x="330" y="160"/>
+          <circle class="sch-w" cx="330" cy="130" r="14"/>
+          <text class="sch-pin" x="330" y="135" text-anchor="middle">BZ</text>
+          <text class="sch-ref" x="310" y="126" text-anchor="end">BZ1</text><text class="sch-val" x="310" y="142" text-anchor="end">пасивний</text>
+          <path class="sch-w" d="M330 144V160"/>
+          <use class="sch-sym" href="#diode" x="404" y="156" transform="rotate(-90 404 156)"/>
+          <text class="sch-ref" x="414" y="122">VD1</text><text class="sch-val" x="414" y="138">1N4148</text>
+          <path class="sch-w net-5v" data-net="v5" d="M330 116V100H404V96"/>
+          <use class="sch-sym net-5v" data-net="v5" href="#dot" x="366" y="100"/>
+          <use class="sch-sym net-5v" data-net="v5" href="#vcc" x="366" y="100"/>
+          <text class="sch-pin net-5v" data-net="v5" x="366" y="72" text-anchor="middle">+5 В</text>
+          <!-- relay key: R3 → VT2 BC547B; R4 pulls IN to +5 V -->
+          <path class="sch-w net-sig" data-net="gpio2" d="M88 276H110"/>
+          <use class="sch-sym" href="#res" x="110" y="276"/>
+          <text class="sch-ref" x="140" y="264" text-anchor="middle">R3</text><text class="sch-val" x="140" y="296" text-anchor="middle">10 кОм</text>
+          <path class="sch-w" d="M170 276H220"/>
+          <use class="sch-sym" href="#npn" x="220" y="276"/>
+          <text class="sch-ref" x="212" y="320" text-anchor="end">VT2</text><text class="sch-val" x="212" y="336" text-anchor="end">BC547B</text>
+          <use class="sch-sym net-gnd" data-net="gnd" href="#gnd" x="250" y="306"/>
+          <path class="sch-w" d="M250 246V240H390"/>
+          <use class="sch-sym" href="#dot" x="372" y="240"/>
+          <use class="sch-sym" href="#res" x="372" y="240" transform="rotate(90 372 240)"/>
+          <text class="sch-ref" x="362" y="266" text-anchor="end">R4</text><text class="sch-val" x="362" y="282" text-anchor="end">10 кОм</text>
+          <path class="sch-w net-5v" data-net="v5" d="M372 300H390"/>
+          <rect class="sch-w" x="390" y="222" width="120" height="110" rx="4"/>
+          <text class="sch-ref" x="390" y="214">K1 · реле 5 В</text>
+          <text class="sch-pin" x="398" y="245">IN</text><text class="sch-pin net-5v" data-net="v5" x="398" y="305">VCC ← +5 В</text><text class="sch-pin" x="398" y="325">GND ← ⏚</text>
+          <!-- servo -->
+          <path class="sch-w net-sig3" data-net="gpio14" d="M88 346H330"/>
+          <rect class="sch-w" x="330" y="334" width="140" height="62" rx="4"/>
+          <text class="sch-pin" x="338" y="351">сигнал</text><text class="sch-pin" x="338" y="370">+5 В</text><text class="sch-pin" x="338" y="389">GND</text>
+          <text class="sch-ref" x="464" y="352" text-anchor="end">M1 · SG90</text>
+          <path class="sch-w net-gnd" data-net="gnd" d="M88 384H120"/>
+          <use class="sch-sym net-gnd" data-net="gnd" href="#gnd" x="120" y="384"/>
+          <text class="sch-val" x="510" y="414" text-anchor="end">⏚ спільна; +5 В — від MB-102, C1 470 мкФ біля серво</text>
+        </svg>
+      </div>
+      <div class="view" data-view="bb">
+        <svg id="bb-a" class="kit-bench bb-mp3" viewBox="-300 -700 2000 1500" role="img" aria-label="Макетка стенду завдань 1–3: модуль MB-102 на лівому краї, верхня перемичка 5 В, нижня OFF. Плата YD-ESP32-S3 у макетці з 34-го стовпчика. Під макеткою енкодер KY-040: CLK, DT, SW прямими дротами з j38, j39, j40, плюс з нижньої шини 3,3 В, GND з нижньої шини мінус. Справа зверху серво SG90: сигнал у a56, плюс на верхню шину 5 В, мінус на верхню шину мінус; конденсатор 470 мкФ у верхніх шинах. GPIO15 доріжкою під рядом j до стовпчика 61, резистор 1 кОм через канавку на базу 2N2222, зумер над макеткою між шиною 5 В і колектором. Ліворуч зверху ключ реле: BC547B, R3 і R4 по 10 кОм, модуль реле над макеткою; GPIO2 доріжкою над рядом a з a38 до a22."></svg>
+      </div>
+      <figcaption>Наведіть або торкніться дроту: той самий вузол підсвітиться на обох видах.</figcaption>
+    </figure>
+    <p class="small"><b>Нижню перемичку MB-102 — в OFF</b>: нижня шина «+» тут — шина 3V3 від плати (енкодер і LDR), 5&nbsp;В на ній спалили б входи. Верхня шина — +5&nbsp;В для серво, зумера й реле. Шини розірвані посередині (стовпчики 31/33), тому три перемички через розрив.</p>
+    <div class="tbl-wrap">
+    <table class="tbl-modes">
+      <caption>Таблиця з'єднань</caption>
+      <thead><tr><th>Що</th><th>Вивід</th><th>Куди</th><th>Примітка</th></tr></thead>
+      <tbody>
+        <tr><td>KY-040 CLK / DT</td><td class="n">GPIO5 / GPIO6</td><td>j38 / j39</td><td>підтяжки 10&nbsp;кОм є на модулі</td></tr>
+        <tr><td>KY-040 SW</td><td class="n">GPIO7</td><td>j40</td><td>внутрішня підтяжка (<code>GPIO_PULLUP_ENABLE</code>)</td></tr>
+        <tr><td>KY-040 + / GND</td><td class="n">3V3 / GND</td><td>нижні шини</td><td>не 5&nbsp;В: інакше на входах 5&nbsp;В</td></tr>
+        <tr><td>SG90 помаранчевий</td><td class="n">GPIO14</td><td>a56</td><td>LEDC таймер 0, 50&nbsp;Гц, 14 біт</td></tr>
+        <tr><td>SG90 червоний / коричневий</td><td class="n">+5 В / GND</td><td>верхні шини</td><td>470&nbsp;мкФ у шинах поруч</td></tr>
+        <tr><td>Зумер через 2N2222</td><td class="n">GPIO15</td><td>R 1&nbsp;кОм f61→e61, E d60 B d61 C d62</td><td>LEDC таймер 1, 10 біт; 1N4148 паралельно зумеру</td></tr>
+        <tr><td>Реле через BC547B</td><td class="n">GPIO2</td><td>R3 b18–b22, C d17 B d18 E d19, R4 b13–b17</td><td>HIGH — реле ввімкнене</td></tr>
+        <tr><td>LDR + 10&nbsp;кОм (класний)</td><td class="n">GPIO9</td><td>LDR g59–g60, 10&nbsp;кОм h59–h61</td><td>ADC1_CH8, 12&nbsp;дБ</td></tr>
+      </tbody>
+    </table>
+    </div>
+    <figure class="wide">
+      <svg id="bb-b" class="kit-bench bb-mp3" viewBox="-300 -700 2000 1300" role="img" aria-label="Макетка класного проєкту «світло → серво»: та сама плата з 34-го стовпчика і серво справа зверху. GPIO9 доріжкою під рядом j до стовпчика 59; фоторезистор між g59 і g60, стовпчик 60 на шину 3,3 В; резистор 10 кОм від h59 до h61, стовпчик 61 на шину мінус."></svg>
+      <figcaption>Класний проєкт «світло → серво»: той самий стенд без енкодера, зумера й реле, плюс дільник LDR на GPIO9. Темніше — менше напруга на GPIO9 і менший кут.</figcaption>
+    </figure>
+  </section>
+
+  <!-- ============================================================ 09 home lab -->
+  <section class="hs" id="lab">
+    <h2><span class="n">09</span> Домашнє завдання: рефакторинг і три пристрої на енкодері</h2>
+    <p>Завдання LMS: порефакторити код мініпроєкту, написаний на занятті, і зробити три завдання — «Керування сервоприводом», «Сейф» і «Калькулятор». Здати посиланням на GitHub: назва репозиторію, гілки чи коміту має містити номер модуля й уроку.</p>
+    <div class="note"><b>Стан коду.</b> Усі чотири прошивки лежать у репозиторії як проєкт <a href="https://github.com/grok-rs/platformio-projects/tree/main/esp32-s3-encoder-servo">esp32-s3-encoder-servo</a>: C (<code>cpp/src/&lt;env&gt;.c</code>, ESP-IDF 6.1 у PlatformIO, по одному середовищу на завдання) і Rust (<code>rust/src/bin/&lt;env&gt;.rs</code>, esp-idf-hal). <b>Зібрано, не прошито</b>: усі чотири середовища C і чотири бінарники Rust збираються без попереджень, але на платі ще не перевірені. Логіку завдань прогнано на комп'ютері з імітацією енкодера (з брязкотом) і кнопки.</div>
+    <h3>0 · Рефакторинг класного коду (<code>ldr-servo</code>)</h3>
+    <ul>
+      <li>14 біт замість 12 і одна формула <code>duty = us · 2<sup>14</sup> / PERIOD_US</code>, де <code>PERIOD_US = (1000000 / SERVO_HZ)</code> — з дужками.</li>
+      <li>Чесне відображення: світло 50…3000&nbsp;мВ → 10…170°, потім 0…180° → 500…2500&nbsp;мкс. Лог друкує справжній імпульс.</li>
+      <li>SMA з 8 вимірів з біжучою сумою; буфер на старті заповнюємо першим виміром, щоб серво не смикалося з нуля. Шум падає в √8 ≈ 2,8 раза<sup class="cite" data-fact="sma-noise-sqrt-n"></sup>.</li>
+      <li>Цикл 20&nbsp;мс через <code>vTaskDelayUntil</code>; серво оновлюємо лише коли змінився кут; один рядок логу на 0,5&nbsp;с.</li>
+      <li>Прибрано: незадіяні <code>TAG</code>, <code>esp_log.h</code>, <code>stdbool.h</code>, подвійний <code>clamp</code>, глобальні змінні без <code>static</code>, «калібрувальні змінні», які насправді константи. <code>adc_oneshot_read()</code> тепер під <code>ESP_ERROR_CHECK</code>.</li>
+    </ul>
+    <p>Детальний розбір кожної зміни — на сторінці <a href="../mp3-review/">«Розбір і оптимізація мініпроєкту»</a>.</p>
+    <h3>1 · Серво з енкодером (<code>servo</code>)</h3>
+    <p>Автомат з чотирма станами кроку (розділ 04). Один нюанс LMS: «повторне натискання повертає більший кут». Ми зробили цикл 8 → 4 → 2 → 1 → 8: кожне натискання ділить навпіл, а після 1° повертає 8°. Довге утримання (0,8&nbsp;с) — центр 90°; коротке спрацьовує на <b>відпусканні</b>, інакше кожне довге було б ще й коротким. Край: якщо після <code>clamp</code> кут не змінився — писк 60&nbsp;мс без блокування циклу.</p>
+    <h3>2 · Сейф (<code>safe</code>)</h3>
+    <p>Код — <code>#define SECRET "2580"</code>, довжина рахується сама, <code>_Static_assert</code> не пропустить 0 або більше 8 цифр. Цифра йде по колу 9 → 0 (LMS дозволяє обидва варіанти). Перше клацання в інший бік підтверджує цифру і друкує нову <code>0</code>; після останньої цифри зміна напрямку перевіряє код. Кнопка під час введення — скидання і мінус спроба; порожнє натискання ми не рахуємо. Третя невдача — сирена ≈6&nbsp;с і нескінченний цикл, вийти можна лише кнопкою RST. Успіх — мелодія До-Мі-Соль-До, серво 90°, реле ввімкнене; кнопка зачиняє.</p>
+    <h3>3 · Калькулятор (<code>calc</code>)</h3>
+    <p>Три стани і функція <code>redraw()</code> з розділу 06. Числа 0…9999 (тоді добуток вміщується в <code>int</code>), швидке обертання — клацання частіше ніж раз на 40&nbsp;мс — дає крок 10. Різниця може бути від'ємною, ділення — з двома знаками, ділення на нуль — повідомлення.</p>
+    <ol>
+      <li>Зберіть стенд розділу 08 <b>без серво</b>. Мультиметром: ≈5&nbsp;В на верхній шині, 3,3&nbsp;В на нижній.</li>
+      <li>Прошийте <code>servo</code>: <code>cd cpp &amp;&amp; pio run -e servo -t upload -t monitor</code>. Покрутіть енкодер без серво: у консолі кут має мінятися на ±8 за клацання, без пропусків і подвоєнь. Якщо напрям навпаки — поміняйте місцями CLK і DT.</li>
+      <li>Підключіть серво і конденсатор. <b>Прогноз:</b> чи доходить вал до упорів на 0° і 180°? Якщо на краю серво дзижчить — звузьте <code>MIN_US</code>/<code>MAX_US</code>.</li>
+      <li>Прошийте <code>safe</code>, потім <code>calc</code> (в Rust: <code>cargo run --release --bin safe</code>). Перевірте <code>\b</code> у <code>pio device monitor</code>.</li>
+      <li>Заповніть таблицю нижче.</li>
+    </ol>
+    <details class="more">
+      <summary>Код: cpp/src/servo.c (завдання 1)</summary>
+<pre class="code"><code>#include &lt;stdbool.h&gt;
+#include &lt;stdio.h&gt;
+#include "driver/gpio.h"
+#include "driver/ledc.h"
+#include "esp_timer.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/task.h"
+
+// Мініпроєкт модуля 3, завдання 1 «Керування сервоприводом».
+// Клацання енкодера повертає вал на крок у той самий бік. Коротке натискання кнопки ділить крок
+// навпіл: 8° → 4° → 2° → 1° → знову 8°. Довге (0,8 с) — вал у центр, 90°.
+// На краю (0° або 180°) спроба крутити далі — короткий писк зумера.
+#define ENC_CLK     5     // KY-040: CLK = A, DT = B, SW — кнопка на GND
+#define ENC_DT      6
+#define ENC_SW      7
+#define SERVO_PIN   14
+#define BUZZER_PIN  15    // пасивний зумер: йому потрібна частота, а не просто HIGH
+
+#define SERVO_HZ    50
+#define PERIOD_US   (1000000 / SERVO_HZ)
+#define DUTY_BITS   14
+#define MIN_US      500   // 0°   (калібрування: якщо на краю серво дзижчить — звузьте)
+#define MAX_US      2500  // 180°
+
+#define STEP_MAX    8     // крок на клацання, градусів; після 1° знову 8°
+#define LONG_MS     800   // утримання довше — центр
+#define DEBOUNCE_MS 20    // кнопка має бути стабільною стільки мс
+#define BEEP_HZ     2000
+#define BEEP_MS     60
+
+static int64_t now_ms(void) { return esp_timer_get_time() / 1000; }
+
+// Квадратурний декодер за таблицею переходів (урок 3.6): індекс = (старий стан &lt;&lt; 2) | новий.
+// +1 і −1 — дозволені кроки, 0 — «не змінився» або неможливий стрибок (брязкіт, пропуск).
+// Клацання KY-040 — це повний цикл з 4 переходів, тож крок віддаємо лише в стані спокою 11.
+static int encoder_step(void) {
+    static const int8_t table[16] = {0, -1, 1, 0, 1, 0, 0, -1, -1, 0, 0, 1, 0, 1, -1, 0};
+    static int last = 3, acc = 0;
+    int now = (gpio_get_level(ENC_CLK) &lt;&lt; 1) | gpio_get_level(ENC_DT);
+    if (now == last) return 0;
+    acc += table[(last &lt;&lt; 2) | now];
+    last = now;
+    if (now != 3) return 0;
+    int step = acc &gt;= 2 ? 1 : acc &lt;= -2 ? -1 : 0;  // ±4 — чисте клацання, ±2..3 — з пропусками
+    acc = 0;
+    return step;
+}
+
+// Кнопка: 1 — коротке натискання (на відпусканні), 2 — довге (поки ще тримають), 0 — нічого.
+static int button_event(void) {
+    static int stable = 1, count = 0;
+    static int64_t down_at = 0;
+    static bool long_done = false;
+    int raw = gpio_get_level(ENC_SW);
+    if (raw == stable) {
+        count = 0;
+    } else if (++count &gt;= DEBOUNCE_MS) {  // викликаємо раз на 1 мс, тож лічильник = мілісекунди
+        stable = raw;
+        count = 0;
+        if (stable == 0) {
+            down_at = now_ms();
+            long_done = false;
+        } else if (!long_done) {
+            return 1;
+        }
+    }
+    if (stable == 0 &amp;&amp; !long_done &amp;&amp; now_ms() - down_at &gt;= LONG_MS) {
+        long_done = true;
+        return 2;
+    }
+    return 0;
+}
+
+static void servo_write(int deg) {
+    int us = MIN_US + deg * (MAX_US - MIN_US) / 180;
+    uint32_t duty = (uint32_t)us * (1 &lt;&lt; DUTY_BITS) / PERIOD_US;
+    ESP_ERROR_CHECK(ledc_set_duty(LEDC_LOW_SPEED_MODE, LEDC_CHANNEL_0, duty));
+    ESP_ERROR_CHECK(ledc_update_duty(LEDC_LOW_SPEED_MODE, LEDC_CHANNEL_0));
+}
+
+// Зумер на окремому таймері LEDC: частота = висота тону, заповнення 50 % = звук, 0 = тиша.
+static void tone(int hz) {
+    if (hz &gt; 0) ESP_ERROR_CHECK(ledc_set_freq(LEDC_LOW_SPEED_MODE, LEDC_TIMER_1, hz));
+    ESP_ERROR_CHECK(ledc_set_duty(LEDC_LOW_SPEED_MODE, LEDC_CHANNEL_1, hz &gt; 0 ? 512 : 0));
+    ESP_ERROR_CHECK(ledc_update_duty(LEDC_LOW_SPEED_MODE, LEDC_CHANNEL_1));
+}
+
+static void hw_init(void) {
+    gpio_config_t in = {
+        .pin_bit_mask = (1ULL &lt;&lt; ENC_CLK) | (1ULL &lt;&lt; ENC_DT) | (1ULL &lt;&lt; ENC_SW),
+        .mode = GPIO_MODE_INPUT, .pull_up_en = GPIO_PULLUP_ENABLE};  // на SW модуль підтяжки не має
+    ESP_ERROR_CHECK(gpio_config(&amp;in));
+
+    ledc_timer_config_t t0 = {.speed_mode = LEDC_LOW_SPEED_MODE, .timer_num = LEDC_TIMER_0,
+                              .duty_resolution = DUTY_BITS, .freq_hz = SERVO_HZ, .clk_cfg = LEDC_AUTO_CLK};
+    ESP_ERROR_CHECK(ledc_timer_config(&amp;t0));
+    ledc_channel_config_t c0 = {.speed_mode = LEDC_LOW_SPEED_MODE, .channel = LEDC_CHANNEL_0,
+                                .timer_sel = LEDC_TIMER_0, .gpio_num = SERVO_PIN, .duty = 0};
+    ESP_ERROR_CHECK(ledc_channel_config(&amp;c0));
+
+    ledc_timer_config_t t1 = {.speed_mode = LEDC_LOW_SPEED_MODE, .timer_num = LEDC_TIMER_1,
+                              .duty_resolution = LEDC_TIMER_10_BIT, .freq_hz = BEEP_HZ, .clk_cfg = LEDC_AUTO_CLK};
+    ESP_ERROR_CHECK(ledc_timer_config(&amp;t1));
+    ledc_channel_config_t c1 = {.speed_mode = LEDC_LOW_SPEED_MODE, .channel = LEDC_CHANNEL_1,
+                                .timer_sel = LEDC_TIMER_1, .gpio_num = BUZZER_PIN, .duty = 0};
+    ESP_ERROR_CHECK(ledc_channel_config(&amp;c1));
+}
+
+void app_main(void) {
+    hw_init();
+    int angle = 90, step = STEP_MAX;
+    int64_t beep_end = 0;
+    servo_write(angle);
+    vTaskDelay(pdMS_TO_TICKS(2000));  // монітор порту встигає під'єднатися після прошивки
+    printf("Серво з енкодером: клацання = крок, кнопка = крок навпіл (8-4-2-1), довго = центр\n");
+    printf("Кут  90°, крок 8°\n");
+
+    while (1) {
+        int dir = encoder_step();
+        if (dir != 0) {
+            int next = angle + dir * step;
+            if (next &lt; 0) next = 0;
+            if (next &gt; 180) next = 180;
+            if (next == angle) {  // уже на краю, а крутять далі
+                tone(BEEP_HZ);
+                beep_end = now_ms() + BEEP_MS;
+                printf("Край %d°: далі не можна\n", angle);
+            } else {
+                angle = next;
+                servo_write(angle);
+                printf("Кут %3d°, крок %d°\n", angle, step);
+            }
+        }
+
+        int btn = button_event();
+        if (btn == 1) {
+            step = step &gt; 1 ? step / 2 : STEP_MAX;
+            printf("Крок %d°\n", step);
+        } else if (btn == 2) {
+            angle = 90;
+            servo_write(angle);
+            printf("Центр: кут  90°\n");
+        }
+
+        if (beep_end != 0 &amp;&amp; now_ms() &gt;= beep_end) {  // писк вимикаємо без delay: енкодер не чекає
+            tone(0);
+            beep_end = 0;
+        }
+        vTaskDelay(1);  // опитування раз на 1 мс (FREERTOS_HZ = 1000)
+    }
+}</code></pre>
+    </details>
+    <details class="more">
+      <summary>Код: cpp/src/safe.c (завдання 2)</summary>
+<pre class="code"><code>#include &lt;stdio.h&gt;
+#include &lt;string.h&gt;
+#include "driver/gpio.h"
+#include "driver/ledc.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/task.h"
+
+// Мініпроєкт модуля 3, завдання 2 «Сейф».
+// Крутите в один бік — поточна цифра росте 0 → 9 → 0. Перше клацання в інший бік підтверджує
+// цифру і починає наступну з 0 (як на кодовому замку з диском). Після останньої цифри зміна
+// напрямку перевіряє код. Кнопка — скинути набране (це теж спроба). Три спроби — тривога і блок
+// до перезавантаження. Вірний код — мелодія, замок-серво відчиняється, реле вмикається.
+#define ENC_CLK     5
+#define ENC_DT      6
+#define ENC_SW      7
+#define RELAY_PIN   2     // HIGH → BC547 відкритий → модуль реле (active-LOW) увімкнений
+#define SERVO_PIN   14
+#define BUZZER_PIN  15
+
+#define SECRET      "2580"               // код сейфа: від 1 до 8 цифр
+#define PIN_LEN     (sizeof(SECRET) - 1)
+#define MAX_TRIES   3
+#define LOCK_DEG    0     // ригель засунутий
+#define OPEN_DEG    90    // ригель відсунутий
+#define DEBOUNCE_MS 20
+
+_Static_assert(PIN_LEN &gt;= 1 &amp;&amp; PIN_LEN &lt;= 8, "PIN: від 1 до 8 цифр");
+
+static int encoder_step(void) {  // таблиця переходів, крок лише у стані спокою 11 (див. servo.c)
+    static const int8_t table[16] = {0, -1, 1, 0, 1, 0, 0, -1, -1, 0, 0, 1, 0, 1, -1, 0};
+    static int last = 3, acc = 0;
+    int now = (gpio_get_level(ENC_CLK) &lt;&lt; 1) | gpio_get_level(ENC_DT);
+    if (now == last) return 0;
+    acc += table[(last &lt;&lt; 2) | now];
+    last = now;
+    if (now != 3) return 0;
+    int step = acc &gt;= 2 ? 1 : acc &lt;= -2 ? -1 : 0;
+    acc = 0;
+    return step;
+}
+
+static int button_pressed(void) {  // 1 — щойно натиснули (рівень 0 тримається DEBOUNCE_MS)
+    static int stable = 1, count = 0;
+    int raw = gpio_get_level(ENC_SW);
+    if (raw == stable) {
+        count = 0;
+        return 0;
+    }
+    if (++count &lt; DEBOUNCE_MS) return 0;
+    stable = raw;
+    count = 0;
+    return stable == 0;
+}
+
+static void servo_write(int deg) {  // 50 Гц, 14 біт: 500..2500 мкс = 0..180°
+    uint32_t us = 500 + deg * 2000 / 180;
+    ESP_ERROR_CHECK(ledc_set_duty(LEDC_LOW_SPEED_MODE, LEDC_CHANNEL_0, us * (1 &lt;&lt; 14) / 20000));
+    ESP_ERROR_CHECK(ledc_update_duty(LEDC_LOW_SPEED_MODE, LEDC_CHANNEL_0));
+}
+
+static void tone(int hz) {
+    if (hz &gt; 0) ESP_ERROR_CHECK(ledc_set_freq(LEDC_LOW_SPEED_MODE, LEDC_TIMER_1, hz));
+    ESP_ERROR_CHECK(ledc_set_duty(LEDC_LOW_SPEED_MODE, LEDC_CHANNEL_1, hz &gt; 0 ? 512 : 0));
+    ESP_ERROR_CHECK(ledc_update_duty(LEDC_LOW_SPEED_MODE, LEDC_CHANNEL_1));
+}
+
+// Мелодія блокує цикл — під час неї вводити все одно нічого.
+static void play(const int *hz, int n, int ms) {
+    for (int k = 0; k &lt; n; k++) {
+        tone(hz[k]);
+        vTaskDelay(pdMS_TO_TICKS(ms));
+    }
+    tone(0);
+}
+
+static void hw_init(void) {
+    gpio_config_t in = {.pin_bit_mask = (1ULL &lt;&lt; ENC_CLK) | (1ULL &lt;&lt; ENC_DT) | (1ULL &lt;&lt; ENC_SW),
+                        .mode = GPIO_MODE_INPUT, .pull_up_en = GPIO_PULLUP_ENABLE};
+    ESP_ERROR_CHECK(gpio_config(&amp;in));
+    gpio_config_t out = {.pin_bit_mask = 1ULL &lt;&lt; RELAY_PIN, .mode = GPIO_MODE_OUTPUT};
+    ESP_ERROR_CHECK(gpio_config(&amp;out));
+    gpio_set_level(RELAY_PIN, 0);
+
+    ledc_timer_config_t t0 = {.speed_mode = LEDC_LOW_SPEED_MODE, .timer_num = LEDC_TIMER_0,
+                              .duty_resolution = LEDC_TIMER_14_BIT, .freq_hz = 50, .clk_cfg = LEDC_AUTO_CLK};
+    ESP_ERROR_CHECK(ledc_timer_config(&amp;t0));
+    ledc_channel_config_t c0 = {.speed_mode = LEDC_LOW_SPEED_MODE, .channel = LEDC_CHANNEL_0,
+                                .timer_sel = LEDC_TIMER_0, .gpio_num = SERVO_PIN, .duty = 0};
+    ESP_ERROR_CHECK(ledc_channel_config(&amp;c0));
+    ledc_timer_config_t t1 = {.speed_mode = LEDC_LOW_SPEED_MODE, .timer_num = LEDC_TIMER_1,
+                              .duty_resolution = LEDC_TIMER_10_BIT, .freq_hz = 1000, .clk_cfg = LEDC_AUTO_CLK};
+    ESP_ERROR_CHECK(ledc_timer_config(&amp;t1));
+    ledc_channel_config_t c1 = {.speed_mode = LEDC_LOW_SPEED_MODE, .channel = LEDC_CHANNEL_1,
+                                .timer_sel = LEDC_TIMER_1, .gpio_num = BUZZER_PIN, .duty = 0};
+    ESP_ERROR_CHECK(ledc_channel_config(&amp;c1));
+}
+
+static int tries = 0;     // використані спроби
+static int pos = 0;       // скільки цифр уже почато (0 — спроба ще не почалася)
+static int dir = 0;       // напрямок поточної цифри: +1 або −1
+static char code[8];      // набрані цифри
+
+static void prompt(void) {
+    pos = 0;
+    printf("Спроба %d/%d: ", tries + 1, MAX_TRIES);
+    fflush(stdout);  // рядок без '\n' інакше сидить у буфері
+}
+
+// Спробу витрачено (невірний код або скидання). Після третьої — тривога і блок.
+static void attempt_failed(const char *why) {
+    tries++;
+    printf(" — %s\n", why);
+    if (tries &lt; MAX_TRIES) {
+        prompt();
+        return;
+    }
+    printf("Спроби вичерпано. ТРИВОГА! Блок до перезавантаження (кнопка RST)\n");
+    static const int siren[] = {880, 660, 880, 660, 880, 660, 880, 660};
+    for (int k = 0; k &lt; 3; k++) play(siren, 8, 250);
+    while (1) vTaskDelay(pdMS_TO_TICKS(1000));  // нічого не реагує; живий лише RST
+}
+
+static void on_tick(int d) {
+    if (pos == 0 || d != dir) {          // перше клацання спроби або зміна напрямку
+        if (pos == PIN_LEN) {            // останню цифру підтверджено → перевірка
+            if (memcmp(code, SECRET, PIN_LEN) == 0) {
+                static const int ok[] = {523, 659, 784, 1047};  // До-Мі-Соль-До
+                printf(" — ВІДЧИНЕНО\n");
+                play(ok, 4, 150);
+                servo_write(OPEN_DEG);
+                gpio_set_level(RELAY_PIN, 1);
+                printf("Замок %d°, реле увімкнене. Кнопка — зачинити\n", OPEN_DEG);
+                pos = -1;                // відчинено: енкодер ігноруємо до кнопки
+            } else {
+                attempt_failed("невірно");
+            }
+            return;
+        }
+        dir = d;
+        code[pos++] = '0';               // нова цифра починається з 0
+        printf("0");
+    } else {
+        char *c = &amp;code[pos - 1];
+        *c = *c == '9' ? '0' : *c + 1;   // 9 → 0 по колу
+        printf("\b%c", *c);              // \b — курсор на символ назад, нова цифра поверх старої
+    }
+    fflush(stdout);
+}
+
+void app_main(void) {
+    hw_init();
+    servo_write(LOCK_DEG);
+    vTaskDelay(pdMS_TO_TICKS(2000));  // монітор порту встигає під'єднатися після прошивки
+    printf("Сейф: PIN з %d цифр. Крутіть — цифра росте, інший бік — наступна цифра, кнопка — скинути\n",
+           (int)PIN_LEN);
+    prompt();
+
+    while (1) {
+        int d = encoder_step();
+        if (d != 0 &amp;&amp; pos &gt;= 0) on_tick(d);
+        if (button_pressed()) {
+            if (pos &lt; 0) {               // було відчинено → зачиняємо, лічильник спроб з нуля
+                servo_write(LOCK_DEG);
+                gpio_set_level(RELAY_PIN, 0);
+                tries = 0;
+                printf("Зачинено\n");
+                prompt();
+            } else if (pos &gt; 0) {        // скидання — теж спроба; порожню спробу не рахуємо
+                attempt_failed("скинуто");
+            }
+        }
+        vTaskDelay(1);
+    }
+}</code></pre>
+    </details>
+    <details class="more">
+      <summary>Код: cpp/src/calc.c (завдання 3)</summary>
+<pre class="code"><code>#include &lt;stdio.h&gt;
+#include &lt;string.h&gt;
+#include "driver/gpio.h"
+#include "esp_timer.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/task.h"
+
+// Мініпроєкт модуля 3, завдання 3 «Калькулятор».
+// Енкодер — перше число, кнопка; енкодер — дія (+ - × ÷), кнопка; енкодер — друге число, кнопка.
+// Рядок у консолі росте на місці: 234 → 234 + → 234 + 77 → 234 + 77 = 311. Змінене поле
+// стираємо символами '\b' і друкуємо заново.
+#define ENC_CLK     5
+#define ENC_DT      6
+#define ENC_SW      7
+#define DEBOUNCE_MS 20
+#define MAX_NUM     9999  // числа 0..9999
+#define FAST_MS     40    // клацання частіше за 40 мс — крок 10 замість 1
+
+static int encoder_step(void) {  // таблиця переходів, крок лише у стані спокою 11 (див. servo.c)
+    static const int8_t table[16] = {0, -1, 1, 0, 1, 0, 0, -1, -1, 0, 0, 1, 0, 1, -1, 0};
+    static int last = 3, acc = 0;
+    int now = (gpio_get_level(ENC_CLK) &lt;&lt; 1) | gpio_get_level(ENC_DT);
+    if (now == last) return 0;
+    acc += table[(last &lt;&lt; 2) | now];
+    last = now;
+    if (now != 3) return 0;
+    int step = acc &gt;= 2 ? 1 : acc &lt;= -2 ? -1 : 0;
+    acc = 0;
+    return step;
+}
+
+static int button_pressed(void) {
+    static int stable = 1, count = 0;
+    int raw = gpio_get_level(ENC_SW);
+    if (raw == stable) {
+        count = 0;
+        return 0;
+    }
+    if (++count &lt; DEBOUNCE_MS) return 0;
+    stable = raw;
+    count = 0;
+    return stable == 0;
+}
+
+// Поле дії — знак і пробіл після нього. × і ÷ — два байти UTF-8, але одна клітинка екрана.
+static const char *OPS[] = {"+ ", "- ", "× ", "÷ "};
+
+// Переписати поле в кінці рядка: shown — скільки клітинок воно займає зараз.
+static int redraw(int shown, const char *text, int width) {
+    for (int k = 0; k &lt; shown; k++) printf("\b");
+    printf("%s", text);
+    for (int k = width; k &lt; shown; k++) printf(" ");  // нове поле коротше — затираємо хвіст
+    for (int k = width; k &lt; shown; k++) printf("\b");
+    fflush(stdout);
+    return width;
+}
+
+static void show_result(int a, int op, int b) {
+    printf(" = ");
+    if (op == 0) printf("%d", a + b);
+    if (op == 1) printf("%d", a - b);
+    if (op == 2) printf("%d", a * b);
+    if (op == 3) {
+        if (b == 0) printf("помилка: ділення на 0");
+        else if (a % b == 0) printf("%d", a / b);
+        else {
+            int x = (a * 100 + b / 2) / b;  // два знаки після коми, з округленням
+            printf("%d.%02d", x / 100, x % 100);
+        }
+    }
+    printf("\n");
+}
+
+void app_main(void) {
+    gpio_config_t in = {.pin_bit_mask = (1ULL &lt;&lt; ENC_CLK) | (1ULL &lt;&lt; ENC_DT) | (1ULL &lt;&lt; ENC_SW),
+                        .mode = GPIO_MODE_INPUT, .pull_up_en = GPIO_PULLUP_ENABLE};
+    ESP_ERROR_CHECK(gpio_config(&amp;in));
+    vTaskDelay(pdMS_TO_TICKS(2000));  // монітор порту встигає під'єднатися після прошивки
+    printf("Калькулятор: енкодер — число або дія, кнопка — далі. Швидке обертання — крок 10\n");
+
+    int stage = 0;           // 0 — перше число, 1 — дія, 2 — друге число
+    int a = 0, op = 0, b = 0;
+    int shown = 0;           // ширина поля, яке зараз редагуємо (0 — ще нічого не надруковано)
+    int64_t last_tick = 0;
+    char text[8];
+
+    while (1) {
+        int d = encoder_step();
+        if (d != 0) {
+            int64_t now = esp_timer_get_time() / 1000;
+            int step = now - last_tick &lt; FAST_MS ? 10 : 1;
+            last_tick = now;
+            if (stage == 1) {
+                op = (op + d + 4) % 4;  // по колу в обидва боки
+                shown = redraw(shown, OPS[op], 2);
+            } else {
+                int *v = stage == 0 ? &amp;a : &amp;b;
+                *v += d * step;
+                if (*v &lt; 0) *v = 0;
+                if (*v &gt; MAX_NUM) *v = MAX_NUM;
+                int width = snprintf(text, sizeof text, "%d", *v);
+                shown = redraw(shown, text, width);
+            }
+        }
+
+        if (button_pressed()) {
+            if (stage != 1 &amp;&amp; shown == 0) redraw(0, "0", 1);  // число ще не крутили — показуємо 0
+            if (stage == 0) {
+                printf(" ");
+                shown = redraw(0, OPS[op], 2);  // «234 + »
+                stage = 1;
+            } else if (stage == 1) {
+                shown = 0;
+                stage = 2;
+            } else {
+                show_result(a, op, b);
+                a = b = op = 0;
+                shown = 0;
+                stage = 0;
+            }
+        }
+        vTaskDelay(1);
+    }
+}</code></pre>
+    </details>
+    <details class="more">
+      <summary>Код: cpp/src/ldr-servo.c (рефакторинг класного коду)</summary>
+<pre class="code"><code>#include &lt;stdio.h&gt;
+#include "driver/ledc.h"
+#include "esp_adc/adc_cali.h"
+#include "esp_adc/adc_cali_scheme.h"
+#include "esp_adc/adc_oneshot.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/task.h"
+
+// Мініпроєкт модуля 3 (код із заняття, порефакторений): світло на фоторезисторі повертає вал
+// сервоприводу. Дільник LDR на GPIO9 (ADC1_CH8), сигнал серво на GPIO14 (LEDC, 50 Гц).
+// Нове: ковзне середнє (SMA) проти тремтіння і один рядок логу на пів секунди.
+#define LDR_CH      ADC_CHANNEL_8    // GPIO9 = ADC1_CH8
+#define ATTEN       ADC_ATTEN_DB_12  // вхід до ≈3,1 В
+
+#define SERVO_PIN   14
+#define SERVO_HZ    50
+#define PERIOD_US   (1000000 / SERVO_HZ)  // 20000 мкс; дужки обов'язкові, бо це макрос
+#define DUTY_BITS   14                    // 2^14 = 16384 кроки на період, крок ≈1,2 мкс
+#define MIN_US      500                   // імпульс для 0°  (калібрування вашого серво)
+#define MAX_US      2500                  // імпульс для 180°
+
+#define MIN_DEG     10    // робочий хід: не впираємо вал в упори
+#define MAX_DEG     170
+#define DARK_MV     50    // темно → MIN_DEG
+#define BRIGHT_MV   3000  // світло → MAX_DEG
+
+#define SMA_N       8     // середнє з 8 вимірів = 160 мс
+#define LOOP_MS     20    // один період серво: частіше оновлювати немає сенсу
+#define LOG_EVERY   25    // рядок логу раз на 25 циклів = 500 мс
+
+static adc_oneshot_unit_handle_t adc;
+static adc_cali_handle_t cali;
+
+static void ldr_init(void) {
+    adc_oneshot_unit_init_cfg_t unit = {.unit_id = ADC_UNIT_1};
+    ESP_ERROR_CHECK(adc_oneshot_new_unit(&amp;unit, &amp;adc));
+    adc_oneshot_chan_cfg_t chan = {.atten = ATTEN, .bitwidth = ADC_BITWIDTH_12};
+    ESP_ERROR_CHECK(adc_oneshot_config_channel(adc, LDR_CH, &amp;chan));
+    adc_cali_curve_fitting_config_t cfg = {
+        .unit_id = ADC_UNIT_1, .chan = LDR_CH, .atten = ATTEN, .bitwidth = ADC_BITWIDTH_12};
+    ESP_ERROR_CHECK(adc_cali_create_scheme_curve_fitting(&amp;cfg, &amp;cali));
+}
+
+static void servo_init(void) {
+    ledc_timer_config_t timer = {
+        .speed_mode = LEDC_LOW_SPEED_MODE, .timer_num = LEDC_TIMER_0,
+        .duty_resolution = DUTY_BITS, .freq_hz = SERVO_HZ, .clk_cfg = LEDC_AUTO_CLK};
+    ESP_ERROR_CHECK(ledc_timer_config(&amp;timer));
+    ledc_channel_config_t ch = {
+        .speed_mode = LEDC_LOW_SPEED_MODE, .channel = LEDC_CHANNEL_0, .timer_sel = LEDC_TIMER_0,
+        .gpio_num = SERVO_PIN, .duty = 0};
+    ESP_ERROR_CHECK(ledc_channel_config(&amp;ch));
+}
+
+static int read_mv(void) {
+    int raw = 0, mv = 0;
+    ESP_ERROR_CHECK(adc_oneshot_read(adc, LDR_CH, &amp;raw));
+    ESP_ERROR_CHECK(adc_cali_raw_to_voltage(cali, raw, &amp;mv));
+    return mv;
+}
+
+// Число з одного діапазону в інший; поза діапазоном — до найближчого краю.
+static int map_clamp(int x, int in_min, int in_max, int out_min, int out_max) {
+    if (x &lt; in_min) x = in_min;
+    if (x &gt; in_max) x = in_max;
+    return out_min + (x - in_min) * (out_max - out_min) / (in_max - in_min);
+}
+
+// Кут → ширина імпульсу → код заповнення. 0..180° завжди дає MIN_US..MAX_US.
+static int servo_write(int deg) {
+    int us = MIN_US + deg * (MAX_US - MIN_US) / 180;
+    uint32_t duty = (uint32_t)us * (1 &lt;&lt; DUTY_BITS) / PERIOD_US;
+    ESP_ERROR_CHECK(ledc_set_duty(LEDC_LOW_SPEED_MODE, LEDC_CHANNEL_0, duty));
+    ESP_ERROR_CHECK(ledc_update_duty(LEDC_LOW_SPEED_MODE, LEDC_CHANNEL_0));
+    return us;
+}
+
+void app_main(void) {
+    ldr_init();
+    servo_init();
+    vTaskDelay(pdMS_TO_TICKS(2000));  // монітор порту встигає під'єднатися після прошивки
+    printf("Світло → серво: %d..%d мВ → %d..%d°, SMA з %d вимірів\n", DARK_MV, BRIGHT_MV, MIN_DEG, MAX_DEG, SMA_N);
+
+    int buf[SMA_N], sum = 0, i = 0, last_deg = -1, us = 0;
+    int mv = read_mv();
+    for (int k = 0; k &lt; SMA_N; k++) buf[k] = mv;  // буфер одразу повний: без «розгону» з нуля
+    sum = mv * SMA_N;
+
+    TickType_t wake = xTaskGetTickCount();
+    for (unsigned n = 0;; n++) {
+        mv = read_mv();
+        sum += mv - buf[i];  // SMA: додаємо новий вимір, віднімаємо найстаріший
+        buf[i] = mv;
+        i = (i + 1) % SMA_N;
+        int avg = sum / SMA_N;
+
+        int deg = map_clamp(avg, DARK_MV, BRIGHT_MV, MIN_DEG, MAX_DEG);
+        if (deg != last_deg) {  // той самий кут не перезаписуємо
+            us = servo_write(deg);
+            last_deg = deg;
+        }
+        if (n % LOG_EVERY == 0) printf("U %4d мВ  SMA %4d мВ  кут %3d°  імпульс %4d мкс\n", mv, avg, deg, us);
+        vTaskDelayUntil(&amp;wake, pdMS_TO_TICKS(LOOP_MS));  // рівний крок 20 мс, хоч би скільки тривала робота
+    }
+}</code></pre>
+    </details>
+    <details class="more">
+      <summary>Код: rust/src/bin/safe.rs (той самий сейф на Rust)</summary>
+<pre class="code"><code>//! Мініпроєкт модуля 3, завдання 2 «Сейф» — те саме, що cpp/src/safe.c, але Rust.
+//! Крутите в один бік — поточна цифра росте 0 → 9 → 0. Перше клацання в інший бік підтверджує
+//! цифру і починає наступну з 0 (як на кодовому замку з диском). Після останньої цифри зміна
+//! напрямку перевіряє код. Кнопка — скинути набране (це теж спроба). Три спроби — тривога і блок
+//! до перезавантаження. Вірний код — мелодія, замок-серво відчиняється, реле вмикається.
+
+use std::io::Write;
+
+use esp_idf_svc::hal::{
+    delay::FreeRtos,
+    gpio::{Input, PinDriver, Pull},
+    ledc::{LedcDriver, LedcTimerDriver, LowSpeed, Resolution, config::TimerConfig},
+    peripherals::Peripherals,
+    units::Hertz,
+};
+use esp_idf_svc::sys::EspError;
+
+const SECRET: &amp;[u8] = b"2580"; // код сейфа: від 1 до 8 цифр
+const PIN_LEN: usize = SECRET.len();
+const MAX_TRIES: u32 = 3;
+const LOCK_DEG: u32 = 0; // ригель засунутий
+const OPEN_DEG: u32 = 90; // ригель відсунутий
+const DEBOUNCE_MS: u32 = 20;
+
+const _: () = assert!(PIN_LEN &gt;= 1 &amp;&amp; PIN_LEN &lt;= 8, "PIN: від 1 до 8 цифр");
+
+/// Таблиця переходів, крок лише у стані спокою 11 (пояснення — у servo.rs).
+struct Encoder {
+    last: usize,
+    acc: i32,
+}
+
+impl Encoder {
+    fn step(&amp;mut self, clk: &amp;PinDriver&lt;Input&gt;, dt: &amp;PinDriver&lt;Input&gt;) -&gt; i32 {
+        const TABLE: [i32; 16] = [0, -1, 1, 0, 1, 0, 0, -1, -1, 0, 0, 1, 0, 1, -1, 0];
+        let now = (usize::from(clk.is_high()) &lt;&lt; 1) | usize::from(dt.is_high());
+        if now == self.last {
+            return 0;
+        }
+        self.acc += TABLE[(self.last &lt;&lt; 2) | now];
+        self.last = now;
+        if now != 3 {
+            return 0;
+        }
+        let step = match self.acc {
+            2.. =&gt; 1,
+            ..=-2 =&gt; -1,
+            _ =&gt; 0,
+        };
+        self.acc = 0;
+        step
+    }
+}
+
+/// true — щойно натиснули (рівень 0 тримається DEBOUNCE_MS).
+struct Button {
+    stable: bool,
+    count: u32,
+}
+
+impl Button {
+    fn pressed(&amp;mut self, sw: &amp;PinDriver&lt;Input&gt;) -&gt; bool {
+        let raw = sw.is_high();
+        if raw == self.stable {
+            self.count = 0;
+            return false;
+        }
+        self.count += 1;
+        if self.count &lt; DEBOUNCE_MS {
+            return false;
+        }
+        self.stable = raw;
+        self.count = 0;
+        !self.stable
+    }
+}
+
+/// Усе залізо сейфа: замок, реле, зумер.
+struct Hw&lt;'d&gt; {
+    servo: LedcDriver&lt;'d&gt;,
+    relay: PinDriver&lt;'d, esp_idf_svc::hal::gpio::Output&gt;,
+    buz_timer: LedcTimerDriver&lt;'d, LowSpeed&gt;,
+    buz: LedcDriver&lt;'d&gt;,
+}
+
+impl Hw&lt;'_&gt; {
+    fn servo_write(&amp;mut self, deg: u32) -&gt; Result&lt;(), EspError&gt; {
+        // 50 Гц, 14 біт: 500..2500 мкс = 0..180°
+        let us = 500 + deg * 2000 / 180;
+        self.servo.set_duty(us * (1 &lt;&lt; 14) / 20_000)
+    }
+
+    fn tone(&amp;mut self, hz: u32) -&gt; Result&lt;(), EspError&gt; {
+        if hz &gt; 0 {
+            self.buz_timer.set_frequency(Hertz(hz))?;
+        }
+        self.buz.set_duty(if hz &gt; 0 { 512 } else { 0 })
+    }
+
+    /// Мелодія блокує цикл — під час неї вводити все одно нічого.
+    fn play(&amp;mut self, notes: &amp;[u32], ms: u32) -&gt; Result&lt;(), EspError&gt; {
+        for &amp;hz in notes {
+            self.tone(hz)?;
+            FreeRtos::delay_ms(ms);
+        }
+        self.tone(0)
+    }
+}
+
+struct Safe {
+    tries: u32,     // використані спроби
+    pos: Option&lt;usize&gt;, // скільки цифр уже почато; None — відчинено
+    dir: i32,       // напрямок поточної цифри: +1 або −1
+    code: [u8; 8],  // набрані цифри
+}
+
+fn flush() {
+    std::io::stdout().flush().ok(); // рядок без '\n' інакше сидить у буфері
+}
+
+impl Safe {
+    fn prompt(&amp;mut self) {
+        self.pos = Some(0);
+        print!("Спроба {}/{MAX_TRIES}: ", self.tries + 1);
+        flush();
+    }
+
+    /// Спробу витрачено (невірний код або скидання). Після третьої — тривога і блок.
+    fn attempt_failed(&amp;mut self, hw: &amp;mut Hw, why: &amp;str) -&gt; Result&lt;(), EspError&gt; {
+        self.tries += 1;
+        println!(" — {why}");
+        if self.tries &lt; MAX_TRIES {
+            self.prompt();
+            return Ok(());
+        }
+        println!("Спроби вичерпано. ТРИВОГА! Блок до перезавантаження (кнопка RST)");
+        for _ in 0..3 {
+            hw.play(&amp;[880, 660, 880, 660, 880, 660, 880, 660], 250)?;
+        }
+        loop {
+            FreeRtos::delay_ms(1000); // нічого не реагує; живий лише RST
+        }
+    }
+
+    fn on_tick(&amp;mut self, hw: &amp;mut Hw, d: i32) -&gt; Result&lt;(), EspError&gt; {
+        let Some(pos) = self.pos else { return Ok(()) };
+        if pos == 0 || d != self.dir {
+            // перше клацання спроби або зміна напрямку
+            if pos == PIN_LEN {
+                // останню цифру підтверджено → перевірка
+                if self.code[..PIN_LEN] == *SECRET {
+                    println!(" — ВІДЧИНЕНО");
+                    hw.play(&amp;[523, 659, 784, 1047], 150)?; // До-Мі-Соль-До
+                    hw.servo_write(OPEN_DEG)?;
+                    hw.relay.set_high()?;
+                    println!("Замок {OPEN_DEG}°, реле увімкнене. Кнопка — зачинити");
+                    self.pos = None; // відчинено: енкодер ігноруємо до кнопки
+                } else {
+                    self.attempt_failed(hw, "невірно")?;
+                }
+                return Ok(());
+            }
+            self.dir = d;
+            self.code[pos] = b'0'; // нова цифра починається з 0
+            self.pos = Some(pos + 1);
+            print!("0");
+        } else {
+            let c = &amp;mut self.code[pos - 1];
+            *c = if *c == b'9' { b'0' } else { *c + 1 }; // 9 → 0 по колу
+            print!("\x08{}", *c as char); // \b — курсор на символ назад, нова цифра поверх старої
+        }
+        flush();
+        Ok(())
+    }
+}
+
+fn main() -&gt; Result&lt;(), EspError&gt; {
+    esp_idf_svc::sys::link_patches();
+    let p = Peripherals::take()?;
+
+    let clk = PinDriver::input(p.pins.gpio5, Pull::Up)?;
+    let dt = PinDriver::input(p.pins.gpio6, Pull::Up)?;
+    let sw = PinDriver::input(p.pins.gpio7, Pull::Up)?;
+
+    let t0 = LedcTimerDriver::new(p.ledc.timer0, &amp;TimerConfig::new().frequency(Hertz(50)).resolution(Resolution::Bits14))?;
+    let t1 = LedcTimerDriver::new(p.ledc.timer1, &amp;TimerConfig::new().frequency(Hertz(1000)).resolution(Resolution::Bits10))?;
+    let mut hw = Hw {
+        servo: LedcDriver::new(p.ledc.channel0, &amp;t0, p.pins.gpio14)?,
+        // HIGH → BC547 відкритий → модуль реле (active-LOW) увімкнений
+        relay: PinDriver::output(p.pins.gpio2)?,
+        buz: LedcDriver::new(p.ledc.channel1, &amp;t1, p.pins.gpio15)?,
+        buz_timer: t1,
+    };
+    hw.relay.set_low()?;
+    hw.buz.set_duty(0)?;
+    hw.servo_write(LOCK_DEG)?;
+
+    let mut enc = Encoder { last: 3, acc: 0 };
+    let mut btn = Button { stable: true, count: 0 };
+    let mut safe = Safe { tries: 0, pos: Some(0), dir: 0, code: [0; 8] };
+
+    FreeRtos::delay_ms(2000); // монітор порту встигає під'єднатися після прошивки
+    println!("Сейф: PIN з {PIN_LEN} цифр. Крутіть — цифра росте, інший бік — наступна цифра, кнопка — скинути");
+    safe.prompt();
+
+    loop {
+        let d = enc.step(&amp;clk, &amp;dt);
+        if d != 0 {
+            safe.on_tick(&amp;mut hw, d)?;
+        }
+        if btn.pressed(&amp;sw) {
+            match safe.pos {
+                None =&gt; {
+                    // було відчинено → зачиняємо, лічильник спроб з нуля
+                    hw.servo_write(LOCK_DEG)?;
+                    hw.relay.set_low()?;
+                    safe.tries = 0;
+                    println!("Зачинено");
+                    safe.prompt();
+                }
+                Some(0) =&gt; {} // порожню спробу не рахуємо
+                Some(_) =&gt; safe.attempt_failed(&amp;mut hw, "скинуто")?, // скидання — теж спроба
+            }
+        }
+        FreeRtos::delay_ms(1);
+    }
+}</code></pre>
+    </details>
+    <p class="small">Rust-версії інших завдань — <code>rust/src/bin/servo.rs</code>, <code>calc.rs</code>, <code>ldr-servo.rs</code> у тому самому репозиторії; тексти в консолі однакові з C.</p>
+    <div class="tbl">
+    <table class="measure" data-key="mp3-servo">
+      <caption>Ваша таблиця: кут з консолі і що робить вал</caption>
+      <thead><tr><th>Дія</th><th>Консоль</th><th>Прогноз кута, °</th><th>Вал на око, °</th><th>Примітка: дзижчить / смикається / тихо</th></tr></thead>
+      <tbody>
+        <tr><th>Старт</th><td data-col="a"></td><td data-col="b"></td><td data-col="c"></td><td data-col="d"></td></tr>
+        <tr><th>11 клацань ⟲ (крок 8)</th><td data-col="a"></td><td data-col="b"></td><td data-col="c"></td><td data-col="d"></td></tr>
+        <tr><th>Ще клацання ⟲</th><td data-col="a"></td><td data-col="b"></td><td data-col="c"></td><td data-col="d"></td></tr>
+        <tr><th>Кнопка ×3, 5 клацань ⟳</th><td data-col="a"></td><td data-col="b"></td><td data-col="c"></td><td data-col="d"></td></tr>
+        <tr><th>Довге натискання</th><td data-col="a"></td><td data-col="b"></td><td data-col="c"></td><td data-col="d"></td></tr>
+      </tbody>
+    </table>
+    </div>
+    <p class="small">Таблиця зберігається лише у вашому браузері. Чисел ми не вигадуємо: які будуть у вас, покаже плата.</p>
+    <p><b>Розширення: що якщо…</b> замінити опитування на апаратний лічильник PCNT (у S3 4 блоки по 2 канали<sup class="cite" data-fact="s3-pcnt-units"></sup>)? Зберігати код сейфа в NVS, щоб змінювати його без перепрошивки? Додати калькулятору дію «%» і пам'ять попереднього результату?</p>
+  </section>
+
+  <!-- ============================================================ 10 self-check -->
+  <section class="hs" id="check">
+    <h2><span class="n">10</span> Самоперевірка</h2>
+    <div class="quiz" data-src="mp3" data-mode="stepper"></div>
+  </section>
+
+  <!-- ============================================================ 11 cards -->
+  <section class="hs" id="cards">
+    <h2><span class="n">11</span> Картки уроку</h2>
+    <div class="deck-mini" data-deck="mp3" data-n="8"></div>
+  </section>
+
+  <!-- ============================================================ 12 team challenge -->
+  <section class="hs" id="challenge">
+    <h2><span class="n">12</span> Командний виклик</h2>
+    <article class="challenge">
+      <span class="tag">Командний виклик</span>
+      <h3>Сейф, який не зламати за хвилину</h3>
+      <dl>
+        <dt>Мета</dt><dd>Зберіть сейф і влаштуйте «злам»: інша команда має 3 спроби й 60 секунд. Виміряйте, скільки клацань і секунд у середньому займає введення правильного 4-значного коду, і порахуйте, за скільки часу підібрали б код перебором з урахуванням блокування після 3 спроб.</dd>
+        <dt>Здати</dt><dd>Відео 30–60&nbsp;с: введення, тривога, відчинення з реле; таблиця «спроба × клацання × секунди» щонайменше на 10 введень; розрахунок перебору; посилання на коміт.</dd>
+        <dt>Ролі</dt><dd><ul><li><b>Збирач</b>: стенд і прошивка <code>safe</code>, код у <code>#define</code>;</li><li><b>Вимірювач</b>: секундомір і лічба клацань для 10 введень;</li><li><b>Доповідач</b>: розрахунок перебору і висновок;</li><li><b>Скептик</b>: шукає дірку — брязкіт кнопки, пропущені клацання, що буде після RST.</li></ul></dd>
+        <dt>Критерії</dt><dd><details class="more"><summary>4 критерії по 0–2 бали</summary><p>Кожен 0–2 бали. <b>Працює:</b> 2 — вірний код відчиняє, третя невдача блокує до RST; 1 — одне з двох; 0 — ні. <b>Виміри:</b> 2 — 10 введень і середнє; 1 — менше; 0 — немає. <b>Розрахунок:</b> 2 — враховано блокування й час RST; 1 — лише 10<sup>4</sup>; 0 — немає. <b>Дірка:</b> 2 — знайдена і виправлена; 1 — знайдена; 0 — не шукали.</p></details></dd>
+        <dt>Ускладнення</dt><dd>Після тривоги — блок на 30&nbsp;с, що подвоюється з кожною наступною серією, і лічильник спроб у NVS, щоб RST не обнуляв його.</dd>
+        <dt>Термін</dt><dd>до суботи 28.11, 10:00 — покажемо на розборі</dd>
+        <dt>Як здати</dt><dd>GitHub Discussions → «Командні виклики», тема «МП3 Сейф, який не зламати · команда …».</dd>
+      </dl>
+    </article>
+  </section>
+
+  <!-- ============================================================ 13 in the call -->
+  <section class="hs" id="incall">
+    <h2><span class="n">13</span> На занятті</h2>
+    <p>Підготуйте до дзвінка: стенд розділу 08 з енкодером і серво (зумер і реле можна пізніше), MB-102 із живленням, проєкт <code>esp32-s3-encoder-servo</code>, що збирається, і термінал (<code>pio device monitor</code>, не монітор Arduino IDE).</p>
+    <h3>План дзвінка</h3>
+    <ol class="callplan">
+      <li><span class="cp-t">0–10 хв</span><span class="cp-a">Збір, розминка, найменш зрозуміле з квитків уроку 3.6</span><span class="cp-r">усі</span></li>
+      <li><span class="cp-t">10–20 хв</span><span class="cp-a">Класний код «світло → серво»: хто знайде більше дрібних помилок за 5 хвилин? POE з розділу 05</span><span class="cp-r">усі</span></li>
+      <li><span class="cp-t">20–35 хв</span><span class="cp-a">Енкодер: таблиця переходів, крок у стані 11, ConcepTest 1</span><span class="cp-r">усі</span></li>
+      <li><span class="cp-t">35–50 хв</span><span class="cp-a">Малюємо автомати трьох завдань на дошці, ConcepTest 2</span><span class="cp-r">команди</span></li>
+      <li><span class="cp-t">50–57 хв</span><span class="cp-a">Перерва</span></li>
+      <li><span class="cp-t">57–90 хв</span><span class="cp-a">Пишемо разом завдання 1: енкодер, кнопка з довгим натисканням, писк без delay</span><span class="cp-r">Збирач</span></li>
+      <li><span class="cp-t">90–100 хв</span><span class="cp-a"><code>\b</code> наживо: монітор PIO проти монітора Arduino IDE, <code>fflush</code></span><span class="cp-r">усі</span></li>
+      <li><span class="cp-t">100–110 хв</span><span class="cp-a">«Знайди несправність» з розділу 07, видача виклику</span><span class="cp-r">команди</span></li>
+      <li><span class="cp-t">110–120 хв</span><span class="cp-a">Квиток на вихід (розділ 14) і ролі на розбір у суботу</span><span class="cp-r">усі</span></li>
+    </ol>
+    <div class="tnote">
+      <p><b>Продуктивна невдача (7 хв, до теорії):</b> «Студент рахує кроки енкодера на кожному спадному фронті CLK. На повільному обертанні лічильник росте на 1, 2 або 3 за клацання, іноді йде назад. Чому, і як рахувати?» Версії в чат, потім віджет декодера з брязкотом.</p>
+      <p><b>ConcepTest 1:</b> «Енкодер у стані 11. Читаємо 01, потім 11. Скільки кроків віддасть наш декодер?» А — +1; Б — 0; В — −1.</p>
+      <details class="t-spoiler"><summary>Відповідь і очікуваний розподіл</summary><p>Правильно Б. 11→01 дає +1, 01→11 дає −1, сума 0, у стані 11 кроку немає. Це і є брязкіт на одній фазі. Очікувано багато А: «перший перехід — значить, крок».</p></details>
+      <p><b>ConcepTest 2:</b> «Калькулятор показує <code>10</code>. Клацання ⟲ надсилає <code>\b\b9</code>. Що на екрані?» А — <code>9</code>; Б — <code>90</code>; В — <code>910</code>.</p>
+      <details class="t-spoiler"><summary>Відповідь і очікуваний розподіл</summary><p>Правильно Б: <code>9</code> лягла поверх <code>1</code>, а <code>0</code> лишився. Покажіть віджет «Байти → екран», приклад «без пробілу».</p></details>
+    </div>
+  </section>
+
+  <!-- ============================================================ 14 exit -->
+  <section class="hs" id="exit">
+    <h2><span class="n">14</span> Квиток на вихід</h2>
+    <form class="exit-ticket" data-q="Намалюйте словами автомат одного з трьох завдань: які стани, і яка подія переводить з одного в інший?"></form>
+  </section>
+
+  <!-- ============================================================ 15 materials -->
+  <section class="hs" id="more">
+    <h2><span class="n">15</span> Матеріали</h2>
+    <h3>Глибше на сайті</h3>
+    <ul class="chips materials">
+      <li><a class="chip" href="../3-6/">Урок 3.6 · енкодер</a></li>
+      <li><a class="chip" href="../3-5/">Урок 3.5 · серво</a></li>
+      <li><a class="chip" href="../3-3/">Урок 3.3 · ШІМ і LEDC</a></li>
+      <li><a class="chip" href="../3-1/">Урок 3.1 · АЦП і SMA</a></li>
+      <li><a class="chip" href="../mp3-review/">Розбір мініпроєкту</a></li>
+    </ul>
+    <h3>З LMS</h3>
+    <ul>
+      <li><a href="https://lms.beetroot.academy/studying/cmrtipdkx2h1d0813u8g0a6le/theory/cmruq1sa4aoqy0813jdvkewif">Заняття 37 «Мініпроєкт» у LMS</a> (потрібен вхід): теорії немає, лише ДЗ і код з заняття.</li>
+    </ul>
+    <h3>Документи</h3>
+    <ul>
+      <li><a href="https://docs.espressif.com/projects/esp-idf/en/stable/esp32s3/api-reference/peripherals/ledc.html">ESP-IDF: LED Control (LEDC) для ESP32-S3</a>. Що шукати: «Change PWM Frequency» (<code>ledc_set_freq</code>) і межі частоти та розрядності.</li>
+      <li><a href="https://docs.espressif.com/projects/esp-idf/en/stable/esp32s3/api-reference/peripherals/pcnt.html">ESP-IDF: Pulse Counter (PCNT)</a> — апаратна альтернатива опитуванню енкодера.</li>
+      <li><a href="https://pyserial.readthedocs.io/en/latest/tools.html#module-serial.tools.miniterm">pyserial miniterm</a>: фільтри, які використовує <code>pio device monitor</code>.</li>
+      <li><a href="https://ecma-international.org/publications-and-standards/standards/ecma-48/">ECMA-48</a>, §8.3.5 BACKSPACE: що саме робить <code>\b</code> у терміналі.</li>
+    </ul>
+    <details class="more">
+      <summary>Джерела: усі числа з посиланнями на даташити й документацію</summary>
+      <div id="sources">
+        <h3>Джерела</h3>
+      </div>
+    </details>
+    <p><span class="checked-stamp">✓ Перевірено 06.12.2026</span></p>
+    <details class="more">
+    <summary>Що виправлено в класному коді з LMS (7 пунктів)</summary>
+    <ol class="fixlist">
+      <li><code>#define SERVO_PERIOD_MS 1000/SERVO_FREQ</code> без дужок: у виразі <code>4095 / SERVO_PERIOD_MS</code> виходить <code>4095 / 1000 / 50</code> = 0<sup class="cite" data-fact="lms-err-mp3-period-macro"></sup>.</li>
+      <li><code>(4095 / 20)</code> — ціле ділення, 204, а не «205» з коментаря; точне значення для 12 біт — 4096 / 20 = 204,8 коду на мілісекунду<sup class="cite" data-fact="lms-err-mp3-duty-204"></sup>.</li>
+      <li>Кути 10…170° відображено просто в 500…2500&nbsp;мкс, тож 10° отримує імпульс 0°, а 170° — імпульс 180°<sup class="cite" data-fact="lms-err-mp3-deg-map"></sup>.</li>
+      <li>Результат <code>adc_oneshot_read()</code> не перевіряється: при помилці <code>raw</code> лишається з минулого разу або неініціалізованим<sup class="cite" data-fact="lms-err-mp3-adc-unchecked"></sup>.</li>
+      <li>П'ять рядків <code>printf</code> кожні 100&nbsp;мс — 50 рядків за секунду, які неможливо читати і які подовжують цикл<sup class="cite" data-fact="lms-err-mp3-log-rate"></sup>.</li>
+      <li><code>vTaskDelay</code> у суперциклі дає період «100&nbsp;мс плюс робота»; <code>vTaskDelayUntil</code> тримає рівний<sup class="cite" data-fact="idf-delay-until"></sup>.</li>
+      <li>12 біт на 50&nbsp;Гц — 4,88&nbsp;мкс на код; S3 дає 14 біт, 1,22&nbsp;мкс<sup class="cite" data-fact="lms-err-mp3-12bit"></sup>.</li>
+    </ol>
+    </details>
+  </section>
+
+  <!-- ============================================================ 16 discussion -->
+  <section class="hs" id="talk">
+    <h2><span class="n">16</span> Обговорення</h2>
+  </section>
+</main>
+<script src="../../assets/course.js" defer></script>
+<script src="../../assets/site-nav.js" defer></script>
+<script src="../../assets/study.js" defer></script>
+<script src="../../assets/quiz.js" defer></script>
+<script src="../../assets/flashcards.js" defer></script>
+<script src="../../assets/schem.js" defer></script>
+<script src="../../assets/kit.js" defer></script>
+<script src="mp3-kit.js" defer></script>
+<script>
+document.addEventListener('study:ready', () => {
+  'use strict';
+  const { $, $$ } = Study;
+  const K = window.Kit, MK = window.MpKit, KP = K.P;
+  const setTxt = (el, s) => { if (el && el.textContent !== s) el.textContent = s; };
+  const NS = 'http://www.w3.org/2000/svg';
+  const mk = (tag, attrs, parent) => { const e = document.createElementNS(NS, tag); for (const k in attrs) e.setAttribute(k, attrs[k]); if (parent) parent.appendChild(e); return e; };
+  const segPick = (sel, attr, fn) => $$(sel + ' button').forEach((b) => b.addEventListener('click', () => {
+    $$(sel + ' button').forEach((x) => x.setAttribute('aria-pressed', String(x === b)));
+    fn(b.dataset[attr]);
+  }));
+  const reduce = window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const smOn = (fig, st) => $$(fig + ' .n').forEach((n) => n.classList.toggle('on', n.dataset.st === st));
+
+  /* =====================================================================
+     lab «Стенд у браузері» (#bench): the four firmwares from MpKit.fw on one bench
+     ===================================================================== */
+  const sim = { mode: 'servo', m: null, busy: false, ang: 90, target: 90, knob: 0, flags: {} };
+  {
+    const st = K.svg($('#bn-stage'), '0 0 10 10', 'Стенд: енкодер KY-040 (ручку можна тягнути), серво SG90, пасивний зумер, модуль реле і фоторезистор');
+    st.classList.add('kit-bench');
+    st.setAttribute('tabindex', '0');
+    const enc = MK.part.ky040({ parent: st, x: 0, y: 40, title: 'Енкодер KY-040: тягніть ручку по колу, одне клацання — 18°' });
+    const sv = MK.part.sg90({ parent: st, x: 380, y: 380, cable: 110, title: 'Сервопривід SG90' });
+    const bz = MK.part.buzzer({ parent: st, x: 680, y: 250, title: 'Пасивний зумер' });
+    const rl = K.part('relay-module', { parent: st, x: 300, y: 470, title: 'Модуль реле на GPIO2' });
+    const ldr = K.part('ldr', { parent: st, x: 80, y: 520, leg: 30, title: 'Фоторезистор на GPIO9' });
+    K.fit(st, 16);
+    const term = new MK.Term($('#bn-term'), { rows: 12 });
+    const dec = MK.decoder();
+    let audio = null;
+    const sound = (hz, ms) => {
+      if (!$('#bn-sound').checked || !hz) return;
+      try {
+        audio = audio || new (window.AudioContext || window.webkitAudioContext)();
+        const o = audio.createOscillator(), g = audio.createGain();
+        o.type = 'square'; o.frequency.value = hz; g.gain.value = 0.04;
+        o.connect(g); g.connect(audio.destination); o.start(); o.stop(audio.currentTime + ms / 1000);
+      } catch (e) { /* no audio: waves only */ }
+    };
+    let bzT = 0;
+    const beep = (hz, ms) => { bz.set({ on: true }); sound(hz, ms); clearTimeout(bzT); bzT = setTimeout(() => bz.set({ on: false }), Math.max(ms, 220)); };
+    const play = (notes, ms, reps, done) => {
+      sim.busy = true; let i = 0; const seq = []; for (let r = 0; r < reps; r++) seq.push(...notes);
+      const next = () => {
+        if (i >= seq.length) { bz.set({ on: false }); sim.busy = false; if (done) done(); return; }
+        bz.set({ on: true }); sound(seq[i], ms * 0.95); i++; setTimeout(next, ms);
+      };
+      next();
+    };
+    const lastQ = [];
+    function paint() {
+      const m = sim.m;
+      const us = 500 + Math.trunc(sim.target * 2000 / 180);
+      setTxt($('#bn-ang'), `${sim.target}°`); setTxt($('#bn-us'), `${us} мкс`); setTxt($('#bn-duty'), String(Math.trunc(us * 16384 / 20000)));
+      const names = { s8: 'крок 8°', s4: 'крок 4°', s2: 'крок 2°', s1: 'крок 1°', idle: 'чекаємо', digit: 'крутимо цифру', open: 'відчинено', alarm: 'тривога', a: 'перше число', op: 'дія', b: 'друге число' };
+      setTxt($('#bn-st'), sim.mode === 'ldr' ? `SMA ${m.sma ? 'увімк.' : 'вимк.'}` : names[m.state] || m.state);
+      smOn('#sm-servo', sim.mode === 'servo' ? m.state : ''); smOn('#sm-safe', sim.mode === 'safe' ? m.state : ''); smOn('#sm-calc', sim.mode === 'calc' ? m.state : '');
+      rl.set({ on: sim.mode === 'safe' && !!m.relay, power: true });
+      rl.style.opacity = sim.mode === 'safe' ? 1 : 0.35; ldr.style.opacity = sim.mode === 'ldr' ? 1 : 0.35;
+      setTxt($('#bn-q'), lastQ.length ? lastQ.join(' ') : '—');
+    }
+    function boot(mode) {
+      sim.mode = mode; sim.busy = false; sim.flags.reset = true;
+      sim.m = MK.fw[mode === 'ldr' ? 'ldr' : mode]();
+      term.clear();
+      term.write(sim.m.banner());
+      sim.target = mode === 'safe' ? 0 : 90;
+      $('#bn-ldr').classList.toggle('on', mode === 'ldr');
+      paint(); ms.check();
+    }
+    let lastTick = 0;
+    function handle(step) {
+      const m = sim.m, now = performance.now(), fast = now - lastTick < 40;
+      lastTick = now;
+      if (sim.mode === 'ldr' || sim.busy) return;
+      const out = sim.mode === 'calc' ? m.tick(step, fast) : m.tick(step);
+      if (out.includes('\b\b') && out.endsWith(' \b')) sim.flags.shrink = true;
+      term.write(out);
+      if (sim.mode === 'servo') { sim.target = m.angle; if (m.beep) { m.beep = 0; beep(2000, 60); sim.flags.edge = true; } }
+      if (sim.mode === 'safe') afterSafe();
+      paint(); ms.check();
+    }
+    function afterSafe() {
+      const m = sim.m;
+      if (m.melody === 'ok') { m.melody = null; sim.flags.open = true; play([523, 659, 784, 1047], 150, 1, () => { sim.target = m.angle; paint(); }); return; }
+      if (m.melody === 'alarm') { m.melody = null; sim.flags.alarm = true; play([880, 660, 880, 660, 880, 660, 880, 660], 250, 3, () => { sim.busy = true; }); }
+      sim.target = m.angle;
+    }
+    // one detent: feed the decoder the 4 states of a cycle (with bounce on the line that changes, if asked)
+    function detent(d) {
+      const seq = d > 0 ? MK.CW : MK.CCW, bounce = $('#bn-bounce').checked;
+      let prev = dec.last; lastQ.length = 0;
+      for (const s of seq) {
+        const feed = bounce ? [s, prev, s] : [s];
+        for (const x of feed) { const r = dec.feed(x); if (r.idx != null) lastQ.push((r.delta > 0 ? '+' : r.delta < 0 ? '−' : '') + Math.abs(r.delta)); if (r.step) { sim.knob += 18 * r.step; enc.set({ angle: sim.knob }); handle(r.step); } }
+        prev = s;
+      }
+      if (bounce) sim.flags.bounce = true;
+    }
+    $('#bn-cw').addEventListener('click', () => detent(1));
+    $('#bn-ccw').addEventListener('click', () => detent(-1));
+    $('#bn-fast').addEventListener('click', () => { let k = 0; const t = setInterval(() => { detent(1); if (++k >= 5) clearInterval(t); }, 25); });
+    st.addEventListener('keydown', (e) => { if (e.key === 'ArrowRight' || e.key === 'ArrowUp') { detent(1); e.preventDefault(); } if (e.key === 'ArrowLeft' || e.key === 'ArrowDown') { detent(-1); e.preventDefault(); } });
+    // drag the knob: every 18° of pointer travel around its centre = one detent
+    {
+      let drag = null;
+      const ang = (e) => { const p = st.createSVGPoint(); p.x = e.clientX; p.y = e.clientY; const q = p.matrixTransform(st.getScreenCTM().inverse()); return Math.atan2(q.y - (40 + 170), q.x - 2 * MK.P) * 180 / Math.PI; };
+      enc.addEventListener('pointerdown', (e) => { drag = { a: ang(e), acc: 0 }; enc.setPointerCapture(e.pointerId); e.preventDefault(); });
+      enc.addEventListener('pointermove', (e) => {
+        if (!drag) return;
+        let a = ang(e), d = a - drag.a; if (d > 180) d -= 360; if (d < -180) d += 360;
+        drag.a = a; drag.acc += d;
+        while (drag.acc >= 18) { drag.acc -= 18; detent(1); }
+        while (drag.acc <= -18) { drag.acc += 18; detent(-1); }
+      });
+      const up = () => { drag = null; };
+      enc.addEventListener('pointerup', up); enc.addEventListener('pointercancel', up);
+      enc.style.cursor = 'grab';
+    }
+    // SW: safe/calc act on the press edge, servo on release (short) or after 0.8 s (long) — as in the firmware
+    {
+      const sw = $('#bn-sw'); let down = false, longT = 0, longDone = false;
+      const press = () => {
+        if (down) return; down = true; longDone = false; sw.classList.add('down'); enc.set({ pressed: true });
+        if (sim.busy) return;
+        if (sim.mode === 'safe' || sim.mode === 'calc') { const out = sim.m.press(); term.write(out); if (sim.mode === 'calc' && out.includes(' = ')) { if (out.includes('234 + 77 = 311')) sim.flags.calc311 = true; if (out.includes('ділення на 0')) sim.flags.div0 = true; } if (sim.mode === 'safe') sim.target = sim.m.angle; paint(); ms.check(); }
+        if (sim.mode === 'servo') longT = setTimeout(() => { longDone = true; term.write(sim.m.long()); sim.target = sim.m.angle; sim.flags.center = true; paint(); ms.check(); }, 800);
+      };
+      const release = () => {
+        if (!down) return; down = false; sw.classList.remove('down'); enc.set({ pressed: false }); clearTimeout(longT);
+        if (sim.mode === 'servo' && !longDone && !sim.busy) { term.write(sim.m.press()); paint(); ms.check(); }
+      };
+      sw.addEventListener('pointerdown', (e) => { sw.setPointerCapture(e.pointerId); press(); });
+      sw.addEventListener('pointerup', release); sw.addEventListener('pointercancel', release);
+      sw.addEventListener('keydown', (e) => { if ((e.key === ' ' || e.key === 'Enter') && !e.repeat) { e.preventDefault(); press(); } });
+      sw.addEventListener('keyup', (e) => { if (e.key === ' ' || e.key === 'Enter') { e.preventDefault(); release(); } });
+      sw.addEventListener('click', (e) => e.preventDefault());
+    }
+    $('#bn-rst').addEventListener('click', () => { if (sim.mode === 'safe' && sim.m.locked) sim.flags.rstAfterAlarm = true; boot(sim.mode); });
+    $('#bn-raw').addEventListener('change', (e) => { term.showRaw = e.target.checked; term.paint(); if (term.showRaw) sim.flags.raw = true; ms.check(); });
+    segPick('#bn-mode', 'm', (m) => boot(m));
+    // class project: 20 ms loop, a log line every 25 passes
+    $('#bn-lux').addEventListener('input', (e) => setTxt($('#bn-lux-out'), e.target.value + ' %'));
+    let n = 0, noSmaNoise = 0;
+    setInterval(() => {
+      if (sim.mode !== 'ldr' || document.hidden) return;
+      const m = sim.m; m.sma = $('#bn-sma').checked;
+      const lux = +$('#bn-lux').value, noise = $('#bn-noise').checked ? (Math.random() + Math.random() + Math.random() - 1.5) * 200 : 0;
+      const mv = Math.max(0, Math.round(50 + lux / 100 * 2950 + noise));
+      const r = m.step(mv);
+      sim.target = r.angle; ldr.set({ light: lux / 100 });
+      if (++n % 25 === 0) term.write(m.line(r));
+      if (!m.sma && noise) { if (++noSmaNoise > 100) sim.flags.jitter = true; } else noSmaNoise = 0;
+      if (n % 5 === 0) { paint(); ms.check(); }
+    }, 20);
+    // servo horn follows the target at the SG90 speed (0.1 s / 60°)
+    let lastT = 0;
+    const anim = (t) => {
+      const dt = Math.min(0.1, (t - lastT) / 1000); lastT = t;
+      const d = sim.target - sim.ang, stepA = 600 * dt;
+      sim.ang = Math.abs(d) <= stepA ? sim.target : sim.ang + Math.sign(d) * stepA;
+      sv.set({ angle: sim.ang });
+      requestAnimationFrame(anim);
+    };
+    const ms = Study.missions($('#bn-ms'), { key: 'mp3-bench', items: [
+      { id: 'edge', text: 'Серво: доведіть вал до краю і спробуйте крутити далі.', hint: 'З 90° кроком 8°: 11 клацань ⟲ — це 2°, 12-те — 0°, 13-те — «Край 0°» з писком.', check: () => sim.flags.edge },
+      { id: 'fine', text: 'Серво: виставте рівно 37° з кроком 1°.', hint: 'Від 90°: кроком 8° шість клацань ⟲ (42°), три натискання кнопки (крок 1°) і ще п\'ять ⟲.', check: () => sim.mode === 'servo' && sim.m.angle === 37 && sim.m.step === 1 },
+      { id: 'center', text: 'Серво: поверніть вал у центр довгим натисканням.', hint: 'Утримуйте SW довше за 0,8 с. Відпускання після довгого не змінює крок.', check: () => sim.flags.center },
+      { id: 'open', text: 'Сейф: відчиніть кодом 2580.', hint: '⟳ тричі: перше клацання друкує 0, ще два — 2. Далі ⟲ шість разів (нова 0 і ще 5), ⟳ дев\'ять разів (0…8), ⟲ раз (нова 0) і будь-яке ⟳ — перевірка.', check: () => sim.flags.open },
+      { id: 'alarm', text: 'Сейф: доведіть до тривоги, а тоді перезавантажте RST.', hint: 'Три рази наберіть одну цифру і натисніть SW: скидання — теж спроба.', check: () => sim.flags.rstAfterAlarm },
+      { id: 'calc', text: 'Калькулятор: отримайте 234 + 77 = 311.', hint: '«Швидко» — це 5 клацань по 25 мс: +1 і чотири по +10, разом +41. Шість разів «швидко» — 246, далі 12 клацань ⟲ — 234.', check: () => sim.flags.calc311 },
+      { id: 'div0', text: 'Калькулятор: поділіть на нуль.', hint: 'Перше число, SW, три клацання ⟳ до «÷», SW, одразу SW.', check: () => sim.flags.div0 },
+      { id: 'raw', text: 'Увімкніть «сирі байти» і знайдіть хвіст «␠⌫», коли число стало коротшим.', hint: 'Калькулятор: дійдіть до 10 і клацніть ⟲.', check: () => sim.flags.raw && sim.flags.shrink },
+      { id: 'jitter', text: 'Класний проєкт: вимкніть SMA при шумі і подивіться на кут.', hint: 'Режим «світло → серво», шум увімкнений, SMA вимкнений: кут скаче на кілька градусів.', check: () => sim.flags.jitter },
+    ] });
+    boot('servo');
+    if (!reduce) requestAnimationFrame(anim); else setInterval(() => { sim.ang = sim.target; sv.set({ angle: sim.ang }); }, 100);
+  }
+
+  /* =====================================================================
+     04 quadrature decoder step by step (#qd)
+     ===================================================================== */
+  {
+    const svg = $('#qd-svg'), tbl = $('#qd-tbl');
+    const T = MK.QDEC.map((v, i) => `<span data-i="${i}" class="${v > 0 ? 'p' : v < 0 ? 'm' : ''}" title="індекс ${i}: ${(i >> 2).toString(2).padStart(2, '0')}→${(i & 3).toString(2).padStart(2, '0')}">${(i >> 2).toString(2).padStart(2, '0')}→${(i & 3).toString(2).padStart(2, '0')}: ${v > 0 ? '+1' : v < 0 ? '−1' : '0'}</span>`).join('');
+    tbl.innerHTML = T;
+    let dir = 1, seq = [], k = 0, dec = MK.decoder(), hist = [];
+    const build = () => {
+      const base = dir > 0 ? MK.CW : MK.CCW, b = $('#qd-bounce').checked;
+      seq = []; let prev = 3;
+      for (const s of base) { if (b) seq.push(s, prev, s); else seq.push(s); prev = s; }
+      k = 0; dec = MK.decoder(); hist = [{ s: 3, r: null }];
+      draw();
+    };
+    const draw = () => {
+      svg.innerHTML = '';
+      const x0 = 70, w = 500, n = seq.length + 1, dx = w / n;
+      const lvl = (bit, y) => { let d = ''; hist.concat(seq.slice(k).map((s) => ({ s, fut: true }))).forEach((h, i) => { const v = (h.s >> bit) & 1, yy = y + (v ? 0 : 30); d += (i ? `H${x0 + i * dx}V${yy}` : `M${x0} ${yy}`); }); d += `H${x0 + w}`; return d; };
+      mk('text', { x: 8, y: 34, class: 'svg-b' }, svg).textContent = 'CLK (A)';
+      mk('text', { x: 8, y: 94, class: 'svg-b' }, svg).textContent = 'DT (B)';
+      mk('path', { d: lvl(1, 20), fill: 'none', stroke: 'var(--nsig)', 'stroke-width': 3 }, svg);
+      mk('path', { d: lvl(0, 80), fill: 'none', stroke: 'var(--nsig2)', 'stroke-width': 3 }, svg);
+      const xc = x0 + (hist.length - 1) * dx;
+      mk('path', { d: `M${xc} 12V120`, stroke: 'var(--accent)', 'stroke-width': 2, 'stroke-dasharray': '4 4' }, svg);
+      hist.forEach((h, i) => { const t = mk('text', { x: x0 + i * dx + dx / 2, y: 140, class: 'svg-m', 'text-anchor': 'middle' }, svg); t.textContent = h.s.toString(2).padStart(2, '0'); });
+      const last = hist[hist.length - 1].r;
+      const t2 = mk('text', { x: 300, y: 164, class: 'svg-t', 'text-anchor': 'middle' }, svg);
+      t2.textContent = `сума ${dec.acc >= 0 ? '+' : '−'}${Math.abs(last && last.step ? last.acc : dec.acc)}` + (last && last.step ? `  →  у стані 11: крок ${last.step > 0 ? '+1' : '−1'}` : (k >= seq.length ? '' : ''));
+      $$('span', tbl).forEach((s) => s.classList.toggle('hit', last && last.idx === +s.dataset.i));
+      const out = $('#qd-out');
+      if (!last) out.textContent = 'Енкодер у стані спокою 11. Натисніть «Наступний перехід».';
+      else if (last.step) out.innerHTML = `Повернулися в 11, сума <b>${last.acc > 0 ? '+' : '−'}${Math.abs(last.acc)}</b>: віддаємо крок <b>${last.step > 0 ? '+1' : '−1'}</b> і обнуляємо суму.`;
+      else out.innerHTML = `Індекс ${last.idx} = (${(last.idx >> 2).toString(2).padStart(2, '0')} &lt;&lt; 2) | ${(last.idx & 3).toString(2).padStart(2, '0')} → таблиця дає <b>${last.delta > 0 ? '+1' : last.delta < 0 ? '−1' : '0'}</b>. Сума ${last.acc}. Не 11 — кроку ще немає.`;
+    };
+    $('#qd-step').addEventListener('click', () => { if (k >= seq.length) { build(); return; } const s = seq[k++]; const r = dec.feed(s); hist.push({ s, r }); draw(); });
+    $('#qd-reset').addEventListener('click', build);
+    $('#qd-bounce').addEventListener('change', build);
+    segPick('#qd-dir', 'd', (d) => { dir = +d; build(); });
+    build();
+  }
+
+  /* =====================================================================
+     04 bytes → screen (#bs)
+     ===================================================================== */
+  {
+    const S = {
+      safe: { pre: 'Спроба 1/3: 25', bytes: '0\b1\b2\b3', note: 'Нова цифра — «0», кожне клацання — «\\b» і цифра поверх старої. На екрані залишається одна цифра.' },
+      pad: { pre: '', bytes: '10\b\b9 \b', note: 'Поле стало коротшим: «\\b\\b9» залишило б «90», тому пробіл затирає «0», а ще один «\\b» повертає курсор за «9».' },
+      nopad: { pre: '', bytes: '10\b\b9', note: 'Без пробілу «0» лишився на екрані: «90» замість «9». Курсор стоїть на «0», і наступний символ ляже на нього.' },
+      op: { pre: '234 ', bytes: '+ \b\b× ', note: '«×» — два байти UTF-8 (C3 97), але одна клітинка, тому назад рівно два «\\b»: на знак і пробіл.' },
+    };
+    const raw = $('#bs-raw'), scr = new MK.Term($('#bs-scr'), { rows: 3 });
+    const show = (k) => {
+      const s = S[k];
+      raw.textContent = s.pre + s.bytes.replace(/\x08/g, '⌫').replace(/ /g, '␠');
+      scr.clear(); scr.write(s.pre + s.bytes);
+      $('#bs-note').textContent = s.note;
+    };
+    segPick('#bs-pick', 'k', show);
+    show('safe');
+  }
+
+  /* =====================================================================
+     08 benches: A (tasks 1–3, dual with nets) and B (class project)
+     ===================================================================== */
+  MK.benchA($('#bb-a'), { nets: true });
+  MK.benchB($('#bb-b'), { nets: false });
+
+  /* cite links point into the collapsed source list: open it first */
+  const openTarget = () => {
+    const id = decodeURIComponent(location.hash.slice(1));
+    const el = id && document.getElementById(id);
+    const d = el && el.closest('details');
+    if (d && !d.open) { d.open = true; el.scrollIntoView(); }
+  };
+  window.addEventListener('hashchange', openTarget);
+  document.addEventListener('click', (e) => {
+    const a = e.target.closest('.cite a[href^="#src-"]');
+    if (a) { const d = document.getElementById(a.getAttribute('href').slice(1))?.closest('details'); if (d) d.open = true; }
+  });
+  openTarget();
+
+  /* =====================================================================
+     07 «Знайди несправність» (#hunt-mp3): firmware fragments, exactly one fault per case
+     ===================================================================== */
+  {
+    const hkCode = (stage, file, rows) => {
+      const box = document.createElement('div');
+      box.className = 'hk-code';
+      box.innerHTML = `<div class="hk-h">${file}</div><pre>` + rows.map((r) => {
+        const [txt, k] = Array.isArray(r) ? r : [r, null];
+        return `<span class="hk-l"${k == null ? '' : ` data-hunt="${k}"`}>${txt || ' '}</span>`;
+      }).join('') + '</pre>';
+      stage.appendChild(box);
+    };
+    Study.hunt($('#hunt-mp3'), { key: 'mp3', cases: [
+      { title: 'Два кроки на клацання',
+        symptom: 'Серво: на повільному обертанні кут міняється то на 8°, то на 16°, іноді на 24° за одне клацання. Напрям правильний.',
+        build(st) {
+          hkCode(st, 'src/servo.c', ['last = now;', ['acc += TABLE[(last &lt;&lt; 2) | now];', 1], ['if (acc &gt;= 2)  { acc = 0; return +1; }', 0], ['if (acc &lt;= -2) { acc = 0; return -1; }', 2], 'return 0;']);
+        },
+        options: ['Крок віддається, щойно сума досягла ±2, а не в стані спокою 11: брязкіт дає ще один', 'Таблиця переходів неправильна', 'Треба ділити <code>acc</code> на 4'],
+        answer: 0,
+        explain: 'Без умови <code>now == 3</code> сума ±2 набирається посеред клацання, обнуляється, і брязкіт або решта циклу набирає ще ±2. Крок віддаємо лише у стані 11, де клацання фізично закінчилось. Ще одна дрібниця: індекс треба рахувати до <code>last = now</code>, інакше він завжди <code>now·5</code>.' },
+      { title: 'Цифри з\'являються пачкою',
+        symptom: 'Сейф: поки крутите енкодер, у консолі нічого не змінюється. Після натискання кнопки раптом з\'являється вся історія: <code>0⌫1⌫2 — скинуто</code>.',
+        build(st) {
+          hkCode(st, 'src/safe.c', [['code[pos - 1] = (code[pos - 1] == \'9\') ? \'0\' : code[pos - 1] + 1;', 1], ['printf("\\b%c", code[pos - 1]);', 2], ['// fflush(stdout);', 0], 'vTaskDelay(1);']);
+        },
+        options: ['Немає <code>fflush(stdout)</code>: рядок без <code>\\n</code> лежить у буфері', '<code>\\b</code> не підтримується в ESP-IDF', 'Цифри треба друкувати через <code>ESP_LOGI</code>'],
+        answer: 0,
+        explain: '<code>stdout</code> буферизований, і рядок без <code>\\n</code> виходить, лише коли прийде <code>\\n</code> (у нас — у « — скинуто\\n») або <code>fflush(stdout)</code>. <code>ESP_LOGI</code> тут гірше: кожен виклик — новий рядок з часом і тегом, «на місці» не вийде.' },
+      { title: 'Зумер мовчить, а 2N2222 теплий',
+        symptom: 'Серво працює, «Край 0°» друкується, але писку немає. Ключ зумера помітно теплий.',
+        build(st) {
+          hkCode(st, 'src/servo.c', [['ledc_timer_config(&amp;(ledc_timer_config_t){ .timer_num = LEDC_TIMER_1, .freq_hz = 2000, ... });', 1], ['gpio_set_direction(BUZZER_PIN, GPIO_MODE_OUTPUT);', 2], ['gpio_set_level(BUZZER_PIN, 1);   // писк', 0], 'beep_end = now + BEEP_MS * 1000;']);
+        },
+        options: ['Пасивному зумеру потрібна частота, а <code>gpio_set_level(…, 1)</code> дає постійний рівень і забирає вивід у LEDC', 'Таймер 1 не може дати 2000 Гц', 'Зумер треба підключити без транзистора'],
+        answer: 0,
+        explain: 'Пасивний зумер звучить лише від змінного сигналу. <code>gpio_set_direction</code> і <code>gpio_set_level</code> відібрали вивід у каналу LEDC і поставили сталу 1: котушка під струмом, мембрана нерухома, ключ гріється. Писк — це <code>ledc_set_duty(…, 512)</code> на каналі зумера, тиша — <code>ledc_set_duty(…, 0)</code>.' },
+    ] });
+  }
+});
+</script>
+</body>
+</html>

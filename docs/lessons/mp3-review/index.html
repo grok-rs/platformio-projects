@@ -1,0 +1,552 @@
+<!doctype html>
+<html lang="uk">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Розбір міні-проєкту 3</title>
+<meta name="description" content="Розбір і оптимізація міні-проєкту модуля 3: що змінив рефакторинг класного коду «світло → серво» і чому, музей помилок енкодера, серво, зумера і консолі з \b, чек-лист code review, рубрика взаємного рев'ю, перемішане повторення модуля 3 і голосування за гнучкий слот 30.11.">
+<link rel="icon" href="../../favicon.svg" type="image/svg+xml">
+<link rel="icon" href="../../favicon-32.png" sizes="32x32" type="image/png">
+<link rel="apple-touch-icon" href="../../apple-touch-icon.png">
+<link rel="manifest" href="../../manifest.webmanifest">
+<meta name="theme-color" content="#f4f0e8">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Literata:opsz,wght@7..72,600..750&family=Onest:wght@400..700&family=JetBrains+Mono:wght@400..700&display=swap">
+<link rel="stylesheet" href="../../assets/study.css">
+<link rel="stylesheet" href="../../site-nav.css">
+<script src="../../site-theme.js"></script>
+<style>
+/* Page widgets only; colours come from study.css tokens. */
+.exhibit { margin: 0 0 16px; }
+.exhibit .tag { color: var(--bad); }
+.checklist { list-style: none; padding: 0; margin: 0; display: grid; gap: 6px; }
+.checklist label { display: flex; gap: 12px; align-items: flex-start; padding: 10px 12px; min-height: 44px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); cursor: pointer; }
+.checklist input { width: 20px; height: 20px; margin: 2px 0 0; flex: none; accent-color: var(--ok); }
+.checklist label:has(input:checked) { border-color: var(--ok); background: color-mix(in srgb, var(--ok) 7%, var(--panel)); }
+.checklist small { display: block; color: var(--muted); font-size: 14px; }
+.cl-score { font: 600 15px var(--f-mono); margin: 10px 0 0; }
+.rub { width: 100%; border-collapse: collapse; font-size: 15px; }
+.rub th, .rub td { padding: 8px 6px; border-bottom: 1px solid var(--line); text-align: left; vertical-align: top; }
+.rub th { font: 600 13px var(--f-mono); color: var(--muted); }
+.rub .pts { display: inline-flex; gap: 4px; }
+.rub .pts button { min-width: 40px; min-height: 40px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); color: var(--ink); font: 600 15px var(--f-mono); cursor: pointer; }
+@media (pointer: coarse) { .rub .pts button { min-width: 44px; min-height: 44px; } }
+.rub .pts button[aria-pressed="true"] { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
+.rub .ref { display: none; color: var(--muted); font-size: 14px; margin-top: 4px; }
+.rub.reveal .ref { display: block; }
+.rub .ref b { color: var(--ink); }
+.rub .cmp { display: none; margin-left: 6px; font: 600 14px var(--f-mono); }
+.rub.reveal .cmp { display: inline; }
+.rub .cmp.ok { color: var(--ok); } .rub .cmp.bad { color: var(--bad); }
+.retro { display: grid; gap: 12px; }
+@media (min-width: 720px) { .retro { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+.retro label { display: grid; gap: 6px; font-weight: 600; }
+.retro textarea { width: 100%; min-height: 96px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); color: var(--ink); font: 15px/1.45 var(--f-body); resize: vertical; box-sizing: border-box; }
+.topics { list-style: none; padding: 0; margin: 0; display: grid; gap: 6px; }
+.topics button { width: 100%; text-align: left; display: flex; gap: 10px; align-items: center; min-height: 48px; padding: 8px 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); color: var(--ink); font: 500 15px var(--f-body); cursor: pointer; }
+.topics button .rank { flex: none; width: 28px; height: 28px; display: grid; place-items: center; border-radius: 50%; border: 1.5px dashed var(--line); font: 600 14px var(--f-mono); color: var(--muted); }
+.topics button[data-rank] { border-color: var(--accent); }
+.topics button[data-rank] .rank { border-style: solid; border-color: var(--accent); background: var(--accent); color: var(--accent-ink); }
+.topics small { display: block; color: var(--muted); font-size: 14px; }
+.tbl-wrap { overflow-x: auto; }
+.tbl-modes { border-collapse: collapse; width: 100%; font-size: 15px; }
+.tbl-modes td, .tbl-modes th { padding: 6px 8px; border-bottom: 1px solid var(--line); text-align: left; vertical-align: top; }
+.tbl-modes td:first-child { white-space: nowrap; font-weight: 600; }
+.tbl-modes code { font-size: 14px; }
+/* lab: before / after */
+.cmp-grid { display: grid; gap: 12px; grid-template-columns: minmax(0, 1fr); }
+@media (min-width: 760px) { .cmp-grid { grid-template-columns: 1fr 1fr; } }
+.cmp-col { border: 1px solid var(--line); border-radius: 10px; background: var(--panel); padding: 10px 12px; }
+.cmp-col h3 { margin: 0 0 6px; font-size: 16px; }
+.cmp-col.old h3 { color: var(--bad); } .cmp-col.new h3 { color: var(--ok); }
+.cmp-col dl { display: grid; grid-template-columns: auto 1fr; gap: 4px 12px; margin: 0; font-size: 15px; }
+.cmp-col dt { color: var(--muted); }
+.cmp-col dd { margin: 0; font: 600 15px var(--f-mono); }
+.cmp-col dd.bad { color: var(--bad); }
+#gauge { display: block; width: 100%; max-width: 520px; height: auto; margin: 4px auto 0; }
+.lab-range { display: grid; grid-template-columns: auto minmax(140px, 1fr) auto; gap: 8px; align-items: center; flex: 1 1 320px; font-size: 15px; }
+</style>
+</head>
+<body data-lesson="mp3-review">
+<nav class="site-nav" aria-label="Навігація сайтом" data-page="lesson:mp3-review">
+  <a class="sn-home" href="../../"><img src="../../favicon.svg" alt="">← Карта курсу</a>
+</nav>
+<main class="hub">
+
+  <header id="top">
+    <p class="eyebrow">Модуль 3 · Розбір міні-проєкту 3 · сб 28.11 · гнучкий слот пн 30.11</p>
+    <h1>Розбір мініпроєкту: <span>рефакторинг, рев'ю, наступний крок</span></h1>
+    <p class="lead">Класний код «світло → серво» працював, але мав сім прихованих проблем. Розберемо, що змінив рефакторинг і чому кожна зміна важлива, пройдемо музей помилок трьох завдань на енкодері, навчимося рецензувати код за чек-листом і проголосуємо за тему гнучкого слоту.</p>
+    <ul class="chips" aria-label="Про урок">
+      <li><span class="chip"><span class="k">≈</span> 20 хв читання</span></li>
+      <li><a class="chip" href="#checklist">Потрібно: ваш код мініпроєкту на GitHub</a></li>
+      <li><a class="chip" href="../mp3/">Спершу: міні-проєкт 3</a></li>
+    </ul>
+    <div class="actions">
+      <a class="btn primary" href="#check">До перемішаного повторення</a>
+    </div>
+  </header>
+
+  <!-- ============================================================ lab: before / after (not a section.hs: the TOC skips it) -->
+  <section class="lab wide" id="cmp" aria-labelledby="cmp-h">
+    <header class="lab-head"><h2 id="cmp-h">Лабораторія · класний код проти рефакторингу</h2><p>Обидві версії отримують ту саму напругу з фоторезистора. Порівняйте, який кут вони друкують, який імпульс насправді йде на серво і куди стане вал.</p></header>
+    <div class="lab-stage">
+      <svg id="gauge" viewBox="0 0 520 280" role="img" aria-label="Півколо від 0 до 180 градусів. Червона стрілка — куди стане вал за класним кодом, зелена — за рефакторингом. Сірі сектори — межі 10 і 170 градусів, які задумано в коді."></svg>
+    </div>
+    <div class="lab-ctl">
+      <label class="lab-range">Напруга LDR <input type="range" id="cp-mv" min="0" max="3300" step="10" value="50" aria-label="Напруга на GPIO9, мілівольт"><output id="cp-mv-out">50 мВ</output></label>
+    </div>
+    <div class="cmp-grid" style="margin-top:10px">
+      <div class="cmp-col old"><h3>Класний код (12 біт)</h3><dl>
+        <dt>лог: val_deg</dt><dd id="o-deg">—</dd>
+        <dt>val_us</dt><dd id="o-us">—</dd>
+        <dt>Duty = 204·us/1000</dt><dd id="o-duty">—</dd>
+        <dt>імпульс насправді</dt><dd id="o-real">—</dd>
+        <dt>вал стане на</dt><dd id="o-ang">—</dd>
+      </dl></div>
+      <div class="cmp-col new"><h3>Після рефакторингу (14 біт)</h3><dl>
+        <dt>кут</dt><dd id="n-deg">—</dd>
+        <dt>імпульс</dt><dd id="n-us">—</dd>
+        <dt>duty = us·2¹⁴/20000</dt><dd id="n-duty">—</dd>
+        <dt>імпульс насправді</dt><dd id="n-real">—</dd>
+        <dt>вал стане на</dt><dd id="n-ang">—</dd>
+      </dl></div>
+    </div>
+    <p class="lab-note"><b>Це розрахунок, а не вимір.</b> Формули взято з обох версій коду; «вал стане на» рахуємо як (імпульс − 500) / 2000 × 180°, тобто за тими самими межами 500…2500&nbsp;мкс, що в коді. Справжній SG90 може мати трохи інші межі<sup class="cite" data-fact="servo-pulse-width"></sup>.</p>
+    <a class="lab-more" href="../mp3/#bench">Стенд з усіма чотирма прошивками →</a>
+    <div class="missions" id="cp-ms"></div>
+  </section>
+
+  <section class="hs" id="why">
+    <h2><span class="n">01</span> Навіщо це</h2>
+    <p>Код, написаний разом на занятті, працював: серво поверталося за світлом. Але «працює» — це не те саме, що «правильно». Помилки, які не ламають збірку, найнебезпечніші: їх ніхто не шукає. Рефакторинг змінює будову коду без зміни задуму, і по дорозі такі помилки виходять на світло. Рев'ю — те саме, але чужими очима.</p>
+  </section>
+
+  <section class="hs" id="goals">
+    <h2><span class="n">02</span> Після уроку ви зможете</h2>
+    <ul>
+      <li><b>пояснити</b> кожну з семи змін рефакторингу класного коду і що без неї ламається;</li>
+      <li><b>назвати</b> п'ять типових поломок завдань на енкодері і першу перевірку для кожної;</li>
+      <li><b>пройти</b> чек-лист code review для свого коду і коду партнера;</li>
+      <li><b>оцінити</b> рішення за рубрикою 4 × 0–2 так само, як оцінює група;</li>
+      <li><b>проголосувати</b> за тему гнучкого слоту 30.11.</li>
+    </ul>
+  </section>
+
+  <aside class="tldr" aria-labelledby="tldr-h">
+    <h2 class="tldr-h" id="tldr-h">Коротко</h2>
+    <p class="tldr-time">≈&nbsp;7&nbsp;хв основне · віджети й практика — ще 20&nbsp;хв</p>
+    <ol>
+      <li>Найважливіша зміна: класний код відображав 10…170° просто в 500…2500&nbsp;мкс, тож межі не діяли, а лог брехав. <a href="#cmp">→ лабораторія</a></li>
+      <li>Макрос без дужок, ціле <code>4095/20</code> і 12 біт дають тихі неточності; одна формула в мікросекундах з 14 бітами їх прибирає. <a href="#diff">→ 05</a></li>
+      <li>SMA, <code>vTaskDelayUntil</code>, один рядок логу на 0,5&nbsp;с і перевірка помилок — те, що відрізняє прототип від прошивки. <a href="#diff">→ 05</a></li>
+      <li>Чек-лист з 10 пунктів пройдіть для свого коду до заняття, а на занятті — для коду партнера. <a href="#checklist">→ 06</a></li>
+      <li>Відгук = одна сильна сторона, одне найважливіше покращення, одне питання. <a href="#rubric">→ 07</a></li>
+    </ol>
+  </aside>
+
+  <section class="hs" id="warmup">
+    <h2><span class="n">03</span> Розминка: згадаймо</h2>
+    <div class="quiz" data-mode="warmup" data-from="auto" data-n="3"></div>
+  </section>
+
+  <!-- ============================================================ museum -->
+  <section class="hs" id="museum">
+    <h2><span class="n">04</span> Музей помилок</h2>
+    <p>Кожен експонат — типова поломка цих завдань. Спершу вгадайте причину, потім прочитайте, як її знайти.</p>
+
+    <div class="predict exhibit" id="ex-double" data-ok="1" data-why="Кожне клацання KY-040 — чотири переходи. Код, що рахує всі зміни CLK, бачить два фронти (спадний і наростаючий) на клацання, а брязкіт додає ще. Перевірка: надрукуйте лічильник і зробіть одне повільне клацання. Ліки — таблиця переходів і крок лише в стані спокою 11.<sup class='cite' data-fact='quad-bounce-cancel'></sup>">
+      <span class="tag">Експонат 1 · «Подвійний крок»</span>
+      <p>Серво: одне клацання — кут +16°, іноді +24°, хоч крок 8°. Код рахує зміну рівня CLK: <code>if (clk != last_clk) angle += dt == clk ? step : -step;</code></p>
+      <div class="opts">
+        <button class="opt">Серво не встигає, і кроки накопичуються</button>
+        <button class="opt">Рахуються всі фронти CLK і брязкіт, а клацання — це повний цикл</button>
+        <button class="opt">Треба більшу затримку в циклі</button>
+      </div>
+      <div class="fb" aria-live="polite"></div>
+    </div>
+
+    <div class="predict exhibit" id="ex-reset" data-ok="0" data-why="Плата скидається через просідання живлення: SG90 на старті бере стрибок струму, і 3,3 В плати падають нижче порогу brownout (≈2,44 В)<sup class='cite' data-fact='s3-brownout-default'></sup>. Перед скиданням у консолі видно «Brownout detector was triggered». Перевірка: звідки йде червоний дріт серво. Ліки — шина 5 В MB-102, 470 мкФ і спільна GND.">
+      <span class="tag">Експонат 2 · «Перезавантажується на кожному русі»</span>
+      <p>Щойно серво рушає, консоль показує банер завантаження і все починається спочатку. Без серво прошивка працює годинами.</p>
+      <div class="opts">
+        <button class="opt">Серво живиться від 3V3 плати і просаджує її живлення</button>
+        <button class="opt">Сторожовий таймер: цикл задовгий</button>
+        <button class="opt">GPIO14 не підходить для ШІМ</button>
+      </div>
+      <div class="fb" aria-live="polite"></div>
+    </div>
+
+    <div class="predict exhibit" id="ex-90" data-ok="2" data-why="<code>\b</code> переміщує курсор, але не стирає. «\b\b9» поверх «10» дає «90». Перевірка: увімкніть показ сирих байтів (у стенді на сторінці МП3) або перевірте в picocom. Ліки — допишіть пробіли на місце старого хвоста і стільки ж <code>\b</code>: «\b\b9 \b».<sup class='cite' data-fact='mp3-backspace-bs'></sup>">
+      <span class="tag">Експонат 3 · «Дев'яносто замість дев'яти»</span>
+      <p>Калькулятор: крутимо 10 → 9, а на екрані <code>90</code>. Далі 9 → 10 → 11 відображаються правильно.</p>
+      <div class="opts">
+        <button class="opt">Переповнення змінної</button>
+        <button class="opt">Монітор не підтримує <code>\b</code></button>
+        <button class="opt">Коротше число не затерло хвіст старого</button>
+      </div>
+      <div class="fb" aria-live="polite"></div>
+    </div>
+
+    <div class="predict exhibit" id="ex-safe" data-ok="1" data-why="Кнопка дає кілька фронтів за одне натискання (брязкіт, у середньому ≈1,6 мс, буває до 6 мс<sup class='cite' data-fact='bounce-ganssle'></sup>). Без антибрязкоту одне натискання — дві-три «спроби». Перевірка: лічильник натискань у консолі. Ліки — рівень має триматися 20 мс поспіль, як у <code>button_pressed()</code>.">
+      <span class="tag">Експонат 4 · «Тривога після першої помилки»</span>
+      <p>Сейф: перша ж кнопка «скинути» — і одразу «Спроби вичерпано. ТРИВОГА!». Іноді все нормально.</p>
+      <div class="opts">
+        <button class="opt">Лічильник спроб починається з 2</button>
+        <button class="opt">Кнопка без антибрязкоту рахує одне натискання як кілька</button>
+        <button class="opt">Енкодер посилає кнопці завади</button>
+      </div>
+      <div class="fb" aria-live="polite"></div>
+    </div>
+
+    <div class="predict exhibit" id="ex-div0" data-ok="0" data-why="Ціле ділення на нуль на ESP32-S3 (Xtensa) — виняток процесора «IntegerDivideByZero», і плата перезавантажується з дампом регістрів. Перевірка: у дампі в консолі видно назву винятку. Ліки — <code>if (b == 0)</code> до ділення і повідомлення в рядку результату.">
+      <span class="tag">Експонат 5 · «Ділення на нуль перезавантажує»</span>
+      <p>Калькулятор: <code>42 ÷ 0</code>, кнопка — і плата перезапускається з довгим дампом у консолі.</p>
+      <div class="opts">
+        <button class="opt">Ціле ділення на нуль — виняток процесора</button>
+        <button class="opt">Переповнення буфера printf</button>
+        <button class="opt">Сторожовий таймер</button>
+      </div>
+      <div class="fb" aria-live="polite"></div>
+    </div>
+  </section>
+
+  <!-- ============================================================ refactor diff -->
+  <section class="hs" id="diff">
+    <h2><span class="n">05</span> Що змінив рефакторинг і чому</h2>
+    <p>Класний код — з LMS, рефакторинг — <code>cpp/src/ldr-servo.c</code> у <a href="https://github.com/grok-rs/platformio-projects/tree/main/esp32-s3-encoder-servo">esp32-s3-encoder-servo</a> (там само Rust-версія). <b>Зібрано, не прошито</b>: обидві версії збираються, на платі рефакторинг ще не перевірено.</p>
+    <div class="tbl-wrap">
+    <table class="tbl-modes">
+      <thead><tr><th>Що</th><th>Було</th><th>Стало</th><th>Чому</th></tr></thead>
+      <tbody>
+        <tr><td>Кути</td><td><code>mad_map(deg, 10, 170, 500, 2500)</code></td><td>0…180° → 500…2500&nbsp;мкс; 10…170° — лише межі кута</td><td>10° отримував імпульс 0°: межі не діяли, лог брехав<sup class="cite" data-fact="lms-err-mp3-deg-map"></sup></td></tr>
+        <tr><td>Заповнення</td><td><code>(4095 / 20) * val_us / 1000</code></td><td><code>us * (1 &lt;&lt; DUTY_BITS) / PERIOD_US</code></td><td>ціле 204 замість 204,8; «магічні» числа прив'язані до 12 біт і 50&nbsp;Гц<sup class="cite" data-fact="lms-err-mp3-duty-204"></sup></td></tr>
+        <tr><td>Період</td><td><code>#define SERVO_PERIOD_MS 1000/SERVO_FREQ</code></td><td><code>#define PERIOD_US (1000000 / SERVO_HZ)</code></td><td>без дужок у виразі виходить 0<sup class="cite" data-fact="lms-err-mp3-period-macro"></sup></td></tr>
+        <tr><td>Розрядність</td><td>12 біт, 4,88&nbsp;мкс на код</td><td>14 біт, 1,22&nbsp;мкс</td><td>на 50&nbsp;Гц S3 дає 14 біт без жодної ціни<sup class="cite" data-fact="lms-err-mp3-12bit"></sup></td></tr>
+        <tr><td>Фільтр</td><td>немає (у коментарі «XX. SMA»)</td><td>SMA з 8, біжуча сума, буфер заповнено першим виміром</td><td>шум менший у √8 ≈ 2,8 раза, серво не тремтить<sup class="cite" data-fact="sma-noise-sqrt-n"></sup></td></tr>
+        <tr><td>Цикл</td><td><code>vTaskDelay(100 мс)</code></td><td><code>vTaskDelayUntil(&amp;wake, 20 мс)</code></td><td>рівний період, не «100 + робота»<sup class="cite" data-fact="idf-delay-until"></sup></td></tr>
+        <tr><td>Лог</td><td>5 рядків кожні 100&nbsp;мс</td><td>1 рядок кожні 0,5&nbsp;с: U, SMA, кут, імпульс</td><td>50 рядків за секунду неможливо читати<sup class="cite" data-fact="lms-err-mp3-log-rate"></sup></td></tr>
+        <tr><td>Помилки</td><td><code>adc_oneshot_read()</code> без перевірки</td><td>під <code>ESP_ERROR_CHECK</code></td><td>невдале читання не має тихо давати старе число<sup class="cite" data-fact="lms-err-mp3-adc-unchecked"></sup></td></tr>
+        <tr><td>Серво</td><td><code>ledc_set_duty</code> на кожному проході</td><td>лише коли змінився кут</td><td>менше роботи; той самий імпульс серво однаково не помітить</td></tr>
+        <tr><td>Прибрано</td><td><code>TAG</code>, <code>esp_log.h</code>, <code>stdbool.h</code>, подвійний clamp, глобальні змінні без <code>static</code>, «калібрувальні змінні» <code>static int</code></td><td>константи <code>#define</code> з одиницями в назвах</td><td>мертвий код читають і бояться видалити; константа, що виглядає як змінна, вводить в оману</td></tr>
+      </tbody>
+    </table>
+    </div>
+    <details class="more">
+      <summary>Детальніше: що залишилося як було</summary>
+      <p>Канал і ослаблення АЦП (GPIO9 = ADC1_CH8, 12&nbsp;дБ<sup class="cite" data-fact="s3-adc1-pins"></sup>), калібрування curve fitting<sup class="cite" data-fact="idf-adc-cali-s3-curve"></sup>, межі 50…3000&nbsp;мВ і 500…2500&nbsp;мкс, таймер 0 і канал 0 LEDC. Рефакторинг — не переписування з нуля: те, що було правильним, лишаємо.</p>
+    </details>
+  </section>
+
+  <!-- ============================================================ checklist -->
+  <section class="hs" id="checklist">
+    <h2><span class="n">06</span> Чек-лист code review</h2>
+    <p>Пройдіть його для <b>свого</b> коду до заняття, а на занятті — для коду партнера. Галочки зберігаються лише у вашому браузері.</p>
+    <ul class="checklist" id="cl">
+      <li><label><input type="checkbox" data-k="consts"><span>Числа мають імена й одиниці<small><code>MIN_US 500</code>, <code>LONG_MS 800</code>, а не <code>500</code> і <code>800</code> посеред коду.</small></span></label></li>
+      <li><label><input type="checkbox" data-k="macro"><span>Макроси-вирази в дужках<small><code>#define PERIOD_US (1000000 / SERVO_HZ)</code>; або <code>static const</code>.</small></span></label></li>
+      <li><label><input type="checkbox" data-k="int"><span>Цілочисельна арифметика: спершу множення, потім ділення<small><code>us * 16384 / 20000</code>, а не <code>us * (16384 / 20000)</code> = 0. Перевірено на переповнення.</small></span></label></li>
+      <li><label><input type="checkbox" data-k="err"><span>Результати функцій ESP-IDF перевірено<small><code>ESP_ERROR_CHECK(...)</code> або явна обробка помилки.</small></span></label></li>
+      <li><label><input type="checkbox" data-k="enc"><span>Енкодер: одне клацання = рівно ±1<small>Таблиця переходів, крок у стані 11; перевірено повільним і швидким обертанням.</small></span></label></li>
+      <li><label><input type="checkbox" data-k="btn"><span>Кнопка з антибрязкотом; довге натискання не дає ще й короткого<small>20&nbsp;мс стабільного рівня; коротке — на відпусканні.</small></span></label></li>
+      <li><label><input type="checkbox" data-k="block"><span>Цикл не блокується там, де треба слухати входи<small>Писк — через «час закінчення», а не <code>vTaskDelay</code>. Блокує лише там, де це задум (тривога).</small></span></label></li>
+      <li><label><input type="checkbox" data-k="fsm"><span>Стан — одна змінна, переходи видно<small>Автомат можна намалювати з коду за хвилину.</small></span></label></li>
+      <li><label><input type="checkbox" data-k="log"><span>Лог читабельний<small>Рядок — подія або раз на 0,5–1&nbsp;с; <code>\b</code> з <code>fflush</code>; одиниці в тексті.</small></span></label></li>
+      <li><label><input type="checkbox" data-k="hw"><span>Залізо: серво від 5&nbsp;В MB-102, спільна GND, пасивний зумер через ключ<small>Схема в README збігається з макеткою на фото.</small></span></label></li>
+    </ul>
+    <p class="cl-score" id="cl-score" aria-live="polite"></p>
+  </section>
+
+  <!-- ============================================================ rubric -->
+  <section class="hs" id="rubric">
+    <h2><span class="n">07</span> Рубрика взаємного рев'ю</h2>
+    <p>Чотири критерії по 0–2 бали. Спершу <b>калібрований приклад</b>: оцініть рішення нижче самі, потім порівняйте з еталоном.</p>
+    <div class="panel">
+      <div class="ph"><h3>Приклад для калібрування</h3><span class="small">вигаданий студент, справжні типові рішення</span></div>
+      <div class="pb">
+<pre><code>// сейф
+int code[4], pos = 0, tries = 0;
+void app_main(void) {
+    ...
+    while (1) {
+        int d = read_encoder();          // таблиця, крок у стані 11
+        if (d) {
+            code[pos] = (code[pos] + 1) % 10;
+            printf("%d\n", code[pos]);   // кожна цифра — новий рядок
+        }
+        if (gpio_get_level(7) == 0) {    // кнопка без антибрязкоту
+            pos++;
+            if (pos == 4) { check(); pos = 0; tries++; }
+            vTaskDelay(pdMS_TO_TICKS(300));
+        }
+        vTaskDelay(1);
+    }
+}</code></pre>
+        <p>До коду: фото макетки, серво на шині 5&nbsp;В, спільна GND видна. README: «Працює, але іноді цифра перескакує».</p>
+        <div class="tbl">
+        <table class="rub" id="rub">
+          <thead><tr><th>Критерій</th><th>0 · 1 · 2</th></tr></thead>
+          <tbody>
+            <tr data-c="work"><td><b>Працює за завданням</b>: напрям підтверджує цифру, кнопка — скидання, 3 спроби<div class="ref">Еталон: <b>0</b>. Цифру підтверджує кнопка, а не зміна напрямку; скидання немає; обертання проти стрілки теж додає.</div></td><td><span class="pts"><button type="button">0</button><button type="button">1</button><button type="button">2</button></span></td></tr>
+            <tr data-c="hw"><td><b>Залізо</b>: 5&nbsp;В для серво, спільна GND, схема = макетка<div class="ref">Еталон: <b>2</b>. На фото все, що треба.</div></td><td><span class="pts"><button type="button">0</button><button type="button">1</button><button type="button">2</button></span></td></tr>
+            <tr data-c="code"><td><b>Код</b>: автомат, антибрязкіт, без блокування, імена<div class="ref">Еталон: <b>1</b>. Декодер енкодера правильний, але «антибрязкіт» кнопки — <code>vTaskDelay(300)</code>, що глушить і енкодер; <code>7</code> і <code>4</code> без імен.</div></td><td><span class="pts"><button type="button">0</button><button type="button">1</button><button type="button">2</button></span></td></tr>
+            <tr data-c="proof"><td><b>Докази й консоль</b>: <code>\b</code>, таблиця перевірок, чесний README<div class="ref">Еталон: <b>1</b>. README чесно каже про проблему, але цифри — новими рядками, а не <code>\b</code>, і немає жодної перевірки з числами.</div></td><td><span class="pts"><button type="button">0</button><button type="button">1</button><button type="button">2</button></span></td></tr>
+          </tbody>
+        </table>
+        </div>
+        <div class="row" style="display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-top:12px">
+          <button type="button" class="btn primary" id="rub-go">Порівняти з еталоном</button>
+          <span class="out" id="rub-out" aria-live="polite"></span>
+        </div>
+      </div>
+    </div>
+    <div class="note tip"><p>Як писати відгук: <b>одна сильна сторона, одне найважливіше покращення, одне питання</b>. Посилайтеся на пункт чек-листа: «п. 6 — довге натискання дає ще й коротке».</p></div>
+  </section>
+
+  <!-- ============================================================ interleaved review -->
+  <section class="hs" id="check">
+    <h2><span class="n">08</span> Перемішане повторення модуля 3</h2>
+    <p>Дванадцять питань з уроків 3.1–3.6 і міні-проєкту впереміш, по одному на екран: так пам'ять тренує <b>вибір</b> методу, а не лише сам метод.</p>
+    <div class="quiz" id="mix-quiz" data-manual data-mode="mixed" data-src="3-1,3-2,3-3,3-4,3-5,3-6,mp3" data-n="12" data-title="Модуль 3 впереміш: 12 питань"></div>
+    <p><a class="btn" href="../../cards/">Повторити картки модуля 3 у тренажері →</a></p>
+  </section>
+
+  <!-- ============================================================ retro -->
+  <section class="hs" id="retro">
+    <h2><span class="n">09</span> Ретро: залишити · змінити · спробувати</h2>
+    <p>По одному рядку в кожне поле. На занятті вставте текст на дошку у фрейм «Ретро», підписавши ім'ям.</p>
+    <div class="retro" id="retro-form">
+      <label>Залишити<textarea data-k="keep" placeholder="Що в модулі 3 спрацювало для вас?"></textarea></label>
+      <label>Змінити<textarea data-k="change" placeholder="Що заважало вчитися?"></textarea></label>
+      <label>Спробувати<textarea data-k="try" placeholder="Що спробувати в модулі 4?"></textarea></label>
+    </div>
+    <p style="margin-top:12px"><button type="button" class="btn" id="retro-copy">Скопіювати для дошки</button></p>
+    <p><b>Моє одне покращення проєкту:</b> оберіть один пункт чек-листа, який ви не позначили, і виправте його до понеділка.</p>
+  </section>
+
+  <!-- ============================================================ flex slot -->
+  <section class="hs" id="flex">
+    <h2><span class="n">10</span> Гнучкий слот: голосуємо</h2>
+    <p>У понеділок 30.11 немає нової теми: група сама вирішує, що розібрати глибше. Позначте <b>три</b> теми в порядку важливості, скопіюйте і проголосуйте на дошці.</p>
+    <ul class="topics" id="topics">
+      <li><button type="button" data-t="PCNT: енкодер апаратним лічильником"><span class="rank"></span><span>PCNT замість опитування<small>енкодер без втрат кроків, коли CPU зайнятий</small></span></button></li>
+      <li><button type="button" data-t="Скінченні автомати: від малюнка до коду"><span class="rank"></span><span>Скінченні автомати<small>switch за станом, таблиця переходів, події</small></span></button></li>
+      <li><button type="button" data-t="Калібрування серво: справжні межі імпульсу"><span class="rank"></span><span>Калібрування серво<small>як знайти межі 0° і 180° свого SG90, не спаливши його</small></span></button></li>
+      <li><button type="button" data-t="Фільтри: SMA, EMA і медіана"><span class="rank"></span><span>Фільтри сигналу<small>SMA проти EMA проти медіани на справжньому LDR</small></span></button></li>
+      <li><button type="button" data-t="Звук на LEDC: мелодії без блокування"><span class="rank"></span><span>Мелодії без блокування<small>ноти за таймером, поки цикл слухає енкодер</small></span></button></li>
+      <li><button type="button" data-t="Консоль: \b, \r і ANSI-коди"><span class="rank"></span><span>Консоль як інтерфейс<small><code>\b</code>, <code>\r</code>, ANSI-кольори і де вони працюють</small></span></button></li>
+    </ul>
+    <p style="margin-top:12px"><button type="button" class="btn" id="topics-copy">Скопіювати мій вибір</button> <button type="button" class="btn ghost" id="topics-clear">Скинути</button></p>
+    <p class="small muted">Свою тему, якої немає в списку, напишіть у квиток на вихід або в Slack #help.</p>
+  </section>
+
+  <!-- ============================================================ in call -->
+  <section class="hs" id="incall">
+    <h2><span class="n">11</span> На занятті</h2>
+    <p><b>Підготуйте до дзвінка:</b> посилання на свій код на GitHub, фото макетки, пройдений чек-лист і свою оцінку прикладу з рубрики.</p>
+    <h3>План дзвінка, хв</h3>
+    <p><b>Субота 28.11 — розбір</b></p>
+    <ol class="callplan">
+      <li><span class="cp-t">0–10</span><span class="cp-a">Збір і розминка: розділ 08 у режимі показу</span><span class="cp-r">усі</span></li>
+      <li><span class="cp-t">10–30</span><span class="cp-a">Лабораторія «класний код проти рефакторингу»: голосуємо, куди стане вал при 50&nbsp;мВ, потім розділ 05</span><span class="cp-r">усі</span></li>
+      <li><span class="cp-t">30–50</span><span class="cp-a">Музей помилок: «причина?» → «як перевірити?» → розкриття</span><span class="cp-r">усі</span></li>
+      <li><span class="cp-t">50–57</span><span class="cp-a">Перерва</span><span class="cp-r">—</span></li>
+      <li><span class="cp-t">57–75</span><span class="cp-a">Демо командного виклику «Сейф, який не зламати»</span><span class="cp-r">команди</span></li>
+      <li><span class="cp-t">75–85</span><span class="cp-a">Калібрування рубрики на прикладі</span><span class="cp-r">усі</span></li>
+      <li><span class="cp-t">85–110</span><span class="cp-a">Рев'ю в парах; відгук у Discussions</span><span class="cp-r">пари</span></li>
+      <li><span class="cp-t">110–120</span><span class="cp-a">Ретро модуля, квиток на вихід, голос за гнучкий слот</span><span class="cp-r">усі</span></li>
+    </ol>
+    <p><b>Понеділок 30.11 — гнучкий слот</b></p>
+    <ol class="callplan">
+      <li><span class="cp-t">60</span><span class="cp-a">Тема, що набрала найбільше голосів</span><span class="cp-r">усі</span></li>
+      <li><span class="cp-t">40</span><span class="cp-a">Друга тема за голосами</span><span class="cp-r">усі</span></li>
+      <li><span class="cp-t">решта</span><span class="cp-a">Відкриті питання до модуля 4</span><span class="cp-r">усі</span></li>
+    </ol>
+    <div class="tnote">
+      <p><b>Калібрування, очікуваний розподіл:</b></p>
+      <details class="t-spoiler"><summary>Відповідь і очікуваний розподіл</summary><p>«Працює» — багато хто поставить 1 («майже працює»); еталон 0, бо головне правило (зміна напрямку підтверджує цифру) не виконане. «Код» — розкид 0–2: декодер правильний, але <code>vTaskDelay(300)</code> блокує енкодер. Якщо розкид ширший за 1 бал, обговоріть і переголосуйте.</p></details>
+      <p><b>ConcepTest:</b> «Лабораторія: напруга 50 мВ. Класний код друкує 10°. Куди стане вал?» А — 10°; Б — 0°; В — 90°.</p>
+      <details class="t-spoiler"><summary>Відповідь і очікуваний розподіл</summary><p>Правильно Б. Очікувано більшість — А: лог «каже» 10°. Покажіть, що 500&nbsp;мкс у тому ж коді означає 0°.</p></details>
+      <p><b>Понеділок 30.11:</b> зведіть голоси з дошки і квитків (3 бали за 1-ше місце, 2 — за 2-ге, 1 — за 3-тє).</p>
+    </div>
+  </section>
+
+  <section class="hs" id="exit">
+    <h2><span class="n">12</span> Квиток на вихід</h2>
+    <form class="exit-ticket" data-q="Яку одну зміну з рефакторингу ви перенесете у свій наступний проєкт і чому?"></form>
+  </section>
+
+  <section class="hs" id="more">
+    <h2><span class="n">13</span> Матеріали</h2>
+    <h3>Глибше на сайті</h3>
+    <ul class="chips">
+      <li><a class="chip" href="../mp3/">Міні-проєкт 3: хаб уроку</a></li>
+      <li><a class="chip" href="../3-6/">Урок 3.6 · енкодер</a></li>
+      <li><a class="chip" href="../3-1/">Урок 3.1 · SMA</a></li>
+    </ul>
+    <h3>З LMS</h3>
+    <ul>
+      <li><a href="https://lms.beetroot.academy/studying/cmrtipdkx2h1d0813u8g0a6le/theory/cmruq1sa7aor20813txnlxhcg">Заняття 38 «Розбір і оптимізація мініпроєкту»</a> (потрібен вхід): ДЗ «порефакторити код мініпроєкту, котрий ми написали на уроці спільно».</li>
+    </ul>
+    <h3>Код у репозиторії</h3>
+    <ul><li><a href="https://github.com/grok-rs/platformio-projects/tree/main/esp32-s3-encoder-servo">esp32-s3-encoder-servo</a>: <code>ldr-servo</code> (рефакторинг) і три завдання, C і Rust. Зібрано, не прошито.</li></ul>
+    <h3>Що виправлено порівняно з LMS</h3>
+    <p>Текст заняття 38 описує лише формат розбору. Виправлення класного коду — у розділі 05 і в списку на сторінці <a href="../mp3/#more">міні-проєкту 3</a>.</p>
+    <details class="more">
+      <summary>Джерела: звідки кожне число на сторінці</summary>
+      <div id="sources"><h3>Джерела</h3></div>
+    </details>
+    <p><span class="checked-stamp">✓ Перевірено 06.12.2026</span></p>
+  </section>
+
+  <section class="hs" id="talk">
+    <h2><span class="n">14</span> Обговорення</h2>
+  </section>
+</main>
+<script src="../../assets/course.js" defer></script>
+<script src="../../assets/site-nav.js" defer></script>
+<script src="../../assets/study.js" defer></script>
+<script src="../../assets/quiz.js" defer></script>
+<script src="../../assets/flashcards.js" defer></script>
+<script>
+document.addEventListener('study:ready', () => {
+  'use strict';
+  const { $, $$ } = Study;
+  const KEY = 'mp3-review.v1';
+  const saved = Study.store.get(KEY, {}) || {};
+  const save = () => Study.store.set(KEY, saved);
+  const NS = 'http://www.w3.org/2000/svg';
+  const mk = (tag, attrs, parent) => { const e = document.createElementNS(NS, tag); for (const k in attrs) e.setAttribute(k, attrs[k]); if (parent) parent.appendChild(e); return e; };
+  const setTxt = (el, s) => { if (el && el.textContent !== s) el.textContent = s; };
+  const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
+  const comma = (x, d = 1) => x.toFixed(d).replace('.', ',');
+
+  /* ================================================================ LAB: teacher code vs refactor (same formulas as the C) */
+  {
+    const g = $('#gauge'), cx = 260, cy = 240, R = 200;
+    const pt = (deg, r) => { const a = Math.PI * (1 - deg / 180); return [cx + r * Math.cos(a), cy - r * Math.sin(a)]; };
+    const arc = (d0, d1, r) => { const [x0, y0] = pt(d0, r), [x1, y1] = pt(d1, r); return `M${x0} ${y0}A${r} ${r} 0 0 1 ${x1} ${y1}`; };
+    mk('path', { d: arc(0, 180, R), fill: 'none', stroke: 'var(--line-strong)', 'stroke-width': 3 }, g);
+    mk('path', { d: arc(0, 10, R), fill: 'none', stroke: 'var(--muted)', 'stroke-width': 12, opacity: 0.35 }, g);
+    mk('path', { d: arc(170, 180, R), fill: 'none', stroke: 'var(--muted)', 'stroke-width': 12, opacity: 0.35 }, g);
+    for (let d = 0; d <= 180; d += 30) {
+      const [x0, y0] = pt(d, R - 8), [x1, y1] = pt(d, R + 8), [tx, ty] = pt(d, R + 24);
+      mk('path', { d: `M${x0} ${y0}L${x1} ${y1}`, stroke: 'var(--muted)', 'stroke-width': 2 }, g);
+      mk('text', { x: tx, y: ty + 4, class: 'svg-m', 'text-anchor': 'middle', style: 'fill:var(--muted);font:500 13px var(--f-mono)' }, g).textContent = d + '°';
+    }
+    const needle = (col) => mk('path', { d: '', stroke: col, 'stroke-width': 6, 'stroke-linecap': 'round' }, g);
+    const nOld = needle('var(--bad)'), nNew = needle('var(--ok)');
+    mk('circle', { cx, cy, r: 10, fill: 'var(--ink)' }, g);
+    const lg = mk('g', {}, g);
+    mk('rect', { x: 16, y: 252, width: 14, height: 6, fill: 'var(--bad)' }, lg); mk('text', { x: 36, y: 259, style: 'fill:var(--ink);font:500 13px var(--f-body)' }, lg).textContent = 'класний код';
+    mk('rect', { x: 140, y: 252, width: 14, height: 6, fill: 'var(--ok)' }, lg); mk('text', { x: 160, y: 259, style: 'fill:var(--ink);font:500 13px var(--f-body)' }, lg).textContent = 'рефакторинг';
+    const setNeedle = (n, deg) => { const [x, y] = pt(deg, R - 24); n.setAttribute('d', `M${cx} ${cy}L${x.toFixed(1)} ${y.toFixed(1)}`); };
+    const map = (v, a, b, c, d) => (a === b ? d : c + Math.trunc((clamp(v, a, b) - a) * (d - c) / (b - a)));
+    const st = { mv: 50, seen: new Set() };
+    const up = () => {
+      const mv = st.mv;
+      // teacher: clamp mv → deg 10…170 → us via the SAME 10…170 range → duty = 204 * us / 1000 (12 bit)
+      const oDeg = map(mv, 50, 3000, 10, 170), oUs = map(oDeg, 10, 170, 500, 2500), oDuty = Math.trunc(Math.trunc(4095 / 20) * oUs / 1000);
+      const oReal = oDuty * 20000 / 4096, oAng = (oReal - 500) / 2000 * 180;
+      // refactor: deg 10…170 → us via 0…180 → duty = us * 2^14 / 20000
+      const nDeg = 10 + Math.trunc((clamp(mv, 50, 3000) - 50) * 160 / 2950), nUs = 500 + Math.trunc(nDeg * 2000 / 180), nDuty = Math.trunc(nUs * 16384 / 20000);
+      const nReal = nDuty * 20000 / 16384, nAng = (nReal - 500) / 2000 * 180;
+      setTxt($('#cp-mv-out'), `${mv} мВ`);
+      setTxt($('#o-deg'), `${oDeg}°`); setTxt($('#o-us'), `${oUs} мкс`); setTxt($('#o-duty'), String(oDuty));
+      setTxt($('#o-real'), `${comma(oReal)} мкс`); setTxt($('#o-ang'), `${comma(oAng)}°`);
+      $('#o-ang').classList.toggle('bad', Math.abs(oAng - oDeg) > 1.5);
+      setTxt($('#n-deg'), `${nDeg}°`); setTxt($('#n-us'), `${nUs} мкс`); setTxt($('#n-duty'), String(nDuty));
+      setTxt($('#n-real'), `${comma(nReal)} мкс`); setTxt($('#n-ang'), `${comma(nAng)}°`);
+      setNeedle(nOld, clamp(oAng, 0, 180)); setNeedle(nNew, clamp(nAng, 0, 180));
+      if (mv <= 50) st.seen.add('dark'); if (mv >= 3000) st.seen.add('bright');
+      if (Math.abs(oAng - nAng) < 0.6 && mv > 100 && mv < 2950) st.seen.add('same');
+      ms.check();
+    };
+    const ms = Study.missions($('#cp-ms'), { key: 'mp3-review', items: [
+      { id: 'dark', text: 'Поставте темряву (≤ 50 мВ): що друкує класний код і куди стане вал?', hint: 'Лог: 10°, а вал — ≈0°, бо 10° відображено в 500 мкс.', check: () => st.seen.has('dark') },
+      { id: 'bright', text: 'Тепер яскраве світло (≥ 3000 мВ). Чи дійде класний код до 180°?', hint: 'Лог: 170°, імпульс 2500 мкс, але duty 510 дає ≈2490 мкс: ≈179°.', check: () => st.seen.has('bright') },
+      { id: 'same', text: 'Знайдіть напругу, на якій обидві стрілки майже збігаються.', hint: 'Посередині, біля 90°: обидва відображення перетинаються в 1500 мкс.', check: () => st.seen.has('same') },
+    ] });
+    $('#cp-mv').addEventListener('input', (e) => { st.mv = +e.target.value; up(); });
+    up();
+  }
+
+  /* interleaved review: one question per screen; a mixed set keeps no per-lesson score by design */
+  const mq = $('#mix-quiz');
+  if (window.StudyQuiz && mq) {
+    StudyQuiz.mount(mq, { mode: 'stepper', src: mq.dataset.src, n: mq.dataset.n, title: mq.dataset.title, shuffle: true })
+      .catch((e) => console.error('mix-quiz:', e));
+  }
+
+  /* checklist */
+  saved.cl = saved.cl || {};
+  const boxes = $$('#cl input');
+  const score = () => { const n = boxes.filter((b) => b.checked).length; $('#cl-score').textContent = `Виконано ${n} з ${boxes.length}${n === boxes.length ? ' — готово до рев\'ю ✓' : ''}`; };
+  boxes.forEach((b) => {
+    b.checked = !!saved.cl[b.dataset.k];
+    b.addEventListener('change', () => { saved.cl[b.dataset.k] = b.checked; save(); score(); });
+  });
+  score();
+
+  /* rubric calibration */
+  const REF = { work: 0, hw: 2, code: 1, proof: 1 };
+  saved.rub = saved.rub || {};
+  const compare = () => {
+    const keys = Object.keys(REF);
+    const missing = keys.filter((k) => saved.rub[k] == null);
+    if (missing.length) { $('#rub-out').textContent = `Спершу оцініть усі 4 критерії (бракує ${missing.length}).`; return; }
+    $('#rub').classList.add('reveal');
+    $$('#rub tr[data-c]').forEach((tr) => {
+      const k = tr.dataset.c, same = saved.rub[k] === REF[k];
+      const out = $('.cmp', tr);
+      out.className = `cmp ${same ? 'ok' : 'bad'}`;
+      out.textContent = same ? '✓ як еталон' : `✗ еталон ${REF[k]}`;
+    });
+    const mine = keys.reduce((s, k) => s + saved.rub[k], 0);
+    const off = keys.filter((k) => saved.rub[k] !== REF[k]).length;
+    $('#rub-out').textContent = `Ваша сума ${mine} / 8, еталон 4 / 8. Розбіжностей: ${off}. ${off <= 1 ? 'Ви відкалібровані.' : 'Перечитайте пояснення під кожним критерієм.'}`;
+  };
+  $$('#rub tr[data-c]').forEach((tr) => {
+    const c = tr.dataset.c, btns = $$('.pts button', tr);
+    const set = (v) => { btns.forEach((b, i) => b.setAttribute('aria-pressed', String(i === v))); };
+    $('.pts', tr).insertAdjacentHTML('afterend', '<span class="cmp"></span>');
+    if (saved.rub[c] != null) set(saved.rub[c]);
+    btns.forEach((b, i) => b.addEventListener('click', () => { saved.rub[c] = i; save(); set(i); if ($('#rub').classList.contains('reveal')) compare(); }));
+  });
+  $('#rub-go').addEventListener('click', compare);
+
+  /* retro */
+  saved.retro = saved.retro || {};
+  const tas = $$('#retro-form textarea');
+  tas.forEach((t) => { t.value = saved.retro[t.dataset.k] || ''; t.addEventListener('input', () => { saved.retro[t.dataset.k] = t.value; save(); }); });
+  $('#retro-copy').addEventListener('click', () => {
+    const v = (k) => (saved.retro[k] || '—').trim();
+    Study.copy(`Ретро модуля 3\nЗалишити: ${v('keep')}\nЗмінити: ${v('change')}\nСпробувати: ${v('try')}`);
+  });
+
+  /* flex-slot vote: pick up to 3 in order */
+  saved.topics = Array.isArray(saved.topics) ? saved.topics : [];
+  const tbtns = $$('#topics button');
+  const render = () => tbtns.forEach((b) => {
+    const r = saved.topics.indexOf(b.dataset.t);
+    if (r >= 0) { b.dataset.rank = r + 1; b.setAttribute('aria-pressed', 'true'); } else { delete b.dataset.rank; b.setAttribute('aria-pressed', 'false'); }
+    $('.rank', b).textContent = r >= 0 ? String(r + 1) : '';
+  });
+  tbtns.forEach((b) => b.addEventListener('click', () => {
+    const t = b.dataset.t, i = saved.topics.indexOf(t);
+    if (i >= 0) saved.topics.splice(i, 1);
+    else if (saved.topics.length < 3) saved.topics.push(t);
+    else { Study.toast('Можна вибрати лише три теми: зніміть одну.', 'bad'); return; }
+    save(); render();
+  }));
+  $('#topics-copy').addEventListener('click', () => {
+    if (!saved.topics.length) { Study.toast('Спершу виберіть теми.', 'bad'); return; }
+    Study.copy('Гнучкий слот 30.11, мій вибір:\n' + saved.topics.map((t, i) => `${i + 1}. ${t}`).join('\n'));
+  });
+  $('#topics-clear').addEventListener('click', () => { saved.topics = []; save(); render(); });
+  render();
+});
+</script>
+</body>
+</html>

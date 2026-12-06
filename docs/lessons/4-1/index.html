@@ -1,0 +1,1401 @@
+<!doctype html>
+<html lang="uk">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Урок 4.1 · UART: найпростіший обмін даними і налагодження</title>
+<meta name="description" content="UART між ESP32-S3 і STM32F411 Black Pill: кадр 8N1 (старт, дані молодшим бітом уперед, парність, стоп), швидкість і допуск розбіжності, FIFO і буфери, перехресне з'єднання TX→RX, рівні 3,3 і 5 В, і домашнє завдання: кнопка на одній платі перемикає світлодіод на іншій.">
+<link rel="icon" href="../../favicon.svg" type="image/svg+xml">
+<link rel="icon" href="../../favicon-32.png" sizes="32x32" type="image/png">
+<link rel="apple-touch-icon" href="../../apple-touch-icon.png">
+<link rel="manifest" href="../../manifest.webmanifest">
+<meta name="theme-color" content="#f4f0e8">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Literata:opsz,wght@7..72,600..750&family=Onest:wght@400..700&family=JetBrains+Mono:wght@400..700&display=swap">
+<link rel="stylesheet" href="../../assets/study.css">
+<link rel="stylesheet" href="../../site-nav.css">
+<script src="../../site-theme.js"></script>
+<style>
+/* Page widgets only; colours come from study.css tokens. */
+.svg-t { fill: var(--ink); font: 500 13px var(--f-body); }
+.svg-m { fill: var(--muted); font: 500 13px var(--f-mono); }
+.svg-b { fill: var(--ink); font: 600 14px var(--f-body); }
+#why figure .svg-t, #why figure .svg-m { font-size: 15px; }
+.net-in { stroke: var(--teach); color: var(--teach); }
+text.net-in { fill: currentColor; stroke: none; }
+.cnt { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin: 10px 0 0; }
+@media (min-width: 640px) { .cnt { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+.cnt div { border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; background: var(--panel); }
+.cnt span { display: block; font-size: 13px; color: var(--muted); line-height: 1.3; }
+.cnt b { font: 600 20px var(--f-mono); }
+.cnt .ok b { color: var(--ok); } .cnt .bad b { color: var(--bad); }
+pre.code { font-size: 13px; }
+.seg { display: inline-flex; flex-wrap: wrap; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+.seg button { min-height: 42px; padding: 8px 12px; border: 0; background: var(--panel); color: var(--ink); font: 600 15px var(--f-mono); cursor: pointer; }
+.seg button + button { border-left: 1px solid var(--line); }
+.seg button[aria-pressed="true"] { background: var(--accent); color: var(--accent-ink); }
+.seg-row { display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: center; margin: 0 0 10px; }
+.seg-row > span { font-size: 14px; color: var(--muted); }
+.fixlist li { margin: 6px 0; }
+.tbl-modes td, .tbl-modes th { padding: 6px 8px; border-bottom: 1px solid var(--line); text-align: left; vertical-align: top; }
+.tbl-modes { border-collapse: collapse; width: 100%; font-size: 15px; }
+.tbl-wrap { overflow-x: auto; }
+.tbl-modes code { white-space: nowrap; }
+.tbl-modes td.n { font-family: var(--f-mono); white-space: nowrap; }
+.calc { display: grid; gap: 10px 14px; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); align-items: end; margin: 8px 0; }
+.calc label { display: grid; gap: 4px; font-size: 14px; color: var(--muted); }
+.calc input, .calc select { min-height: 42px; padding: 6px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); color: var(--ink); font: 500 16px var(--f-mono); width: 100%; box-sizing: border-box; }
+.calc-out { margin: 6px 0 0; font-size: 15px; }
+.calc-out b { font: 600 17px var(--f-mono); }
+.calc-out b.ok { color: var(--ok); } .calc-out b.bad { color: var(--bad); }
+.wsvg { display: block; width: 100%; height: auto; border: 1px solid var(--line); border-radius: 10px; background: var(--panel); }
+.bitrow { display: flex; flex-wrap: wrap; gap: 4px; margin: 8px 0 0; font: 600 14px var(--f-mono); }
+.bitrow span { display: inline-grid; place-items: center; min-width: 34px; padding: 4px 6px; border: 1px solid var(--line); border-radius: 6px; background: var(--panel); }
+.bitrow span small { display: block; font: 500 11px var(--f-mono); color: var(--muted); }
+.bitrow .st { border-color: var(--teach); } .bitrow .pa { border-color: var(--accent); } .bitrow .sp { border-color: var(--ok); }
+.bitrow .err { background: color-mix(in srgb, var(--bad) 16%, var(--panel)); border-color: var(--bad); }
+
+/* ---------- two-board wiring checker ---------- */
+#wc-svg { display: block; width: 100%; max-width: 620px; height: auto; margin: 6px auto 0; }
+
+/* ---------- serial log on the bench ---------- */
+.ulog-grid { display: grid; gap: 10px; grid-template-columns: minmax(0, 1fr); margin: 12px 0 0; }
+@media (min-width: 760px) { .ulog-grid { grid-template-columns: 1fr 1fr; } }
+.ulog { margin: 0; min-height: 132px; max-height: 180px; overflow: auto; padding: 8px 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--sunk); color: var(--ink); font: 13px/1.5 var(--f-mono); white-space: pre-wrap; }
+.ulog-h { font: 600 13px var(--f-mono); color: var(--muted); margin: 0 0 4px; }
+.dual-ctl { display: flex; flex-wrap: wrap; gap: 10px 14px; align-items: center; margin: 12px 0 0; }
+
+/* ---------- Kit bench ---------- */
+.bb-uart { display: block; width: 100%; height: auto; margin-inline: auto; }
+.kit-bench .kb-strip { fill: transparent; stroke-width: 7; stroke-opacity: 0; transition: stroke-opacity var(--t2, .2s); }
+.kit-bench .kb-strip.net-on { stroke-opacity: 1; fill: color-mix(in srgb, currentColor 16%, transparent); }
+.kit-bench .flash { filter: drop-shadow(0 0 10px #ffd84a) drop-shadow(0 0 4px #ffd84a); }
+.kit-bench .bp-key { cursor: pointer; }
+.kit-bench .s3-btn { cursor: pointer; }
+
+/* ---------- «Знайди несправність» code panel ---------- */
+.hk-code { margin-top: 8px; border: 1px solid var(--line); border-radius: 8px; background: var(--sunk); overflow: hidden; }
+.hk-h { padding: 5px 12px; border-bottom: 1px solid var(--line); font: 600 13px var(--f-mono); color: var(--muted); }
+.hk-code pre { margin: 0; padding: 8px 0; border: 0; border-radius: 0; background: none; box-shadow: none; max-width: none; color: var(--ink); font: 14px/1.55 var(--f-mono); font-variant-ligatures: none; overflow-x: auto; }
+.hk-l { display: block; padding: 0 12px; border-left: 3px solid transparent; white-space: pre; }
+.hn-stage .hk-l[data-hunt] { border-left-color: var(--line-strong); }
+.hn-stage .hk-l[data-hunt]:hover, .hn-stage .hk-l[data-hunt]:focus-visible { filter: none; background: color-mix(in srgb, var(--focus, var(--accent)) 12%, transparent); }
+.hn-stage .hk-l.hn-hit { filter: none; border-left-color: var(--bad); background: color-mix(in srgb, var(--bad) 14%, transparent); }
+.hn-stage .hk-l.hn-found { filter: none; border-left-color: var(--ok); background: color-mix(in srgb, var(--ok) 16%, transparent); }
+</style>
+</head>
+<body data-lesson="4-1">
+<nav class="site-nav" aria-label="Навігація сайтом" data-page="lesson:4-1">
+  <a class="sn-home" href="../../"><img src="../../favicon.svg" alt="">← Карта курсу</a>
+</nav>
+<main class="hub">
+
+  <!-- ============================================================ 00 header -->
+  <header id="top">
+    <p class="eyebrow">Модуль 4 · Урок 4.1 · пн 07.12</p>
+    <h1>UART: найпростіший обмін даними <span>і налагодження пристрою</span></h1>
+    <p class="lead">Дві плати, три дроти й жодного тактового сигналу. Розберемося, як UART складає байт у кадр зі старт- і стоп-бітом, чому обидві сторони мусять домовитися про швидкість і скільки розбіжності вони витримують, де губляться байти, коли їх ніхто не читає, і чому TX однієї плати йде на RX іншої. Наприкінці ESP32-S3 і STM32 Black Pill перемикають світлодіоди одна одній.</p>
+    <ul class="chips" aria-label="Про урок">
+      <li><span class="chip"><span class="k">≈</span> 30 хв читання</span></li>
+      <li><a class="chip" href="#lab">Потрібно: ESP32-S3, STM32F411 Black Pill, кнопка, LED, 3 дроти</a></li>
+      <li><a class="chip" href="../2-6/">Спершу: урок 2.6 · антибрязкіт</a></li>
+      <li><a class="chip" href="../2-4/">Урок 2.4 · переривання</a></li>
+    </ul>
+    <div class="actions">
+      <a class="btn primary" href="#check">Я це знаю → до самоперевірки</a>
+    </div>
+  </header>
+
+  <!-- ============================================================ lab: frame builder (not a section.hs: the TOC skips it) -->
+  <section class="lab wide" id="frame" aria-labelledby="frame-h">
+    <header class="lab-head"><h2 id="frame-h">Лабораторія · один байт на дроті</h2><p>Введіть символ і виберіть формат кадру. Подивіться, у якому порядку біти виходять на лінію TX, скільки триває кожен і скільки байтів за секунду пройде на цій швидкості.</p></header>
+    <div class="lab-stage">
+      <svg id="fr-svg" class="wsvg" viewBox="0 0 720 210" role="img" aria-label="Осцилограма кадру UART на лінії TX: спершу спокій на високому рівні, потім старт-біт на низькому, біти даних від D0 до старшого, необов'язковий біт парності й стоп-біт на високому рівні. Під кожним бітом підпис і значення."></svg>
+      <div class="bitrow" id="fr-bits" aria-live="polite"></div>
+    </div>
+    <div class="lab-ctl">
+      <label class="lab-range">Символ <input type="text" id="fr-ch" value="A" maxlength="1" size="3" aria-label="Символ для передачі" style="min-height:42px;font:600 18px var(--f-mono);text-align:center;width:4em"></label>
+      <div class="seg" role="group" aria-label="Біти даних" id="fr-db">
+        <button type="button" data-v="7" aria-pressed="false">7 біт</button>
+        <button type="button" data-v="8" aria-pressed="true">8 біт</button>
+      </div>
+      <div class="seg" role="group" aria-label="Парність" id="fr-par">
+        <button type="button" data-v="N" aria-pressed="true">без парності</button>
+        <button type="button" data-v="E" aria-pressed="false">even</button>
+        <button type="button" data-v="O" aria-pressed="false">odd</button>
+      </div>
+      <div class="seg" role="group" aria-label="Стоп-біти" id="fr-sb">
+        <button type="button" data-v="1" aria-pressed="true">1 стоп</button>
+        <button type="button" data-v="2" aria-pressed="false">2 стоп</button>
+      </div>
+      <div class="seg" role="group" aria-label="Швидкість, бод" id="fr-baud">
+        <button type="button" data-v="9600" aria-pressed="true">9600</button>
+        <button type="button" data-v="57600" aria-pressed="false">57 600</button>
+        <button type="button" data-v="115200" aria-pressed="false">115 200</button>
+        <button type="button" data-v="1000000" aria-pressed="false">1 М</button>
+      </div>
+    </div>
+    <div class="lab-read">
+      <div><b>Формат</b><output id="fr-fmt">—</output></div>
+      <div><b>Код</b><output id="fr-code">—</output></div>
+      <div><b>Біт триває</b><output id="fr-tb">—</output></div>
+      <div><b>Кадр</b><output id="fr-tf">—</output></div>
+      <div><b>Найбільше байтів/с</b><output id="fr-bps">—</output></div>
+    </div>
+    <p class="lab-note" id="fr-note" aria-live="polite"></p>
+    <p class="lab-note"><b>Це модель лінії, а не запис аналізатора.</b> Спокій — високий рівень, старт — низький, дані молодшим бітом уперед, стоп — високий<sup class="cite" data-fact="4-1-uart-frame"></sup>. Справжній фронт має скінченну крутизну, і на 1&nbsp;Мбіт/с довгі дроти її помітно завалюють.</p>
+    <div class="missions" id="fr-ms"></div>
+  </section>
+
+  <!-- ============================================================ 01 why -->
+  <section class="hs" id="why">
+    <h2><span class="n">01</span> Навіщо це</h2>
+    <p>Монітор порту, яким ми користуємося від першого уроку, — це послідовний зв'язок. Той самий принцип з'єднує мікроконтролер із GPS-модулем, Bluetooth-модулем, модемом чи іншим мікроконтролером. UART — найпростіший із таких способів: дріт TX в один бік, дріт RX в інший, спільна земля. Тактового дроту немає, тож обидві сторони мають заздалегідь домовитися, з якою швидкістю йдуть біти<sup class="cite" data-fact="4-1-uart-same-baud"></sup>, і кожна відміряє час своїм генератором.</p>
+    <figure>
+      <svg viewBox="0 0 340 150" role="img" aria-label="Дві плати: ESP32-S3 ліворуч, STM32 Black Pill праворуч. Верхній дріт від TX ESP32-S3 до RX STM32, середній від TX STM32 до RX ESP32-S3, нижній — спільна земля. Тактового дроту немає.">
+        <defs><marker id="w-arr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="var(--muted)"/></marker></defs>
+        <rect x="6" y="14" width="100" height="112" rx="8" fill="var(--panel)" stroke="var(--line-strong)"/>
+        <text class="svg-b" x="56" y="36" text-anchor="middle">ESP32-S3</text>
+        <text class="svg-m" x="98" y="64" text-anchor="end">TX 17</text>
+        <text class="svg-m" x="98" y="92" text-anchor="end">RX 18</text>
+        <text class="svg-m" x="98" y="118" text-anchor="end">GND</text>
+        <rect x="234" y="14" width="100" height="112" rx="8" fill="var(--panel)" stroke="var(--line-strong)"/>
+        <text class="svg-b" x="284" y="36" text-anchor="middle">STM32</text>
+        <text class="svg-m" x="242" y="64">RX PA3</text>
+        <text class="svg-m" x="242" y="92">TX PA2</text>
+        <text class="svg-m" x="242" y="118">G</text>
+        <path d="M106 60H230" stroke="var(--nsig)" stroke-width="2.5" marker-end="url(#w-arr)"/>
+        <path d="M234 88H110" stroke="var(--nsig2)" stroke-width="2.5" marker-end="url(#w-arr)"/>
+        <path d="M106 114H234" stroke="var(--ngnd)" stroke-width="2.5"/>
+        <text class="svg-m" x="170" y="144" text-anchor="middle">CLK немає</text>
+      </svg>
+      <figcaption>Три дроти: кожен TX іде на RX іншої плати, земля спільна. Живлення кожна плата бере зі свого USB.</figcaption>
+    </figure>
+  </section>
+
+  <!-- ============================================================ 02 goals -->
+  <section class="hs" id="goals">
+    <h2><span class="n">02</span> Після уроку ви зможете</h2>
+    <ul>
+      <li><b>намалювати</b> кадр UART для будь-якого символу у форматі 8N1, 7E1 чи 8N2, молодшим бітом уперед;</li>
+      <li><b>порахувати</b> тривалість біта й кадру та найбільшу кількість байтів за секунду на заданій швидкості;</li>
+      <li><b>оцінити</b>, яку розбіжність швидкостей приймач ще витримає, і пояснити, чому 9600 проти 115&nbsp;200 дає сміття;</li>
+      <li><b>пояснити</b>, де губляться байти (FIFO, регістр даних, кільцевий буфер) і як їх не губити;</li>
+      <li><b>з'єднати</b> дві плати правильно: TX→RX, RX←TX, спільна GND, без зв'язування ліній 3V3;</li>
+      <li><b>зібрати</b> й прошити ДЗ: кнопка ESP32-S3 перемикає LED на STM32, а кнопка STM32 — LED на ESP32-S3.</li>
+    </ul>
+  </section>
+
+  <!-- ============================================================ «Коротко» -->
+  <aside class="tldr" aria-labelledby="tldr-h">
+    <h2 class="tldr-h" id="tldr-h">Коротко</h2>
+    <p class="tldr-time">≈ 10 хв основне · віджети й практика — ще ≈ 40 хв</p>
+    <ol>
+      <li>UART: TX → RX, RX ← TX і спільна GND. Тактового дроту немає, швидкість домовлена наперед. <a href="#ideas">→ 04</a></li>
+      <li>Кадр 8N1: старт (0), 8 біт даних молодшим уперед, стоп (1) — 10 біт, парності немає. 'A' = 0x41 іде як 1 0 0 0 0 0 1 0. <a href="#ideas">→ 04</a></li>
+      <li>9600 бод: біт 104,2&nbsp;мкс, кадр ≈1,04&nbsp;мс, до 960 байтів за секунду. 115&nbsp;200: біт 8,68&nbsp;мкс. <a href="#example">→ 06</a></li>
+      <li>Приймач синхронізується на спаді старт-біта й бере відліки посередині бітів: до стоп-біта розбіжність набігає 9,5 разу. Межа — кілька відсотків, правило — до ≈2&nbsp;% на сторону. <a href="#poe">→ 05</a></li>
+      <li>ESP32-S3: апаратне FIFO 128&nbsp;Б плюс кільцевий буфер драйвера в RAM. STM32F411: FIFO немає, один регістр DR — читайте в перериванні або DMA. <a href="#ideas">→ 04</a></li>
+      <li>У Black Pill USART2: PA2 — TX, PA3 — RX. LMS їх переплутав. <a href="#circuit">→ 08</a></li>
+    </ol>
+  </aside>
+
+  <!-- ============================================================ 03 warm-up -->
+  <section class="hs" id="warmup">
+    <h2><span class="n">03</span> Розминка: згадаймо</h2>
+    <div class="quiz" data-mode="warmup" data-from="auto" data-n="3"></div>
+  </section>
+
+  <!-- ============================================================ 04 ideas -->
+  <section class="hs" id="ideas">
+    <h2><span class="n">04</span> Головні ідеї</h2>
+
+    <article class="idea">
+      <h3>Три дроти і перехрест</h3>
+      <p>Кожна плата має вихід TX (transmit, передавач) і вхід RX (receive, приймач). Вихід однієї плати мусить потрапити на вхід іншої: <b>TX → RX</b> і <b>RX ← TX</b>. Третій дріт — спільна земля: рівні «0» і «1» — це напруги відносно GND, і без спільної точки відліку приймач не знає, що вважати нулем.</p>
+      <p>У Black Pill USART2 сидить на <b>PA2 = TX</b> і <b>PA3 = RX</b><sup class="cite" data-fact="4-1-f411-usart2-pins"></sup>. Тому GPIO17 (TX ESP32-S3) іде на PA3, а GPIO18 (RX) — на PA2. У LMS у списку з'єднань PA2 і PA3 переставлені<sup class="cite" data-fact="lms-err-4-1-wiring"></sup>: з'єднання вийде «TX на TX», і обмін мовчатиме.</p>
+      <div class="panel">
+        <div class="ph"><h3>Перевірка з'єднання двох плат</h3><span class="small">ESP32-S3 UART1 ↔ Black Pill USART2</span></div>
+        <div class="pb">
+          <div class="seg-row"><span>GPIO17 (TX) →</span>
+            <div class="seg" role="group" aria-label="Куди йде GPIO17" id="wc-17"><button type="button" data-v="PA2" aria-pressed="true">PA2</button><button type="button" data-v="PA3" aria-pressed="false">PA3</button></div>
+          </div>
+          <div class="seg-row"><span>GPIO18 (RX) ←</span>
+            <div class="seg" role="group" aria-label="Куди йде GPIO18" id="wc-18"><button type="button" data-v="PA2" aria-pressed="false">PA2</button><button type="button" data-v="PA3" aria-pressed="true">PA3</button></div>
+          </div>
+          <div class="seg-row"><span>GND ↔ G</span>
+            <div class="seg" role="group" aria-label="Земля" id="wc-g"><button type="button" data-v="1" aria-pressed="false">з'єднано</button><button type="button" data-v="0" aria-pressed="true">ні</button></div>
+            <span>3V3 ↔ 3V3</span>
+            <div class="seg" role="group" aria-label="Лінії 3V3" id="wc-v"><button type="button" data-v="0" aria-pressed="true">не з'єднувати</button><button type="button" data-v="1" aria-pressed="false">з'єднати</button></div>
+          </div>
+          <svg id="wc-svg" viewBox="0 0 400 190" role="img" aria-label="Дві плати і вибрані з'єднання між ними. Стрілки показують напрямок кожного сигналу."></svg>
+          <p class="calc-out" id="wc-out" aria-live="polite"></p>
+        </div>
+      </div>
+      <p class="key"><b>Головне</b>TX однієї плати — на RX іншої. Назви «TX» і «RX» завжди з погляду тієї плати, на якій вони надруковані.</p>
+    </article>
+
+    <article class="idea">
+      <h3>Кадр: старт, дані, парність, стоп</h3>
+      <p>У спокої лінія тримається на високому рівні. Байт починається <b>старт-бітом</b> — переходом у LOW на один біт. Далі йдуть біти даних, <b>молодшим бітом уперед</b>, потім необов'язковий <b>біт парності</b> і <b>стоп-біт</b> (один або два) на високому рівні<sup class="cite" data-fact="4-1-uart-frame"></sup>. Запис «8N1» означає 8 біт даних, без парності (None), 1 стоп-біт: усього 10 біт на байт.</p>
+      <div class="tbl-wrap"><table class="tbl-modes">
+        <thead><tr><th>'A' = 0x41 = 0100&nbsp;0001</th><th>старт</th><th>D0</th><th>D1</th><th>D2</th><th>D3</th><th>D4</th><th>D5</th><th>D6</th><th>D7</th><th>стоп</th></tr></thead>
+        <tbody><tr><td>рівень на лінії</td><td class="n">0</td><td class="n">1</td><td class="n">0</td><td class="n">0</td><td class="n">0</td><td class="n">0</td><td class="n">0</td><td class="n">1</td><td class="n">0</td><td class="n">1</td></tr></tbody>
+      </table></div>
+      <p>У таблиці LMS для 'A' стоять біти «1 0 0 0 0 1 0 0» і стовпчик «PARITY(0)». Обидва неправильно: молодшим бітом уперед 0x41 дає 1&nbsp;0&nbsp;0&nbsp;0&nbsp;0&nbsp;0&nbsp;1&nbsp;0, а в 8N1 біта парності немає взагалі — ні нульового, ні якого<sup class="cite" data-fact="lms-err-4-1-frame-table"></sup>. Перевірте в лабораторії вгорі.</p>
+      <p><b>Парність</b> (E — even, O — odd) додає один біт так, щоб кількість одиниць у даних і цьому біті була парною чи непарною. Вона виявляє один перевернутий біт, але не два<sup class="cite" data-fact="4-1-uart-parity"></sup>. Для довгих повідомлень беруть контрольну суму або CRC; у ДЗ ми обійдемося без них.</p>
+      <p class="key"><b>Головне</b>Старт-біт — це «будильник» для приймача: від його спаду рахується час кожного наступного біта.</p>
+    </article>
+
+    <article class="idea">
+      <h3>Швидкість і синхронізація</h3>
+      <p>Швидкість у бодах для UART — це біти за секунду. На 9600 один біт триває 1/9600&nbsp;с&nbsp;≈&nbsp;104,2&nbsp;мкс, на 115&nbsp;200 — 8,68&nbsp;мкс. Приймач ловить спад старт-біта, чекає пів біта (на 9600 — 52&nbsp;мкс), щоб потрапити в середину, і далі бере відлік кожні 104,2&nbsp;мкс <b>за своїм</b> генератором. Апаратні приймачі розбивають біт на 16 відліків і голосують середніми, щоб короткий імпульс завади не перевернув біт.</p>
+      <p>Синхронізація відновлюється на кожному старт-біті, тож похибка накопичується лише в межах одного кадру. До середини стоп-біта 8N1 — 9,5 біта, і відлік не має з'їхати більше ніж на пів біта: сумарна розбіжність двох сторін &lt;&nbsp;0,5&nbsp;/&nbsp;9,5&nbsp;≈&nbsp;5,3&nbsp;%, а з урахуванням 16 відліків ≈&nbsp;4,6&nbsp;%<sup class="cite" data-fact="4-1-baud-limit"></sup>. «3–5&nbsp;%» з LMS — правильний порядок; практичне правило — до ≈2&nbsp;% на кожну сторону. Кварц ESP32-S3 і HSE 25&nbsp;МГц Black Pill дають тисячні відсотка, тож проблема виникає лише тоді, коли швидкості задано різні.</p>
+      <p>Чим вища швидкість, тим коротший біт і тим важливіші короткі дроти й чисті фронти. LMS пише, що 230&nbsp;400 і 460&nbsp;800 «часто потребують високовольтних ліній» — ні: UART ESP32-S3 працює до 5&nbsp;Мбіт/с на тих самих 3,3&nbsp;В<sup class="cite" data-fact="4-1-s3-uart-caps"></sup><sup class="cite" data-fact="lms-err-4-1-hv-baud"></sup>. RS-232 і RS-485 міняють рівні заради відстані й стійкості до завад.</p>
+      <p class="key"><b>Головне</b>Починайте з 9600 на обох платах; коли все працює, переходьте на 115&nbsp;200 — знову на обох.</p>
+    </article>
+
+    <article class="idea">
+      <h3>Буфери: де байти чекають і де губляться</h3>
+      <p>Байти приходять тоді, коли їх шле інша сторона, а не тоді, коли програма готова. Тому їх треба десь тримати:</p>
+      <ul>
+        <li><b>ESP32-S3:</b> 3 UART, у кожного апаратне FIFO на 128&nbsp;Б<sup class="cite" data-fact="4-1-s3-uart-caps"></sup>. Драйвер ESP-IDF (<code>uart_driver_install()</code>) у перериванні переливає FIFO в кільцевий буфер у RAM, і його розмір мусить бути більшим за FIFO; <code>uart_read_bytes()</code> чекає байтів із тайм-аутом<sup class="cite" data-fact="4-1-idf-uart-driver"></sup>.</li>
+        <li><b>STM32F411:</b> FIFO в USART немає — лише регістр даних DR на один байт. Якщо наступний байт прийде раніше, ніж програма прочитає попередній, встановиться прапорець переповнення ORE, і байт пропаде<sup class="cite" data-fact="4-1-f411-usart-no-fifo"></sup>. «16 байтів FIFO у STM32F4» з LMS не існує<sup class="cite" data-fact="lms-err-4-1-stm32-fifo"></sup>.</li>
+      </ul>
+      <p>Тому на STM32 приймають у перериванні: <code>HAL_UART_Receive_IT(&amp;huart2, &amp;rx_byte, 1)</code> чекає один байт, кладе його в <code>rx_byte</code> і викликає <code>HAL_UART_RxCpltCallback()</code>. Після цього прийом <b>зупиняється</b><sup class="cite" data-fact="4-1-hal-rx-count"></sup>: callback мусить запустити його знову. У прикладі LMS цього рядка немає, тож прийде лише перший байт<sup class="cite" data-fact="lms-err-4-1-no-rearm"></sup>, а буфер <code>rxData</code> оголошено локально в <code>main()</code>, хоча пише в нього переривання<sup class="cite" data-fact="lms-err-4-1-rxdata-local"></sup>. Поля <code>huart.RxDataCount</code> у HAL немає; є <code>RxXferCount</code> — скільки байтів ще лишилось у поточному запиті<sup class="cite" data-fact="lms-err-4-1-rxdatacount"></sup>. Для потоків даних беруть DMA — про нього урок 4.6.</p>
+      <p>В Arduino обробник прийому ставить <code>Serial.onReceive()</code>; функції «uartAttachRx» з LMS немає<sup class="cite" data-fact="4-1-arduino-onreceive"></sup><sup class="cite" data-fact="lms-err-4-1-uartattachrx"></sup>.</p>
+      <p class="key"><b>Головне</b>Буфер лише відкладає проблему: якщо в середньому читаєте повільніше, ніж приходить, будь-який буфер колись переповниться.</p>
+    </article>
+
+    <article class="idea">
+      <h3>Рівні: 3,3 В, 5 В і 5-вольтові входи</h3>
+      <p>ESP32-S3 і STM32F411 обидві працюють від 3,3&nbsp;В, тож з'єднуємо напряму. Живлення кожна бере зі свого USB, а лінії 3V3 між платами <b>не</b> з'єднуємо: два стабілізатори почнуть ділити навантаження як вийде.</p>
+      <p>З 5-вольтовими пристроями інакше. <b>3,3 В → вхід 5 В</b>: логіка з TTL-рівнями (наприклад 74HCT) вважає HIGH усе від 2&nbsp;В, і 3,3&nbsp;В прочитається; CMOS 74HC при 4,5–5&nbsp;В хоче від ≈3,15&nbsp;В, і 3,3&nbsp;В — на межі<sup class="cite" data-fact="4-1-ttl-cmos-vih"></sup>. LMS тут пише щось незрозуміле про «3,3&nbsp;В &lt; 2,5&nbsp;В»<sup class="cite" data-fact="lms-err-4-1-5v-levels"></sup>.</p>
+      <p><b>5 В → вхід 3,3 В</b>: ESP32-S3 5&nbsp;В на виводах не витримує<sup class="cite" data-fact="s3-not-5v-tolerant"></sup>. У STM32 багато виводів позначено FT (five-volt tolerant): у F411 PA2 і PA3 — FT і приймають до 5,5&nbsp;В, якщо не в аналоговому режимі<sup class="cite" data-fact="4-1-f411-ft-pins"></sup>. Але це не «усі STM32»: у F103 (Blue Pill) якраз PA2/PA3 не FT, а FT там PA9/PA10<sup class="cite" data-fact="4-1-f103-ft-pins"></sup><sup class="cite" data-fact="lms-err-4-1-ft-pins"></sup>. Найпростіший захист для RX — подільник 10&nbsp;кОм послідовно і 20&nbsp;кОм на GND: 5&nbsp;×&nbsp;20/30&nbsp;≈&nbsp;3,33&nbsp;В. Для двох напрямків — перетворювач рівнів: TXS0108E сам визначає напрямок, а 74LVC245 — ні, його напрямок задає вхід DIR<sup class="cite" data-fact="4-1-level-shifters"></sup><sup class="cite" data-fact="lms-err-4-1-lvc245"></sup>.</p>
+      <p class="key"><b>Головне</b>Дві 3,3-вольтові плати — напряму, тільки GND спільна. 5&nbsp;В на ESP32-S3 — ніколи без подільника чи перетворювача.</p>
+    </article>
+
+    <details class="more">
+      <summary>Детальніше: які UART є в ESP32-S3 і що з ними в наших проєктах</summary>
+      <p>UART0 виведено на GPIO43 (TX) і GPIO44 (RX); на YD-ESP32-S3 вони йдуть на міст CH343 і роз'єм «COM»<sup class="cite" data-fact="s3-uart0-pins"></sup>. Це не USB: вбудований USB сидить на GPIO19/20<sup class="cite" data-fact="s3-usb-pins"></sup>, і саме через нього в наших проєктах ідуть консоль і прошивка. LMS пише «UART0 — USB (GPIO43/44)»<sup class="cite" data-fact="lms-err-4-1-usb-pins"></sup>. UART1 і UART2 вільні, а виводи для них можна вибрати будь-які через GPIO matrix; GPIO17/18 — просто зручна домовленість курсу.</p>
+      <p>В Arduino це виглядало б так (порядок аргументів: швидкість, формат, <b>RX</b>, <b>TX</b>):</p>
+      <pre class="code"><code>HardwareSerial link(1);                    // UART1
+link.begin(9600, SERIAL_8N1, 18, 17);      // RX = GPIO18, TX = GPIO17
+if (link.available()) Serial.printf("0x%02X\n", link.read());</code></pre>
+      <p>У ДЗ ми пишемо на ESP-IDF: <code>uart_driver_install()</code>, <code>uart_param_config()</code>, <code>uart_set_pin(UART_NUM_1, 17, 18, …)</code> — тут уже <b>TX</b> перед <b>RX</b>.</p>
+    </details>
+  </section>
+
+  <!-- ============================================================ 05 POE -->
+  <section class="hs" id="poe">
+    <h2><span class="n">05</span> Спрогнозуйте → перевірте → поясніть</h2>
+
+    <div class="predict" data-ok="0" data-gate="w-bm"
+         data-why="Розбіжність 4,2 %. До середини стоп-біта відлік приймача з'їде на 9,5 × 4,2 % ≈ 0,4 біта — менше за пів біта, тож усі десять відліків ще потрапляють у свої біти. Це на межі: з 16 відліками на біт і похибкою виявлення старту запасу майже не лишається, а на 6 % уже з'їде стоп-біт.">
+      <span class="tag">Спрогнозуйте</span>
+      <p>ESP32-S3 шле 'T' на 9600, а приймач налаштовано на 10&nbsp;000 бод — на 4,2&nbsp;% швидше. Що прийме приймач?</p>
+      <div class="opts">
+        <button class="opt">Саме 'T'</button>
+        <button class="opt">Інший байт — сміття</button>
+        <button class="opt">Нічого: приймач не побачить старту</button>
+      </div>
+      <div class="fb" aria-live="polite"></div>
+    </div>
+    <div class="gated panel wide" id="w-bm">
+      <div class="ph"><h3>Де приймач бере відліки</h3><span class="small">передавач 9600 бод, 8N1; приймач синхронізується на спаді старт-біта</span></div>
+      <div class="pb">
+        <div class="calc">
+          <label>Символ <input type="text" id="bm-ch" value="T" maxlength="1"></label>
+          <label>Приймач швидший на, % <input type="range" id="bm-e" min="-15" max="15" step="0.1" value="4.1667" aria-label="Розбіжність швидкості приймача, відсотків"></label>
+        </div>
+        <div class="seg-row"><span>Готові випадки:</span>
+          <div class="seg" role="group" aria-label="Готові випадки" id="bm-pre">
+            <button type="button" data-v="0" aria-pressed="false">кварц, 0 %</button>
+            <button type="button" data-v="4.1667" aria-pressed="true">10 000 замість 9600</button>
+            <button type="button" data-v="-6" aria-pressed="false">−6 %</button>
+            <button type="button" data-v="1100" aria-pressed="false">115 200 читає 9600</button>
+          </div>
+        </div>
+        <svg id="bm-svg" class="wsvg" viewBox="0 0 720 158" role="img" aria-label="Кадр передавача і відліки приймача: вертикальні мітки показують моменти, коли приймач читає лінію. Зелена мітка — потрапила у свій біт, червона — у сусідній."></svg>
+        <div class="bitrow" id="bm-bits" aria-live="polite"></div>
+        <div class="cnt" aria-live="polite">
+          <div><span>Біт приймача, мкс</span><b id="bm-tb">–</b></div>
+          <div><span>Зсув відліку стоп-біта</span><b id="bm-sh">–</b></div>
+          <div id="bm-okc"><span>Прийнято</span><b id="bm-rx">–</b></div>
+          <div><span>Межа моделі</span><b>±5,3 %</b></div>
+        </div>
+        <p class="small" id="bm-note"></p>
+      </div>
+    </div>
+
+    <div class="predict" data-ok="2" data-gate="w-ff"
+         data-why="За кожні 50 мс між читаннями приходить 5 байтів, а забираємо один. Регістр DR STM32 тримає один байт, решта чотири пропадають з прапорцем ORE: 80 % втрат, а не половина. Якби кожне читання забирало все, що накопичилось, а буфер вміщав хоча б 5 байтів, не пропало б нічого.">
+      <span class="tag">Спрогнозуйте</span>
+      <p>Датчик шле 100 байтів за секунду на STM32. Програма 20 разів за секунду читає по одному байту з USART (без переривань і DMA). Скільки байтів пропаде?</p>
+      <div class="opts">
+        <button class="opt">Нічого: 20 разів за секунду досить часто</button>
+        <button class="opt">Половина, як пише LMS</button>
+        <button class="opt">Чотири з кожних п'яти</button>
+      </div>
+      <div class="fb" aria-live="polite"></div>
+    </div>
+    <div class="gated panel wide" id="w-ff">
+      <div class="ph"><h3>Буфер прийому: хто швидший</h3><span class="small">модель на 2 секунди, крок 1 мс; новий байт у повний буфер пропадає</span></div>
+      <div class="pb">
+        <div class="calc">
+          <label>Приходить, байтів/с <input type="number" id="ff-in" value="100" min="1" max="20000" inputmode="numeric"></label>
+          <label>Читаємо кожні, мс <input type="number" id="ff-per" value="50" min="1" max="1000" inputmode="numeric"></label>
+          <label>Буфер <select id="ff-buf"><option value="1" selected>1 Б: регістр DR STM32</option><option value="128">128 Б: FIFO ESP32-S3</option><option value="256">256 Б: буфер драйвера ESP-IDF</option></select></label>
+          <label>За раз забираємо <select id="ff-mode"><option value="1" selected>1 байт</option><option value="all">усе, що є</option></select></label>
+        </div>
+        <svg id="ff-svg" class="wsvg" viewBox="0 0 720 180" role="img" aria-label="Графік заповнення буфера за дві секунди: по горизонталі час, по вертикалі кількість байтів у буфері; червоні риски внизу — моменти, коли байт пропав."></svg>
+        <div class="cnt" aria-live="polite">
+          <div><span>Прийшло</span><b id="ff-n">–</b></div>
+          <div><span>Прочитано</span><b id="ff-r">–</b></div>
+          <div id="ff-lc"><span>Пропало</span><b id="ff-l">–</b></div>
+          <div><span>Найбільше в буфері</span><b id="ff-m">–</b></div>
+        </div>
+        <p class="small" id="ff-note"></p>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============================================================ 06 worked → faded → independent -->
+  <section class="hs" id="example">
+    <h2><span class="n">06</span> Розбираємо приклад: команда 'T' на дроті</h2>
+    <p>У ДЗ плати обмінюються одним байтом — 'T', «перемкни світлодіод». Порахуймо, як він виглядає на лінії і скільки триває.</p>
+    <span class="tag ex-label">Розібраний приклад</span>
+    <ol class="worked">
+      <li><b>Код:</b> <span class="formula">'T' = 0x54 = 0101 0100</span><span class="why">чому так: таблиця ASCII, велика T — 84 десяткове.</span></li>
+      <li><b>Біти на лінії, 8N1:</b> <span class="formula">0 | 0 0 1 0 1 0 1 0 | 1</span><span class="why">чому так: старт 0, далі D0…D7 молодшим уперед (0x54 справа наліво), стоп 1.</span></li>
+      <li><b>Тривалість кадру на 9600:</b> <span class="formula">10 × 104,2 мкс ≈ 1,04 мс</span><span class="why">чому 10: 1 старт + 8 даних + 1 стоп; парності немає.</span></li>
+      <li><b>Найбільше команд за секунду:</b> <span class="formula">9600 / 10 = 960</span><span class="why">чому це не проблема: людина натискає кнопку кілька разів на секунду; запас у сотні разів.</span></li>
+    </ol>
+    <span class="tag ex-label">Доробіть самі</span>
+    <ol class="faded">
+      <li><b>Задача:</b> той самий 'T', але формат 8E1 (парність even).</li>
+      <li>
+        <div class="try" data-ans="1" data-tol="0.001" data-unit="" data-dec="0">
+          <span class="tag">Ваша черга</span>
+          <p>Яким буде біт парності (0 чи 1)?</p>
+          <details><summary>Підказка</summary>У 0x54 три одиниці. Even: разом із бітом парності одиниць має бути парна кількість.</details>
+        </div>
+      </li>
+      <li>
+        <div class="try" data-ans="8.68" data-tol="0.01" data-unit="мкс" data-dec="2">
+          <span class="tag">Ваша черга</span>
+          <p>Скільки триває один біт на 115&nbsp;200 бод, мкс?</p>
+          <details><summary>Підказка</summary>1 / 115 200 с, переведіть у мікросекунди.</details>
+        </div>
+      </li>
+    </ol>
+    <div class="try" data-ans="104.2" data-tol="0.01" data-unit="мс" data-dec="1">
+      <span class="tag">Самостійно</span>
+      <h4>Скільки мілісекунд іде рядок зі 100 байтів на 9600 бод у форматі 8N1 (без пауз між байтами)?</h4>
+      <details><summary>Підказка</summary>100 кадрів по 10 біт, кожен біт — 1/9600 с.</details>
+    </div>
+    <p class="note tip">Висновок: на 9600 кожен байт займає лінію ≈1&nbsp;мс. Друк довгого рядка з переривання чи блокуюче очікування <code>HAL_UART_Transmit</code> на сотню байтів — це вже 100&nbsp;мс, за які кнопку можна й пропустити.</p>
+  </section>
+
+  <!-- ============================================================ 07 misconceptions -->
+  <section class="hs" id="mistakes">
+    <h2><span class="n">07</span> Типові помилки</h2>
+    <div class="myths">
+      <div class="myth">
+        <p class="seems">TX з'єднують із TX, RX — з RX: «однакові назви — однакові дроти».</p>
+        <p class="truth">Вихід мусить іти на вхід: TX → RX. Два виходи TX, з'єднані разом, просто сперечаються, і обидва приймачі мовчать. У LMS саме так через переставлені PA2/PA3<sup class="cite" data-fact="lms-err-4-1-wiring"></sup>.</p>
+        <p class="test">Віджет «Перевірка з'єднання» в розділі 04.</p>
+      </div>
+      <div class="myth">
+        <p class="seems">Якщо плати живляться від різних USB, землю можна не з'єднувати.</p>
+        <p class="truth">Можна не з'єднувати живлення, а землю — обов'язково: рівні вимірюються відносно GND. Без неї приймач бачить шум або нічого.</p>
+        <p class="test">«Знайди несправність» нижче, справа 2.</p>
+      </div>
+      <div class="myth">
+        <p class="seems">Невелика різниця швидкостей — це трохи «шуму» в даних.</p>
+        <p class="truth">До ≈4–5&nbsp;% сумарно байти доходять точно; далі відлік з'їжджає в сусідній біт, і йдуть цілком інші байти або помилки кадру<sup class="cite" data-fact="4-1-baud-limit"></sup>. 9600 проти 115&nbsp;200 — це в 12 разів: сміття.</p>
+        <p class="test">Віджет «Де приймач бере відліки» в розділі 05.</p>
+      </div>
+      <div class="myth">
+        <p class="seems">STM32F4 має FIFO на 16 байтів, як каже LMS.</p>
+        <p class="truth">У USART F411 є тільки регістр DR на один байт<sup class="cite" data-fact="4-1-f411-usart-no-fifo"></sup>. Приймайте в перериванні (і перезапускайте його) або через DMA.</p>
+        <p class="test">Модель буфера в розділі 05, буфер 1 Б.</p>
+      </div>
+      <div class="myth">
+        <p class="seems"><code>HAL_UART_Receive_IT()</code> один раз у <code>main()</code> — і далі байти приходять самі.</p>
+        <p class="truth">Він приймає задану кількість байтів і зупиняється<sup class="cite" data-fact="4-1-hal-rx-count"></sup>. Наступний запит — у <code>HAL_UART_RxCpltCallback()</code>, а після помилки (ORE) — у <code>HAL_UART_ErrorCallback()</code>.</p>
+        <p class="test">«Знайди несправність», справа 3.</p>
+      </div>
+    </div>
+    <!-- «Знайди несправність»: the section 08 bench + the firmware, exactly one fault per case (Study.hunt, script below) -->
+    <div class="hunt" id="hunt-uart"></div>
+  </section>
+
+  <!-- ============================================================ 08 circuit -->
+  <section class="hs" id="circuit">
+    <h2><span class="n">08</span> Схема і макетка</h2>
+    <p>ESP32-S3: LED з резистором 220&nbsp;Ом на GPIO15, кнопка з GPIO21 на GND (внутрішня підтяжка), як у <a href="https://github.com/grok-rs/platformio-projects/tree/main/esp32-s3-led-button">esp32-s3-led-button</a>. Black Pill стоїть окремо зі своїми LED на PC13 і кнопкою KEY на PA0 — нічого паяти не треба. Між платами три дроти: <b>GPIO17 → PA3</b>, <b>GPIO18 ← PA2</b>, <b>GND ↔ G</b><sup class="cite" data-fact="4-1-f411-usart2-pins"></sup>. Кожна плата живиться від свого USB.</p>
+    <figure class="dual wide" id="dual-uart" data-nets="tx=GPIO17 → PA3 (дані до STM32); rx=GPIO18 ← PA2 (дані від STM32); gpio15=GPIO15 · LED; gpio21=GPIO21 · кнопка; gnd=GND">
+      <div class="view" data-view="sch">
+        <svg viewBox="0 0 420 330" role="img" aria-label="Схема: ліворуч U1 ESP32-S3, праворуч U2 Black Pill. GPIO17 з'єднано з PA3, GPIO18 з PA2, GND з G. GPIO15 через R1 220 Ом на анод LED1, катод на землю. GPIO21 через кнопку S1 на землю. На Black Pill усередині показано LED на PC13 до 3V3 і кнопку KEY від PA0 на землю.">
+          <rect class="sch-w" x="6" y="28" width="70" height="280" rx="3"/>
+          <text class="sch-ref" x="6" y="18">U1 · ESP32-S3</text>
+          <rect class="sch-w" x="330" y="28" width="84" height="200" rx="3"/>
+          <text class="sch-ref" x="414" y="18" text-anchor="end">U2 · Black Pill</text>
+          <!-- UART -->
+          <use class="sch-sym net-sig" data-net="tx" href="#mcu-pin" x="96" y="60" transform="rotate(180 96 60)"/>
+          <text class="sch-pin net-sig" data-net="tx" x="70" y="65" text-anchor="end">17</text>
+          <path class="sch-w net-sig" data-net="tx" d="M96 60H310"/>
+          <use class="sch-sym net-sig" data-net="tx" href="#mcu-pin" x="310" y="60"/>
+          <text class="sch-pin net-sig" data-net="tx" x="336" y="65">PA3</text>
+          <text class="sch-val" x="200" y="52" text-anchor="middle">TX → RX</text>
+          <use class="sch-sym net-sig2" data-net="rx" href="#mcu-pin" x="96" y="110" transform="rotate(180 96 110)"/>
+          <text class="sch-pin net-sig2" data-net="rx" x="70" y="115" text-anchor="end">18</text>
+          <path class="sch-w net-sig2" data-net="rx" d="M96 110H310"/>
+          <use class="sch-sym net-sig2" data-net="rx" href="#mcu-pin" x="310" y="110"/>
+          <text class="sch-pin net-sig2" data-net="rx" x="336" y="115">PA2</text>
+          <text class="sch-val" x="200" y="102" text-anchor="middle">RX ← TX</text>
+          <!-- GND between boards -->
+          <use class="sch-sym net-gnd" data-net="gnd" href="#mcu-pin" x="96" y="290" transform="rotate(180 96 290)"/>
+          <text class="sch-pin net-gnd" data-net="gnd" x="70" y="295" text-anchor="end">GND</text>
+          <use class="sch-sym net-gnd" data-net="gnd" href="#mcu-pin" x="310" y="200"/>
+          <text class="sch-pin net-gnd" data-net="gnd" x="336" y="205">G</text>
+          <path class="sch-w net-gnd" data-net="gnd" d="M96 290H290V200H310"/>
+          <!-- LED branch -->
+          <use class="sch-sym net-sig3" data-net="gpio15" href="#mcu-pin" x="96" y="170" transform="rotate(180 96 170)"/>
+          <text class="sch-pin net-sig3" data-net="gpio15" x="70" y="175" text-anchor="end">15</text>
+          <path class="sch-w net-sig3" data-net="gpio15" d="M96 170H104"/>
+          <use class="sch-sym" href="#res" x="104" y="170"/>
+          <text class="sch-ref" x="134" y="158" text-anchor="middle">R1</text><text class="sch-val" x="134" y="190" text-anchor="middle">220 Ом</text>
+          <path class="sch-w" d="M164 170H170"/>
+          <use class="sch-sym" href="#led" x="170" y="170" id="sch-led"/>
+          <text class="sch-ref" x="200" y="194" text-anchor="middle">LED1</text>
+          <path class="sch-w net-gnd" data-net="gnd" d="M230 170H244"/>
+          <use class="sch-sym net-gnd" data-net="gnd" href="#gnd" x="244" y="170"/>
+          <!-- button branch -->
+          <use class="sch-sym net-in" data-net="gpio21" href="#mcu-pin" x="96" y="236" transform="rotate(180 96 236)"/>
+          <text class="sch-pin net-in" data-net="gpio21" x="70" y="241" text-anchor="end">21</text>
+          <path class="sch-w net-in" data-net="gpio21" d="M96 236H130"/>
+          <use class="sch-sym" href="#btn" x="130" y="236"/>
+          <text class="sch-ref" x="160" y="262" text-anchor="middle">S1</text>
+          <path class="sch-w net-gnd" data-net="gnd" d="M190 236H204"/>
+          <use class="sch-sym net-gnd" data-net="gnd" href="#gnd" x="204" y="236"/>
+          <!-- inside the Black Pill -->
+          <text class="sch-val" x="372" y="142" text-anchor="middle">на платі:</text>
+          <text class="sch-pin" x="372" y="162" text-anchor="middle">PC13 · LED</text>
+          <text class="sch-pin" x="372" y="180" text-anchor="middle">PA0 · KEY</text>
+          <text class="sch-val" x="412" y="324" text-anchor="end">кожна плата — від свого USB, 3V3 не з'єднуємо</text>
+        </svg>
+      </div>
+      <div class="view" data-view="bb">
+        <svg id="bb-uart" class="kit-bench bb-uart" viewBox="-140 -360 1800 980" role="img" aria-label="Макетка з YD-ESP32-S3: ліва гребінка в ряду i зі стовпчика 28 (GPIO15 у 35, GPIO17 у 37, GPIO18 у 38, GND у 49), права в ряду b (GPIO21 у 45). Ліворуч світлодіод: синій дріт від GPIO15 по нижньому краю до стовпчика 22, резистор 220 Ом i18–i22, анод LED f18, катод f19 чорним дротом на нижню шину мінус. Праворуч кнопка над канавкою, стовпчики 53 і 55: жовтий дріт від GPIO21 через верх до a53, чорний від j55 на нижню шину мінус. GND плати з j49 на нижню шину мінус, чорна перемичка через розрив шини 31–33. Під макеткою Black Pill, перевернута роз'ємом USB праворуч: зелений дріт з j37 (GPIO17) прямо вниз на PA3, фіолетовий з j38 (GPIO18) на PA2, чорний з нижньої шини мінус у стовпчику 27 на G."></svg>
+      </div>
+      <figcaption>Наведіть або торкніться дроту: той самий вузол підсвітиться на обох видах. Натисніть кнопку на макетці або KEY на Black Pill.</figcaption>
+    </figure>
+    <div class="dual-ctl">
+      <button type="button" class="btn" id="bb-b1">Кнопка ESP32-S3</button>
+      <button type="button" class="btn" id="bb-b2">KEY на Black Pill</button>
+      <div class="seg" role="group" aria-label="Швидкість STM32" id="bb-baud">
+        <button type="button" data-v="9600" aria-pressed="true">STM32: 9600</button>
+        <button type="button" data-v="115200" aria-pressed="false">STM32: 115 200</button>
+      </div>
+    </div>
+    <div class="ulog-grid">
+      <div><p class="ulog-h">ESP32-S3 · pio device monitor</p><pre class="ulog" id="log-s3" aria-live="polite"></pre></div>
+      <div><p class="ulog-h">Black Pill · probe-rs (лог Rust-версії через ST-Link)</p><pre class="ulog" id="log-bp" aria-live="polite"></pre></div>
+    </div>
+    <p class="small"><b>Розпіновку Black Pill звірте з написами на своїй платі</b>: тут намальовано WeAct V2/V3, у рядку з PA2/PA3 далі йдуть 3V3, G і 5V. Шина «−» розірвана між стовпчиками 31 і 33, тому чорна перемичка переносить GND на ліву половину до LED і дроту до G. Лінії 3V3 і 5V двох плат не з'єднуємо.</p>
+  </section>
+
+  <!-- ============================================================ 09 home lab -->
+  <section class="hs" id="lab">
+    <h2><span class="n">09</span> Домашнє завдання: UART між мікроконтролерами</h2>
+    <p>Завдання LMS: при натисненні кнопки на стороні ESP32 змінюється стан світлодіода на стороні STM32 (зробили на уроці). При натисненні кнопки на стороні STM32 змінюється стан світлодіода на стороні ESP32. Код і результат — на GitHub, у назві — номер модуля й уроку, посилання — у LMS.</p>
+    <p>Потрібно: YD-ESP32-S3, STM32F411CEU6 Black Pill, програматор ST-Link V2 (або прошивка через USB у режимі DFU), макетка, кнопка, червоний LED, резистор 220&nbsp;Ом, три дроти «тато–мама» між платами, два кабелі USB-C. Бажано — логічний аналізатор на GPIO17 і GPIO18.</p>
+    <div class="note"><b>Стан коду.</b> Усе лежить у проєкті <a href="https://github.com/grok-rs/platformio-projects/tree/main/esp32-s3-uart-stm32">esp32-s3-uart-stm32</a>: ESP32-S3 на C (ESP-IDF 6.1) і Rust (esp-idf-svc), STM32 на C (HAL, PlatformIO <code>stm32cube</code>) і Rust (Embassy). Усі чотири прошивки <b>зібрано без попереджень, але не прошито</b>: жодного рядка логу на цій сторінці з плати не знято. Якщо щось не збереться або поведеться дивно, напишіть в «Обговоренні».</div>
+    <p><b>Протокол</b> — один байт: <code>'T'</code> (0x54) означає «перемкни свій світлодіод». Обидві плати роблять одне й те саме:</p>
+    <ul>
+      <li>кнопку опитують з антибрязкотом 30&nbsp;мс; на натискання — надіслати <code>'T'</code>;</li>
+      <li>прийнятий <code>'T'</code> перемикає свій LED; <code>\r</code> і <code>\n</code> ігноруються (можна слати з терміналу через USB-TTL); інші байти ESP32-S3 друкує як «невідома команда» — це перша ознака різних швидкостей;</li>
+      <li>ESP32-S3 читає з тайм-аутом 10&nbsp;мс (<code>uart_read_bytes</code>), і цей тайм-аут задає темп циклу; STM32 приймає в перериванні (<code>HAL_UART_Receive_IT</code> з перезапуском у callback), а кнопку опитує в <code>while(1)</code> за <code>HAL_GetTick()</code>.</li>
+    </ul>
+    <ol>
+      <li>Зберіть ESP32-S3-частину розділу 08 <b>без дротів до Black Pill</b>. Прошийте <code>cpp/</code>: натискання друкують <code>BTN #1 -&gt; TX 'T'…</code>.</li>
+      <li>Прошийте Black Pill: <code>cd stm32 &amp;&amp; pio run -t upload</code> через ST-Link (SWDIO, SWCLK, GND, 3V3 на чотирьох контактах з торця). Без ST-Link: затисніть BOOT0, натисніть і відпустіть NRST, відпустіть BOOT0 — плата стане USB DFU; у <code>platformio.ini</code> поставте <code>upload_protocol = dfu</code>.</li>
+      <li><b>Прогноз:</b> запишіть, що станеться, якщо з'єднати GPIO17 з PA2 замість PA3.</li>
+      <li>Вимкніть обидві плати, з'єднайте три дроти: GPIO17 → PA3, GPIO18 ← PA2, GND ↔ G. Увімкніть: кнопка ESP32-S3 перемикає синій LED Black Pill, KEY перемикає LED на макетці, а в моніторі видно обидва напрямки.</li>
+      <li>Поставте 115&nbsp;200 лише на одній платі, подивіться на «невідомі команди» в моніторі, потім на обох — і все знову працює.</li>
+      <li>Заповніть таблицю нижче. Опційно: аналізатор на GPIO17 і GPIO18, декодер Async Serial — знайдіть старт-біт і 0x54.</li>
+    </ol>
+    <details class="more">
+      <summary>Код ESP32-S3: cpp/src/main.c (ESP-IDF 6.1)</summary>
+<pre class="code"><code>#include &lt;stdbool.h&gt;
+#include &lt;stdint.h&gt;
+#include &lt;stdio.h&gt;
+#include "driver/gpio.h"
+#include "driver/uart.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/task.h"
+
+// Модуль 4, урок 4.1, ДЗ: дві плати, один UART.
+// Кнопка на ESP32-S3 → байт 'T' → STM32 перемикає свій LED (PC13).
+// Кнопка KEY на STM32 → байт 'T' → ESP32-S3 перемикає свій LED (GPIO15).
+#define LED         GPIO_NUM_15  // через 220 Ом на GND
+#define BTN         GPIO_NUM_21  // кнопка на GND, внутрішня підтяжка: натиснута = 0
+#define LINK        UART_NUM_1   // UART0 — це GPIO43/44 (роз'єм «COM»), консоль у нас іде через USB
+#define LINK_TX     GPIO_NUM_17  // → PA3 (USART2_RX) Black Pill
+#define LINK_RX     GPIO_NUM_18  // ← PA2 (USART2_TX) Black Pill
+#define BAUD        9600         // спершу 9600; потім 115200 — на ОБОХ платах однаково
+#define CMD_TOGGLE  'T'          // протокол: один байт, «перемкни світлодіод»
+#define DEBOUNCE_MS 30           // рівень кнопки має протриматися 30 мс
+
+static void link_init(void) {
+    uart_config_t cfg = {
+        .baud_rate = BAUD,
+        .data_bits = UART_DATA_8_BITS,  // 8N1: 8 біт даних, без парності, 1 стоп-біт
+        .parity = UART_PARITY_DISABLE,
+        .stop_bits = UART_STOP_BITS_1,
+        .flow_ctrl = UART_HW_FLOWCTRL_DISABLE,  // лише TX, RX і GND: без RTS/CTS
+        .source_clk = UART_SCLK_DEFAULT,
+    };
+    // Кільцевий буфер RX 256 Б у RAM (більший за апаратне FIFO 128 Б); TX без буфера: write чекає, поки байт піде у FIFO
+    ESP_ERROR_CHECK(uart_driver_install(LINK, 256, 0, 0, NULL, 0));
+    ESP_ERROR_CHECK(uart_param_config(LINK, &amp;cfg));
+    ESP_ERROR_CHECK(uart_set_pin(LINK, LINK_TX, LINK_RX, UART_PIN_NO_CHANGE, UART_PIN_NO_CHANGE));
+}
+
+void app_main(void) {
+    gpio_config_t led = {.pin_bit_mask = 1ULL &lt;&lt; LED, .mode = GPIO_MODE_OUTPUT};
+    gpio_config(&amp;led);
+    gpio_config_t btn = {.pin_bit_mask = 1ULL &lt;&lt; BTN, .mode = GPIO_MODE_INPUT, .pull_up_en = GPIO_PULLUP_ENABLE};
+    gpio_config(&amp;btn);
+    link_init();
+
+    vTaskDelay(pdMS_TO_TICKS(2000));  // монітор порту встигає під'єднатися після прошивки
+    printf("UART1 %d 8N1: TX GPIO17 -&gt; PA3, RX GPIO18 &lt;- PA2. Кнопка GPIO21, LED GPIO15\n", BAUD);
+
+    bool led_on = false;
+    int last_read = 1, stable = 1;  // відпущена кнопка = 1
+    TickType_t last_change = 0;
+    int presses = 0;
+    while (1) {
+        // 1) Прийом: чекаємо байт до 10 мс. Це заодно й темп циклу — окремий vTaskDelay не потрібен.
+        uint8_t rx;
+        if (uart_read_bytes(LINK, &amp;rx, 1, pdMS_TO_TICKS(10)) == 1) {
+            if (rx == CMD_TOGGLE) {
+                led_on = !led_on;
+                gpio_set_level(LED, led_on);
+                printf("RX 'T' (0x54) від STM32 -&gt; LED %s\n", led_on ? "ON" : "OFF");
+            } else if (rx != '\r' &amp;&amp; rx != '\n') {
+                printf("RX 0x%02X — невідома команда, пропускаю\n", rx);  // сміття = часто різна швидкість
+            }
+        }
+
+        // 2) Кнопка: новий рівень приймаємо, коли він не змінювався DEBOUNCE_MS
+        int r = gpio_get_level(BTN);
+        TickType_t now = xTaskGetTickCount();
+        if (r != last_read) {
+            last_read = r;
+            last_change = now;  // відскок — відлік заново
+        }
+        if (now - last_change &gt;= pdMS_TO_TICKS(DEBOUNCE_MS) &amp;&amp; r != stable) {
+            stable = r;
+            if (stable == 0) {  // натиснули
+                uint8_t cmd = CMD_TOGGLE;
+                uart_write_bytes(LINK, &amp;cmd, 1);
+                printf("BTN #%d -&gt; TX 'T' (0x54) на STM32\n", ++presses);
+            }
+        }
+    }
+}</code></pre>
+      <p class="small"><code>src/CMakeLists.txt</code>: <code>idf_component_register(SRCS "main.c" REQUIRES esp_driver_uart esp_driver_gpio)</code>. Rust-версія (<code>rust/src/main.rs</code>) робить те саме через <code>UartDriver</code> з esp-idf-svc і друкує ті самі рядки.</p>
+    </details>
+    <details class="more">
+      <summary>Код STM32: stm32/src/main.c (HAL, як зі STM32CubeIDE)</summary>
+<pre class="code"><code>/* Модуль 4, урок 4.1, ДЗ: друга половина — STM32F411CEU6 Black Pill, HAL (так виглядає код зі STM32CubeIDE).
+ * Кнопка KEY (PA0) → байт 'T' по USART2 → ESP32-S3 перемикає свій LED (GPIO15).
+ * Байт 'T' від ESP32-S3 → перемикаємо свій LED (PC13).
+ * Що в CubeIDE лежить у кількох файлах (main.c, stm32f4xx_it.c, stm32f4xx_hal_msp.c), тут в одному. */
+#include "stm32f4xx_hal.h"
+
+#define LED_Pin        GPIO_PIN_13  // PC13: синій LED на платі, вмикається НУЛЕМ (active-low)
+#define LED_GPIO_Port  GPIOC
+#define KEY_Pin        GPIO_PIN_0   // PA0: кнопка KEY на платі, замикає на GND → внутрішня підтяжка вгору
+#define KEY_GPIO_Port  GPIOA
+#define BAUD           9600         // так само, як BAUD в ESP32-S3; потім 115200 на ОБОХ платах
+#define CMD_TOGGLE     'T'          // протокол: один байт, «перемкни світлодіод»
+#define DEBOUNCE_MS    30           // рівень кнопки має протриматися 30 мс
+
+UART_HandleTypeDef huart2;
+static uint8_t rx_byte;  // глобальний: сюди HAL кладе прийнятий байт уже ПІСЛЯ виходу з функції, що запустила прийом
+
+void SystemClock_Config(void);
+static void MX_GPIO_Init(void);
+static void MX_USART2_UART_Init(void);
+void Error_Handler(void);
+
+int main(void) {
+    HAL_Init();            // SysTick 1 мс, групи пріоритетів NVIC
+    SystemClock_Config();  // 25 МГц HSE → PLL → 100 МГц
+    MX_GPIO_Init();
+    MX_USART2_UART_Init();
+
+    HAL_UART_Receive_IT(&amp;huart2, &amp;rx_byte, 1);  // чекати 1 байт у перериванні; далі перезапуск у callback
+
+    uint8_t last_read = 1, stable = 1;  // відпущена кнопка = 1
+    uint32_t last_change = 0;
+    while (1) {
+        uint8_t r = HAL_GPIO_ReadPin(KEY_GPIO_Port, KEY_Pin) == GPIO_PIN_SET;
+        if (r != last_read) {
+            last_read = r;
+            last_change = HAL_GetTick();  // відскок — відлік заново
+        }
+        if (HAL_GetTick() - last_change &gt;= DEBOUNCE_MS &amp;&amp; r != stable) {
+            stable = r;
+            if (stable == 0) {  // натиснули
+                uint8_t cmd = CMD_TOGGLE;
+                HAL_UART_Transmit(&amp;huart2, &amp;cmd, 1, 10);  // блокуюче, але 1 байт на 9600 — це ≈1 мс
+            }
+        }
+    }
+}
+
+/* Прийом завершено: 1 байт лежить у rx_byte. Викликається з USART2_IRQHandler → HAL_UART_IRQHandler. */
+void HAL_UART_RxCpltCallback(UART_HandleTypeDef *huart) {
+    if (huart-&gt;Instance == USART2) {
+        if (rx_byte == CMD_TOGGLE) HAL_GPIO_TogglePin(LED_GPIO_Port, LED_Pin);
+        HAL_UART_Receive_IT(&amp;huart2, &amp;rx_byte, 1);  // без цього рядка прийде лише перший байт
+    }
+}
+
+/* Помилка прийому (переповнення ORE, шум, кадр): HAL зупинив прийом — запускаємо знову. */
+void HAL_UART_ErrorCallback(UART_HandleTypeDef *huart) {
+    if (huart-&gt;Instance == USART2) HAL_UART_Receive_IT(&amp;huart2, &amp;rx_byte, 1);
+}
+
+/* 25 МГц / PLLM 25 = 1 МГц; × PLLN 200 = 200 МГц; / PLLP 2 = 100 МГц SYSCLK. APB1 ≤ 50 МГц, тому /2. */
+void SystemClock_Config(void) {
+    RCC_OscInitTypeDef RCC_OscInitStruct = {0};
+    RCC_ClkInitTypeDef RCC_ClkInitStruct = {0};
+
+    __HAL_RCC_PWR_CLK_ENABLE();
+    __HAL_PWR_VOLTAGESCALING_CONFIG(PWR_REGULATOR_VOLTAGE_SCALE1);  // 100 МГц лише в Scale 1
+
+    RCC_OscInitStruct.OscillatorType = RCC_OSCILLATORTYPE_HSE;
+    RCC_OscInitStruct.HSEState = RCC_HSE_ON;
+    RCC_OscInitStruct.PLL.PLLState = RCC_PLL_ON;
+    RCC_OscInitStruct.PLL.PLLSource = RCC_PLLSOURCE_HSE;
+    RCC_OscInitStruct.PLL.PLLM = 25;
+    RCC_OscInitStruct.PLL.PLLN = 200;
+    RCC_OscInitStruct.PLL.PLLP = RCC_PLLP_DIV2;
+    RCC_OscInitStruct.PLL.PLLQ = 4;
+    if (HAL_RCC_OscConfig(&amp;RCC_OscInitStruct) != HAL_OK) Error_Handler();
+
+    RCC_ClkInitStruct.ClockType = RCC_CLOCKTYPE_HCLK | RCC_CLOCKTYPE_SYSCLK | RCC_CLOCKTYPE_PCLK1 | RCC_CLOCKTYPE_PCLK2;
+    RCC_ClkInitStruct.SYSCLKSource = RCC_SYSCLKSOURCE_PLLCLK;
+    RCC_ClkInitStruct.AHBCLKDivider = RCC_SYSCLK_DIV1;   // HCLK 100 МГц
+    RCC_ClkInitStruct.APB1CLKDivider = RCC_HCLK_DIV2;    // PCLK1 50 МГц — на цій шині USART2
+    RCC_ClkInitStruct.APB2CLKDivider = RCC_HCLK_DIV1;    // PCLK2 100 МГц
+    if (HAL_RCC_ClockConfig(&amp;RCC_ClkInitStruct, FLASH_LATENCY_3) != HAL_OK) Error_Handler();  // 3 такти очікування flash на 100 МГц
+}
+
+static void MX_USART2_UART_Init(void) {
+    huart2.Instance = USART2;
+    huart2.Init.BaudRate = BAUD;  // BRR = 50 МГц / (16 × 9600) ≈ 325,5
+    huart2.Init.WordLength = UART_WORDLENGTH_8B;  // 8N1, як на ESP32-S3
+    huart2.Init.StopBits = UART_STOPBITS_1;
+    huart2.Init.Parity = UART_PARITY_NONE;
+    huart2.Init.Mode = UART_MODE_TX_RX;
+    huart2.Init.HwFlowCtl = UART_HWCONTROL_NONE;
+    huart2.Init.OverSampling = UART_OVERSAMPLING_16;
+    if (HAL_UART_Init(&amp;huart2) != HAL_OK) Error_Handler();  // викличе HAL_UART_MspInit нижче
+}
+
+/* Те, що CubeIDE кладе в stm32f4xx_hal_msp.c: такти, піни й переривання USART2. */
+void HAL_UART_MspInit(UART_HandleTypeDef *huart) {
+    GPIO_InitTypeDef GPIO_InitStruct = {0};
+    if (huart-&gt;Instance == USART2) {
+        __HAL_RCC_USART2_CLK_ENABLE();
+        __HAL_RCC_GPIOA_CLK_ENABLE();
+        GPIO_InitStruct.Pin = GPIO_PIN_2 | GPIO_PIN_3;  // PA2 = USART2_TX, PA3 = USART2_RX
+        GPIO_InitStruct.Mode = GPIO_MODE_AF_PP;
+        GPIO_InitStruct.Pull = GPIO_PULLUP;  // RX без дроту не «плаває» і не ловить сміття (CubeMX ставить NOPULL)
+        GPIO_InitStruct.Speed = GPIO_SPEED_FREQ_VERY_HIGH;
+        GPIO_InitStruct.Alternate = GPIO_AF7_USART2;
+        HAL_GPIO_Init(GPIOA, &amp;GPIO_InitStruct);
+        HAL_NVIC_SetPriority(USART2_IRQn, 0, 0);
+        HAL_NVIC_EnableIRQ(USART2_IRQn);
+    }
+}
+
+static void MX_GPIO_Init(void) {
+    GPIO_InitTypeDef GPIO_InitStruct = {0};
+    __HAL_RCC_GPIOC_CLK_ENABLE();
+    __HAL_RCC_GPIOA_CLK_ENABLE();
+
+    HAL_GPIO_WritePin(LED_GPIO_Port, LED_Pin, GPIO_PIN_SET);  // 1 = LED вимкнено
+    GPIO_InitStruct.Pin = LED_Pin;
+    GPIO_InitStruct.Mode = GPIO_MODE_OUTPUT_PP;
+    GPIO_InitStruct.Pull = GPIO_NOPULL;
+    GPIO_InitStruct.Speed = GPIO_SPEED_FREQ_LOW;
+    HAL_GPIO_Init(LED_GPIO_Port, &amp;GPIO_InitStruct);
+
+    GPIO_InitStruct.Pin = KEY_Pin;
+    GPIO_InitStruct.Mode = GPIO_MODE_INPUT;
+    GPIO_InitStruct.Pull = GPIO_PULLUP;  // натиснута = 0
+    HAL_GPIO_Init(KEY_GPIO_Port, &amp;GPIO_InitStruct);
+}
+
+/* Обробники переривань (у CubeIDE — stm32f4xx_it.c). Імена мусять збігатися з таблицею векторів. */
+void SysTick_Handler(void) { HAL_IncTick(); }  // без цього HAL_GetTick() стоїть на місці
+void USART2_IRQHandler(void) { HAL_UART_IRQHandler(&amp;huart2); }
+
+void Error_Handler(void) {
+    __disable_irq();
+    while (1) {
+    }
+}</code></pre>
+      <p class="small"><code>platformio.ini</code>: <code>platform = ststm32</code>, <code>board = blackpill_f411ce</code>, <code>framework = stm32cube</code>. Файл <code>stm32f4xx_hal_conf.h</code> PlatformIO бере з шаблону HAL (HSE_VALUE = 25&nbsp;МГц). Rust-версія (<code>stm32-rust/</code>) — Embassy: <code>BufferedUart</code> на USART2, <code>ExtiInput</code> для KEY, лог через defmt і <code>probe-rs run</code>; збирається стабільним Rust під ціль <code>thumbv7em-none-eabihf</code>.</p>
+    </details>
+    <details class="more">
+      <summary>Очікуваний вигляд монітора ESP32-S3 (не запис із плати)</summary>
+<pre class="code"><code>UART1 9600 8N1: TX GPIO17 -&gt; PA3, RX GPIO18 &lt;- PA2. Кнопка GPIO21, LED GPIO15
+BTN #1 -&gt; TX 'T' (0x54) на STM32
+RX 'T' (0x54) від STM32 -&gt; LED ON
+RX 'T' (0x54) від STM32 -&gt; LED OFF
+BTN #2 -&gt; TX 'T' (0x54) на STM32</code></pre>
+      <p class="small">Так виглядатиме вивід, якщо все з'єднано правильно; номер BTN росте рівно на 1 за натискання.</p>
+    </details>
+    <div class="tbl">
+    <table class="measure" data-key="4-1-uart">
+      <caption>Ваша таблиця: що бачимо на обох платах</caption>
+      <thead><tr><th>Випадок</th><th>Прогноз</th><th>LED STM32 / LED ESP32-S3</th><th>Монітор ESP32-S3</th><th>Пояснення</th></tr></thead>
+      <tbody>
+        <tr><th>Обидві 9600, дроти правильно, кнопка ESP32-S3 ×5</th><td data-col="pred"></td><td data-col="led"></td><td data-col="log"></td><td data-col="note"></td></tr>
+        <tr><th>Те саме, KEY Black Pill ×5</th><td data-col="pred"></td><td data-col="led"></td><td data-col="log"></td><td data-col="note"></td></tr>
+        <tr><th>STM32 115 200, ESP32-S3 9600</th><td data-col="pred"></td><td data-col="led"></td><td data-col="log"></td><td data-col="note"></td></tr>
+        <tr><th>Обидві 115 200</th><td data-col="pred"></td><td data-col="led"></td><td data-col="log"></td><td data-col="note"></td></tr>
+        <tr><th>Від'єднано GND</th><td data-col="pred"></td><td data-col="led"></td><td data-col="log"></td><td data-col="note"></td></tr>
+        <tr><th>GPIO17 на PA2 замість PA3</th><td data-col="pred"></td><td data-col="led"></td><td data-col="log"></td><td data-col="note"></td></tr>
+      </tbody>
+    </table>
+    </div>
+    <p class="small">Таблиця зберігається лише у вашому браузері. Від'єднуйте й переставляйте дроти при вимкнених платах.</p>
+    <p><b>Розширення: що якщо…</b> слати не 'T', а стан (<code>'1'</code> — увімкни, <code>'0'</code> — вимкни), щоб LED не розходились після втраченого байта? Додати відповідь-підтвердження <code>'K'</code>? Перевести ESP32-S3 на чергу подій драйвера замість опитування з тайм-аутом?</p>
+  </section>
+
+  <!-- ============================================================ 10 self-check -->
+  <section class="hs" id="check">
+    <h2><span class="n">10</span> Самоперевірка</h2>
+    <div class="quiz" data-src="4-1" data-mode="stepper"></div>
+  </section>
+
+  <!-- ============================================================ 11 cards -->
+  <section class="hs" id="cards">
+    <h2><span class="n">11</span> Картки уроку</h2>
+    <div class="deck-mini" data-deck="4-1" data-n="8"></div>
+  </section>
+
+  <!-- ============================================================ 12 team challenge -->
+  <section class="hs" id="challenge">
+    <h2><span class="n">12</span> Командний виклик</h2>
+    <article class="challenge">
+      <span class="tag">Командний виклик</span>
+      <h3>Де ламається UART</h3>
+      <dl>
+        <dt>Мета</dt><dd>На стенді ДЗ знайдіть, за якої розбіжності швидкостей обмін ламається. Залиште STM32 на 9600, а на ESP32-S3 перебирайте швидкість: 9600, 9800, 10&nbsp;000, 10&nbsp;200, 10&nbsp;500 і в інший бік. Для кожної — 20 натискань KEY: скільки разів LED ESP32-S3 перемкнувся і які байти надрукував монітор.</dd>
+        <dt>Здати</dt><dd>Таблиця «швидкість ESP32-S3 × розбіжність, % × прийнято 'T' із 20 × інші байти», знімок аналізатора одного зіпсованого кадру і висновок одним абзацом.</dd>
+        <dt>Ролі</dt><dd><ul><li><b>Збирач</b>: стенд і прошивка, де швидкість ESP32-S3 міняє один <code>#define</code>;</li><li><b>Вимірювач</b>: 20 натискань на кожну швидкість, аналізатор на GPIO18;</li><li><b>Доповідач</b>: допис у «Командні виклики» з таблицею;</li><li><b>Скептик</b>: рахує прогноз за моделлю 0,5 / 9,5 і перевіряє, чи збігся він із виміром.</li></ul></dd>
+        <dt>Критерії</dt><dd><details class="more"><summary>4 критерії по 0–2 бали</summary><p>Кожен 0–2 бали. <b>Швидкості:</b> 2 — щонайменше шість в обидва боки, 1 — три-п'ять, 0 — менше. <b>Повторення:</b> 2 — 20 натискань на кожну, 1 — менше, 0 — по одному. <b>Знімок кадру:</b> 2 — видно, у який біт з'їхав відлік, 1 — просто знімок, 0 — немає. <b>Висновок:</b> 2 — порівнює межу з моделлю і пояснює різницю, 1 — лише «де ламається», 0 — немає.</p></details></dd>
+        <dt>Ускладнення</dt><dd>Повторіть із форматом 8E1 на обох платах: чи ловить парність зіпсовані кадри раніше, ніж вони стають іншим байтом?</dd>
+        <dt>Термін</dt><dd>до середи 10:00</dd>
+        <dt>Як здати</dt><dd>GitHub Discussions → «Командні виклики», тема «4.1 Де ламається UART · команда …».</dd>
+      </dl>
+    </article>
+  </section>
+
+  <!-- ============================================================ 13 in the call -->
+  <section class="hs" id="incall">
+    <h2><span class="n">13</span> На занятті</h2>
+    <p>Підготуйте до дзвінка: ESP32-S3 з кнопкою й LED (як у розділі 08), Black Pill із прошитою HAL-версією або хоча б зібраним проєктом, ST-Link чи готовність до DFU, три дроти, лабораторія кадру й обидва віджети розділу 05 пройдені.</p>
+    <h3>План дзвінка</h3>
+    <ol class="callplan">
+      <li><span class="cp-t">0–15 хв</span><span class="cp-a">Збір, розминка, найменш зрозуміле з минулих квитків, підсумок модуля 3 від студента</span><span class="cp-r">усі</span></li>
+      <li><span class="cp-t">15–22 хв</span><span class="cp-a">Задача до теорії: «Як передати байт одним дротом, якщо немає тактового сигналу?» Кожен пише версію в чат</span><span class="cp-r">усі</span></li>
+      <li><span class="cp-t">22–35 хв</span><span class="cp-a">Лабораторія кадру: 'A' і 'T' у 8N1 і 8E1, ConcepTest 1 про порядок бітів</span><span class="cp-r">усі</span></li>
+      <li><span class="cp-t">35–45 хв</span><span class="cp-a">Відліки приймача й розбіжність швидкостей, ConcepTest 2</span><span class="cp-r">усі</span></li>
+      <li><span class="cp-t">45–55 хв</span><span class="cp-a">Буфери: FIFO ESP32-S3, регістр DR STM32, Receive_IT з перезапуском</span><span class="cp-r">усі</span></li>
+      <li><span class="cp-t">55–62 хв</span><span class="cp-a">Перерва; охочі лишають камеру на макетці</span></li>
+      <li><span class="cp-t">62–90 хв</span><span class="cp-a">Збираємо разом: спершу ESP32-S3 сам, потім STM32 сам, потім три дроти. POE: «TX на TX — що побачимо?»</span><span class="cp-r">Збирач</span></li>
+      <li><span class="cp-t">90–97 хв</span><span class="cp-a">«Знайди несправність» із розділу 07</span><span class="cp-r">усі</span></li>
+      <li><span class="cp-t">97–108 хв</span><span class="cp-a">Видача виклику «Де ламається UART», ролі тижня</span><span class="cp-r">команди</span></li>
+      <li><span class="cp-t">108–120 хв</span><span class="cp-a">Квиток на вихід (розділ 14) і ролі на наступне заняття</span><span class="cp-r">усі</span></li>
+    </ol>
+    <div class="tnote">
+      <p><b>Продуктивна невдача (7 хв, до теорії):</b> «Дві плати з'єднані трьома дротами, обидві прошивки правильні, але кнопка нічого не перемикає. Мультиметр показує 3,3&nbsp;В на обох лініях даних. Що не так?» Очікувано: «не той пін у коді», «згорів вивід». Слова «TX на TX» і «перехрест» дайте лише після обговорення.</p>
+      <p><b>ConcepTest 1:</b> «Яким бітом після старт-біта іде 'A' (0x41) у 8N1?» А — 0 (старший біт 0x41); Б — 1 (молодший біт); В — біт парності.</p>
+      <details class="t-spoiler"><summary>Відповідь і очікуваний розподіл</summary><p>Правильно Б: молодший біт уперед. Очікувано багато А — «читаємо як пишемо». В з'явиться в тих, хто бачив таблицю LMS з PARITY. Покажіть лабораторію кадру.</p></details>
+      <p><b>ConcepTest 2:</b> «Передавач 9600, приймач 9900 (+3&nbsp;%). Що буде?» А — сміття; Б — байти доходять; В — приймач нічого не бачить.</p>
+      <details class="t-spoiler"><summary>Відповідь і очікуваний розподіл</summary><p>Правильно Б: 9,5 × 3&nbsp;% ≈ 0,29 біта &lt; 0,5. Але запас малий, і це лише модель. Покажіть віджет відліків з −6&nbsp;% для контрасту.</p></details>
+      <p><b>POE (наживо, 8 хв):</b> Збирач на хвилину переставляє GPIO17 на PA2. Стіна прогнозів: «що надрукує монітор ESP32-S3, коли натиснемо KEY?» Чесно: ми цього не міряли; очікуємо «нічого», бо обидва TX ведуть одну лінію, а RX ESP32-S3 висить на виході нікого.</p>
+    </div>
+  </section>
+
+  <!-- ============================================================ 14 exit -->
+  <section class="hs" id="exit">
+    <h2><span class="n">14</span> Квиток на вихід</h2>
+    <form class="exit-ticket" data-q="Поясніть одним реченням, навіщо UART старт-біт, якщо тактового дроту немає."></form>
+  </section>
+
+  <!-- ============================================================ 15 materials -->
+  <section class="hs" id="more">
+    <h2><span class="n">15</span> Матеріали</h2>
+    <h3>Глибше на сайті</h3>
+    <ul class="chips materials">
+      <li><a class="chip" href="../2-6/">Урок 2.6 · антибрязкіт</a></li>
+      <li><a class="chip" href="../2-4/">Урок 2.4 · переривання</a></li>
+      <li><a class="chip" href="../../live/">Мій стенд: Serial у браузері</a></li>
+    </ul>
+    <h3>З LMS</h3>
+    <ul>
+      <li><a href="https://lms.beetroot.academy/studying/cmrtipdkx2h1d0813u8g0a6le/theory/cmruq1safaora0813lufs74tj">Урок 4.1 у LMS</a> (потрібен вхід).</li>
+      <li>Відео «UART на ESP32: Основи Серійного Зв'язку для Новачків!» (Лабораторія Самостійності, урок 6). Що шукати: виводи TX/RX/GND, 9600 і 115&nbsp;200, кадр зі старт-, стоп- і бітом парності, пінг-понг між платами. Там Arduino, а не ESP-IDF.</li>
+      <li><a href="https://www.rohde-schwarz.com/us/products/test-and-measurement/essentials-test-equipment/digital-oscilloscopes/understanding-uart_254524.html">Rohde &amp; Schwarz: Understanding UART</a> — кадр, парність, синхронізація, приклад з літерою 'S'.</li>
+      <li><a href="https://randomnerdtutorials.com/esp32-uart-communication-serial-arduino/">Random Nerd Tutorials: ESP32 UART</a> — три UART, відмінності S3, зв'язок двох ESP32 через UART1. Arduino.</li>
+    </ul>
+    <h3>Документи</h3>
+    <ul>
+      <li><a href="https://docs.espressif.com/projects/esp-idf/en/stable/esp32s3/api-reference/peripherals/uart.html">ESP-IDF: UART для ESP32-S3</a>. Що шукати: «Install Drivers», «Set Communication Pins», «Receive Data».</li>
+      <li><a href="https://www.st.com/resource/en/datasheet/stm32f411ce.pdf">STM32F411xC/E datasheet</a>: Table 8 (стовпчик I/O structure: FT) і Table 9 (AF7 = USART2 на PA2/PA3).</li>
+      <li><a href="https://www.st.com/resource/en/reference_manual/rm0383-stm32f411xce-advanced-armbased-32bit-mcus-stmicroelectronics.pdf">RM0383</a>, розділ USART: дробовий дільник BRR, 16 відліків на біт, допуск приймача до розбіжності.</li>
+      <li><a href="https://github.com/WeActStudio/WeActStudio.MiniSTM32F4x1">WeAct MiniSTM32F4x1</a>: схема й розпіновка Black Pill.</li>
+    </ul>
+    <details class="more">
+      <summary>Джерела: усі числа з посиланнями на даташити й документацію</summary>
+      <div id="sources">
+        <h3>Джерела</h3>
+      </div>
+    </details>
+    <p><span class="checked-stamp">✓ Перевірено 06.12.2026</span></p>
+    <details class="more">
+    <summary>Що виправлено порівняно з LMS (13 пунктів)</summary>
+    <ol class="fixlist">
+      <li>Список з'єднань: PA2 — це USART2_TX, PA3 — USART2_RX. Правильно GPIO17 → PA3, GPIO18 ← PA2, GND ↔ GND<sup class="cite" data-fact="lms-err-4-1-wiring"></sup>.</li>
+      <li>Таблиця кадру 'A': молодшим бітом уперед 1&nbsp;0&nbsp;0&nbsp;0&nbsp;0&nbsp;0&nbsp;1&nbsp;0, а в 8N1 біта парності немає зовсім<sup class="cite" data-fact="lms-err-4-1-frame-table"></sup>.</li>
+      <li>230&nbsp;400 і 460&nbsp;800 бод не потребують «високовольтних ліній»; UART ESP32-S3 працює до 5&nbsp;Мбіт/с на 3,3&nbsp;В<sup class="cite" data-fact="lms-err-4-1-hv-baud"></sup>.</li>
+      <li>У USART STM32F4 FIFO немає (не «16 байтів»): один регістр DR<sup class="cite" data-fact="lms-err-4-1-stm32-fifo"></sup>.</li>
+      <li><code>huart.RxDataCount</code> у HAL не існує; є <code>RxXferCount</code><sup class="cite" data-fact="lms-err-4-1-rxdatacount"></sup>.</li>
+      <li>«uartAttachRx» не існує: в Arduino — <code>Serial.onReceive()</code>, в ESP-IDF — буфер драйвера й черга подій<sup class="cite" data-fact="lms-err-4-1-uartattachrx"></sup>.</li>
+      <li>GPIO43/44 — це UART0 (міст CH343, роз'єм «COM»), а не USB; USB — GPIO19/20<sup class="cite" data-fact="lms-err-4-1-usb-pins"></sup>.</li>
+      <li>Приклад із <code>HAL_UART_Receive_IT</code>: буфер <code>rxData</code> локальний у <code>main()</code> — має бути глобальним<sup class="cite" data-fact="lms-err-4-1-rxdata-local"></sup>.</li>
+      <li>Той самий приклад: callback не перезапускає прийом, тому прийде лише перший байт<sup class="cite" data-fact="lms-err-4-1-no-rearm"></sup>.</li>
+      <li>Приклад переповнення «100 за секунду, читаємо 20 — половина втрачається»: при читанні по одному втрачається 80&nbsp;%, при читанні всього накопиченого — нічого<sup class="cite" data-fact="lms-err-4-1-overflow-math"></sup>.</li>
+      <li>Рівні 5&nbsp;В: TTL-вхід (74HCT) вважає HIGH від 2&nbsp;В, CMOS 74HC при 5&nbsp;В — від ≈3,15–3,5&nbsp;В<sup class="cite" data-fact="lms-err-4-1-5v-levels"></sup>.</li>
+      <li>«Вхід STM32 — максимум 3,6&nbsp;В»: на F411 PA2/PA3 — FT, до 5,5&nbsp;В; на F103 PA2/PA3 не FT, FT там PA9/PA10<sup class="cite" data-fact="lms-err-4-1-ft-pins"></sup>.</li>
+      <li>74LVC245 сам напрямок не визначає (його задає DIR); автоматичний напрямок — у TXS0108E<sup class="cite" data-fact="lms-err-4-1-lvc245"></sup>.</li>
+    </ol>
+    </details>
+  </section>
+
+  <!-- ============================================================ 16 discussion -->
+  <section class="hs" id="talk">
+    <h2><span class="n">16</span> Обговорення</h2>
+  </section>
+</main>
+<script src="../../assets/course.js" defer></script>
+<script src="../../assets/site-nav.js" defer></script>
+<script src="../../assets/study.js" defer></script>
+<script src="../../assets/quiz.js" defer></script>
+<script src="../../assets/flashcards.js" defer></script>
+<script src="../../assets/schem.js" defer></script>
+<script src="../../assets/kit.js" defer></script>
+<script>
+document.addEventListener('study:ready', () => {
+  'use strict';
+  const { $, $$ } = Study;
+  const setTxt = (el, s) => { if (el && el.textContent !== s) el.textContent = s; };
+  const NS = 'http://www.w3.org/2000/svg';
+  const mk = (tag, attrs, parent) => { const e = document.createElementNS(NS, tag); for (const k in attrs) e.setAttribute(k, attrs[k]); if (parent) parent.appendChild(e); return e; };
+  const comma = (x, d = 1) => x.toFixed(d).replace('.', ',').replace('-', '−');
+  const segPick = (sel, attr, fn) => $$(sel + ' button').forEach((b) => b.addEventListener('click', () => {
+    $$(sel + ' button').forEach((x) => x.setAttribute('aria-pressed', String(x === b)));
+    fn(b.dataset[attr]);
+  }));
+  const segSet = (sel, v) => $$(sel + ' button').forEach((x) => x.setAttribute('aria-pressed', String(x.dataset.v === String(v))));
+  const fmtT = (s) => s >= 1e-3 ? `${comma(s * 1e3, s * 1e3 < 10 ? 2 : 1)} мс` : `${comma(s * 1e6, s * 1e6 < 10 ? 2 : 1)} мкс`;
+  const thou = (n) => String(Math.round(n)).replace(/\B(?=(\d{3})+(?!\d))/g, ' ');
+  const hex = (v) => '0x' + v.toString(16).toUpperCase().padStart(2, '0');
+  const show = (v) => (v >= 32 && v < 127 ? `'${String.fromCharCode(v)}' ` : '') + hex(v);
+  const codeOf = (s) => { const c = (s || '').codePointAt(0); return c >= 0 && c < 256 ? c : null; };
+
+  /* =====================================================================
+     UART model (4-1-uart-frame): idle HIGH, start 0, data LSB first, optional parity, stop 1.
+     frameBits(byte, db, par, sb) → [{v, k: 'st'|'d'|'pa'|'sp', n}]
+     ===================================================================== */
+  function frameBits(byte, db = 8, par = 'N', sb = 1) {
+    const out = [{ v: 0, k: 'st', n: 'старт' }];
+    let ones = 0;
+    for (let i = 0; i < db; i++) { const v = (byte >> i) & 1; ones += v; out.push({ v, k: 'd', n: 'D' + i }); }
+    if (par !== 'N') out.push({ v: par === 'E' ? ones & 1 : 1 - (ones & 1), k: 'pa', n: par === 'E' ? 'P even' : 'P odd' });
+    for (let i = 0; i < sb; i++) out.push({ v: 1, k: 'sp', n: 'стоп' });
+    return out;
+  }
+  // Receiver model (4-1-baud-limit): the sender's frame at 1 bit = 1 time unit; the receiver's bit = 1/(1+e).
+  // It samples at (k + ½) of its own bits after the start edge; after the frame the line idles HIGH.
+  function receive(byte, e) {
+    const bits = frameBits(byte), tr = 1 / (1 + e), samples = [];
+    const line = (t) => (t < bits.length ? bits[Math.floor(t)].v : 1);
+    let val = 0;
+    for (let k = 0; k < 10; k++) {
+      const t = (k + 0.5) * tr, v = line(t), want = bits[k].v, hit = Math.floor(t) === k;
+      samples.push({ t, v, k, hit, want });
+      if (k >= 1 && k <= 8) val |= v << (k - 1);
+    }
+    const falseStart = samples[0].v === 1, framing = samples[9].v === 0;
+    return { samples, val, falseStart, framing, ok: !falseStart && !framing && val === byte, tr, bits };
+  }
+
+  /* =====================================================================
+     LAB «один байт на дроті» (#frame)
+     ===================================================================== */
+  const fr = { ch: 'A', db: 8, par: 'N', sb: 1, baud: 9600 };
+  (() => {
+    const svg = $('#fr-svg');
+    const L = 60, R = 700, T = 40, B = 130;
+    function paint() {
+      const c = codeOf(fr.ch);
+      svg.textContent = '';
+      if (c == null || (fr.db === 7 && c > 127)) {
+        mk('text', { class: 'svg-t', x: 360, y: 105, 'text-anchor': 'middle' }, svg).textContent = c == null ? 'Введіть один символ ASCII' : 'Цей символ не вміщається в 7 біт';
+        setTxt($('#fr-note'), ''); $('#fr-bits').textContent = ''; return;
+      }
+      const byte = fr.db === 7 ? c & 0x7f : c;
+      const bits = frameBits(byte, fr.db, fr.par, fr.sb);
+      const n = bits.length + 2, w = (R - L) / n;
+      const yH = T, yL = B;
+      mk('text', { class: 'svg-m', x: L - 8, y: yH + 5, 'text-anchor': 'end' }, svg).textContent = '1';
+      mk('text', { class: 'svg-m', x: L - 8, y: yL + 5, 'text-anchor': 'end' }, svg).textContent = '0';
+      const cls = { st: 'var(--teach)', d: 'var(--line)', pa: 'var(--accent)', sp: 'var(--ok)' };
+      let p = `M${L} ${yH}H${L + w}`, x = L + w;
+      bits.forEach((b, i) => {
+        mk('rect', { x: x + 1, y: T - 18, width: w - 2, height: B - T + 36, rx: 4, fill: cls[b.k], opacity: b.k === 'd' ? 0.25 : 0.18 }, svg);
+        mk('text', { class: 'svg-m', x: x + w / 2, y: B + 38, 'text-anchor': 'middle', style: 'font-size:12px' }, svg).textContent = b.k === 'd' ? b.n : b.k === 'st' ? 'S' : b.k === 'pa' ? 'P' : 'Sp';
+        mk('text', { class: 'svg-b', x: x + w / 2, y: T - 24, 'text-anchor': 'middle' }, svg).textContent = String(b.v);
+        p += `V${b.v ? yH : yL}H${(x + w).toFixed(1)}`;
+        x += w;
+      });
+      p += `V${yH}H${R}`;
+      mk('path', { d: p, fill: 'none', stroke: 'var(--ink)', 'stroke-width': 3, 'stroke-linejoin': 'round' }, svg);
+      mk('text', { class: 'svg-m', x: L + w / 2, y: B + 38, 'text-anchor': 'middle', style: 'font-size:12px' }, svg).textContent = 'спокій';
+      mk('text', { class: 'svg-m', x: R - w / 2, y: B + 38, 'text-anchor': 'middle', style: 'font-size:12px' }, svg).textContent = 'спокій';
+      $('#fr-bits').innerHTML = bits.map((b) => `<span class="${b.k}">${b.v}<small>${b.n}</small></span>`).join('');
+      const tb = 1 / fr.baud, nb = bits.length;
+      setTxt($('#fr-fmt'), `${fr.db}${fr.par}${fr.sb} · ${nb} біт`);
+      setTxt($('#fr-code'), `${hex(byte)} = ${byte.toString(2).padStart(fr.db, '0').replace(/(\d{4})$/, ' $1')}`);
+      setTxt($('#fr-tb'), fmtT(tb));
+      setTxt($('#fr-tf'), fmtT(tb * nb));
+      setTxt($('#fr-bps'), thou(fr.baud / nb));
+      let note;
+      if (fr.par !== 'N') { const ones = bits.filter((b) => b.k === 'd' && b.v).length; note = `У даних ${ones} одиниц${ones === 1 ? 'я' : ones < 5 && ones ? 'і' : 'ь'}. ${fr.par === 'E' ? 'Even' : 'Odd'}: біт парності ${bits.find((b) => b.k === 'pa').v}, щоб разом одиниць було ${fr.par === 'E' ? 'парно' : 'непарно'}. Один перевернутий біт приймач помітить, два — ні.`; }
+      else if (fr.db === 7) note = '7 біт даних: старший біт байта не передається. Так працюють деякі старі термінали (7E1), для ASCII вистачає.';
+      else if (fr.baud >= 1e6) note = 'На 1 Мбіт/с біт триває 1 мкс: дроти мають бути короткими, а земля — поруч із сигналом.';
+      else note = `Молодший біт іде першим: ${show(byte)} справа наліво — ${bits.filter((b) => b.k === 'd').map((b) => b.v).join(' ')}. На ${thou(fr.baud)} бод кадр займає ${fmtT(tb * nb)}.`;
+      setTxt($('#fr-note'), note);
+      fr.byte = byte; fr.nb = nb; fr.bits = bits;
+    }
+    $('#fr-ch').addEventListener('input', (e) => { fr.ch = e.target.value; paint(); });
+    segPick('#fr-db', 'v', (v) => { fr.db = +v; paint(); });
+    segPick('#fr-par', 'v', (v) => { fr.par = v; paint(); });
+    segPick('#fr-sb', 'v', (v) => { fr.sb = +v; paint(); });
+    segPick('#fr-baud', 'v', (v) => { fr.baud = +v; paint(); });
+    paint();
+    Study.missions($('#fr-ms'), { key: 'frame', items: [
+      { id: 'a', text: 'Покажіть \'A\' у 8N1. Який біт іде одразу після старт-біта?', hint: '\'A\' = 0x41 = 0100 0001. Молодший біт D0 = 1, тож після старту — одиниця.', check: () => fr.byte === 0x41 && fr.db === 8 && fr.par === 'N' && fr.sb === 1 },
+      { id: 't', text: 'Знайдіть кадр команди з ДЗ: \'T\' у 8N1.', hint: '\'T\' = 0x54: на лінії 0 | 0 0 1 0 1 0 1 0 | 1.', check: () => fr.byte === 0x54 && fr.nb === 10 && fr.par === 'N' },
+      { id: 'e', text: 'Поставте \'T\' у 8E1. Чому біт парності — одиниця?', hint: 'У 0x54 три одиниці; even доповнює до парної кількості: 4.', check: () => fr.byte === 0x54 && fr.par === 'E' && fr.db === 8 },
+      { id: 'b', text: 'Знайдіть швидкість, на якій біт коротший за 10 мкс.', hint: '115 200: 1/115 200 ≈ 8,68 мкс. 57 600 — це 17,4 мкс.', check: () => fr.baud >= 115200 },
+      { id: 'l', text: 'Зробіть найдовший кадр, який дає цей конструктор.', hint: '8 біт, парність (even або odd) і 2 стоп-біти: 1 + 8 + 1 + 2 = 12 біт.', check: () => fr.nb === 12 },
+    ] });
+  })();
+
+  /* =====================================================================
+     04 two-board wiring checker (#wc-*)
+     ===================================================================== */
+  (() => {
+    const st = { t17: 'PA2', t18: 'PA3', g: '0', v: '0' };
+    const svg = $('#wc-svg');
+    function draw() {
+      svg.textContent = '';
+      const defs = mk('defs', {}, svg);
+      const m = mk('marker', { id: 'wc-arr', viewBox: '0 0 10 10', refX: 8, refY: 5, markerWidth: 7, markerHeight: 7, orient: 'auto' }, defs);
+      mk('path', { d: 'M0 0L10 5L0 10z', fill: 'context-stroke' }, m);
+      mk('rect', { x: 6, y: 10, width: 110, height: 170, rx: 8, fill: 'var(--panel)', stroke: 'var(--line-strong)' }, svg);
+      mk('rect', { x: 284, y: 10, width: 110, height: 170, rx: 8, fill: 'var(--panel)', stroke: 'var(--line-strong)' }, svg);
+      mk('text', { class: 'svg-b', x: 61, y: 32, 'text-anchor': 'middle' }, svg).textContent = 'ESP32-S3';
+      mk('text', { class: 'svg-b', x: 339, y: 32, 'text-anchor': 'middle' }, svg).textContent = 'Black Pill';
+      const yS = { g17: 62, g18: 98, gnd: 134, v33: 166 }, yB = { PA3: 62, PA2: 98, G: 134, V: 166 };
+      [['g17', 'TX 17'], ['g18', 'RX 18'], ['gnd', 'GND'], ['v33', '3V3']].forEach(([k, s]) => mk('text', { class: 'svg-m', x: 108, y: yS[k] + 5, 'text-anchor': 'end' }, svg).textContent = s);
+      [['PA3', 'PA3 RX'], ['PA2', 'PA2 TX'], ['G', 'G'], ['V', '3V3']].forEach(([k, s]) => mk('text', { class: 'svg-m', x: 292, y: yB[k] + 5 }, svg).textContent = s);
+      const line = (y1, y2, col, dir) => {
+        const a = dir > 0 ? { x: 118, y: y1 } : { x: 282, y: y2 }, b = dir > 0 ? { x: 280, y: y2 } : { x: 120, y: y1 };
+        mk('path', { d: `M${a.x} ${a.y}C200 ${a.y} 200 ${b.y} ${b.x} ${b.y}`, fill: 'none', stroke: col, 'stroke-width': 3, 'marker-end': dir ? 'url(#wc-arr)' : '' }, svg);
+      };
+      // GPIO17 is an output: arrow from S3 to the chosen pin; PA2 is an output too → clash (no arrow)
+      if (st.t17 === 'PA3') line(yS.g17, yB.PA3, 'var(--nsig)', 1); else line(yS.g17, yB.PA2, 'var(--bad)', 0);
+      if (st.t18 === 'PA2') line(yS.g18, yB.PA2, 'var(--nsig2)', -1); else line(yS.g18, yB.PA3, 'var(--bad)', 0);
+      if (st.g === '1') line(yS.gnd, yB.G, 'var(--ngnd)', 0);
+      if (st.v === '1') line(yS.v33, yB.V, 'var(--bad)', 0);
+      const ok = st.t17 === 'PA3' && st.t18 === 'PA2' && st.g === '1' && st.v === '0';
+      let msg;
+      if (st.t17 === 'PA2' && st.t18 === 'PA3') msg = '<b class="bad">TX на TX і RX на RX.</b> Два виходи (GPIO17 і PA2) ведуть одну лінію, два входи слухають одна одну. Обмін мовчить в обидва боки. Саме так виходить зі списку LMS.';
+      else if (st.t17 === 'PA2' || st.t18 === 'PA3') msg = '<b class="bad">Обидва дроти на одному виводі.</b> Один пін не може бути і входом, і виходом одночасно: один напрямок не працює.';
+      else if (st.g !== '1') msg = '<b class="bad">Немає спільної землі.</b> Сигнали перехрещено правильно, але рівні 0 і 1 відміряються від різних GND: приймач бачить шум або нічого.';
+      else if (st.v === '1') msg = '<b class="bad">Не з\'єднуйте 3V3.</b> Обидві плати вже живляться від своїх USB; два стабілізатори на одній лінії ділять навантаження як вийде. Досить спільної GND.';
+      else msg = '<b class="ok">Правильно.</b> GPIO17 (TX) → PA3 (RX), PA2 (TX) → GPIO18 (RX), GND спільна, живлення в кожної своє.';
+      $('#wc-out').innerHTML = msg;
+      wc.ok = ok;
+    }
+    const wc = {};
+    segPick('#wc-17', 'v', (v) => { st.t17 = v; draw(); });
+    segPick('#wc-18', 'v', (v) => { st.t18 = v; draw(); });
+    segPick('#wc-g', 'v', (v) => { st.g = v; draw(); });
+    segPick('#wc-v', 'v', (v) => { st.v = v; draw(); });
+    draw();
+  })();
+
+  /* =====================================================================
+     05 baud-mismatch sampler (#w-bm)
+     ===================================================================== */
+  (() => {
+    const svg = $('#bm-svg'), L = 40, R = 710, T = 40, B = 120;
+    let e = 0.041667;
+    function paint() {
+      const c = codeOf($('#bm-ch').value);
+      const byte = c == null ? 0x54 : c & 0xff;
+      const r = receive(byte, e);
+      svg.textContent = '';
+      const n = 12, w = (R - L) / n, X = (t) => L + (t + 1) * w;
+      let p = `M${L} ${T}H${X(0)}`;
+      r.bits.forEach((b, i) => {
+        mk('rect', { x: X(i) + 1, y: T - 6, width: w - 2, height: B - T + 12, rx: 3, fill: i === 0 ? 'var(--teach)' : i === 9 ? 'var(--ok)' : 'var(--line)', opacity: i === 0 || i === 9 ? 0.18 : 0.3 }, svg);
+        mk('text', { class: 'svg-m', x: X(i) + w / 2, y: B + 26, 'text-anchor': 'middle', style: 'font-size:12px' }, svg).textContent = i === 0 ? 'S' : i === 9 ? 'Sp' : 'D' + (i - 1);
+        p += `V${b.v ? T : B}H${X(i + 1).toFixed(1)}`;
+      });
+      p += `V${T}H${R}`;
+      mk('path', { d: p, fill: 'none', stroke: 'var(--ink)', 'stroke-width': 3, 'stroke-linejoin': 'round' }, svg);
+      r.samples.forEach((s) => {
+        const x = Math.min(R - 2, X(s.t));
+        const col = s.hit ? 'var(--ok)' : 'var(--bad)';
+        mk('path', { d: `M${x.toFixed(1)} ${T - 22}V${B + 8}`, stroke: col, 'stroke-width': 2.5, 'stroke-dasharray': '4 3' }, svg);
+        mk('circle', { cx: x.toFixed(1), cy: s.v ? T : B, r: 5.5, fill: col, stroke: 'var(--panel)', 'stroke-width': 2 }, svg);
+      });
+      mk('text', { class: 'svg-m', x: L, y: 18 }, svg).textContent = `передавач 9600 · приймач ${thou(9600 * (1 + e))} бод`;
+      $('#bm-bits').innerHTML = r.samples.map((s, i) => `<span class="${s.v !== s.want ? 'err' : i === 0 ? 'st' : i === 9 ? 'sp' : ''}">${s.v}<small>${i === 0 ? 'S' : i === 9 ? 'Sp' : 'D' + (i - 1)}</small></span>`).join('');
+      setTxt($('#bm-tb'), comma(1e6 / (9600 * (1 + e)), 1));
+      const sh = 9.5 * (1 / (1 + e)) - 9.5;
+      setTxt($('#bm-sh'), `${sh >= 0 ? '+' : '−'}${comma(Math.abs(sh), 2)} біта`);
+      const okc = $('#bm-okc');
+      okc.className = r.ok ? 'ok' : 'bad';
+      setTxt($('#bm-rx'), r.falseStart ? 'нічого' : r.framing ? `${hex(r.val)} + помилка кадру` : show(r.val));
+      let note;
+      if (r.ok && Math.abs(e) < 0.005) note = 'Обидві сторони на кварцах: відліки точно посередині бітів.';
+      else if (r.ok) note = `Усі десять відліків ще у своїх бітах: до стоп-біта набіг зсув ${comma(Math.abs(sh), 2)} біта, менше за 0,5. Справжній приймач ще губить до 1/16 біта на виявленні старту, тож запасу менше, ніж тут.`;
+      else if (e > 1) note = 'Приймач у 12 разів швидший: увесь його кадр уміщається в старт-біт і D0 передавача. Звідси сміття замість кожного байта. На ESP32-S3 воно друкується як «невідома команда».';
+      else if (r.framing) note = 'Відлік стоп-біта потрапив на 0 — приймач фіксує помилку кадру (framing error) і зазвичай викидає байт.';
+      else note = `Відлік з'їхав у сусідній біт: приймач зібрав ${show(r.val)} замість ${show(byte)}, і стоп-біт навіть виглядає правильно — помилки ніхто не помітить.`;
+      setTxt($('#bm-note'), note);
+    }
+    $('#bm-e').addEventListener('input', (ev) => { e = +ev.target.value / 100; segSet('#bm-pre', null); paint(); });
+    $('#bm-ch').addEventListener('input', paint);
+    segPick('#bm-pre', 'v', (v) => { e = +v / 100; if (Math.abs(+v) <= 15) $('#bm-e').value = v; paint(); });
+    paint();
+  })();
+
+  /* =====================================================================
+     05 receive buffer model (#w-ff): arrivals evenly spread, reads every P ms; a byte into a full buffer is lost
+     ===================================================================== */
+  (() => {
+    const svg = $('#ff-svg'), L = 46, R = 710, T = 14, B = 140, DUR = 2000;
+    function run() {
+      const rate = Math.max(1, Math.min(20000, +$('#ff-in').value || 1)), per = Math.max(1, Math.min(1000, Math.round(+$('#ff-per').value || 1)));
+      const cap = +$('#ff-buf').value, all = $('#ff-mode').value === 'all';
+      let fill = 0, got = 0, read = 0, lost = 0, maxf = 0, acc = 0;
+      const pts = [], losses = [];
+      for (let t = 1; t <= DUR; t++) {
+        const due = Math.floor(t * rate / 1000 + 1e-9);
+        while (acc < due) { acc++; got++; if (fill < cap) fill++; else { lost++; losses.push(t); } }
+        if (t % per === 0) { const take = all ? fill : Math.min(1, fill); fill -= take; read += take; }
+        maxf = Math.max(maxf, fill);
+        if (t % 4 === 0) pts.push([t, fill]);
+      }
+      svg.textContent = '';
+      const X = (t) => L + t / DUR * (R - L), Y = (v) => B - v / cap * (B - T);
+      mk('rect', { x: L, y: T, width: R - L, height: B - T, fill: 'none', stroke: 'var(--line)' }, svg);
+      mk('text', { class: 'svg-m', x: L - 6, y: T + 5, 'text-anchor': 'end' }, svg).textContent = String(cap);
+      mk('text', { class: 'svg-m', x: L - 6, y: B + 4, 'text-anchor': 'end' }, svg).textContent = '0';
+      [0, 0.5, 1, 1.5, 2].forEach((s) => mk('text', { class: 'svg-m', x: X(s * 1000), y: B + 18, 'text-anchor': s === 0 ? 'start' : s === 2 ? 'end' : 'middle' }, svg).textContent = `${comma(s, s % 1 ? 1 : 0)} с`);
+      mk('path', { d: 'M' + pts.map(([t, v]) => `${X(t).toFixed(1)} ${Y(v).toFixed(1)}`).join('L'), fill: 'none', stroke: 'var(--accent)', 'stroke-width': 2.5 }, svg);
+      const step = Math.max(1, Math.ceil(losses.length / 300));
+      let d = '';
+      for (let i = 0; i < losses.length; i += step) d += `M${X(losses[i]).toFixed(1)} ${B - 10}V${B}`;
+      if (d) mk('path', { d, stroke: 'var(--bad)', 'stroke-width': 1.5 }, svg);
+      setTxt($('#ff-n'), thou(got)); setTxt($('#ff-r'), thou(read));
+      setTxt($('#ff-l'), `${thou(lost)} (${got ? Math.round(lost / got * 100) : 0} %)`);
+      $('#ff-lc').className = lost ? 'bad' : 'ok';
+      setTxt($('#ff-m'), `${maxf} з ${cap}`);
+      const perRead = rate * per / 1000;
+      let note;
+      if (!lost) note = all ? `Між читаннями приходить ≈${comma(perRead, perRead < 10 ? 1 : 0)} байт${perRead < 5 ? 'и' : 'ів'}, буфер на ${cap} їх вміщає, і кожне читання все забирає.` : `Читаємо ${thou(1000 / per)} разів за секунду по байту — не менше, ніж приходить.`;
+      else if (!all) note = `Читаємо ${thou(1000 / per)} байтів за секунду, а приходить ${thou(rate)}: буфер лише відкладає втрати на ${cap > 1 ? 'перші кілька сотень мілісекунд' : 'один байт'}, а далі зникає все, що не встигли забрати.`;
+      else note = `Між читаннями приходить ≈${comma(perRead, 0)} байтів, а буфер вміщає ${cap}: читайте частіше або візьміть більший буфер (у драйвері ESP-IDF — параметр rx_buffer_size).`;
+      setTxt($('#ff-note'), note);
+    }
+    ['#ff-in', '#ff-per', '#ff-buf', '#ff-mode'].forEach((s) => $(s).addEventListener('input', run));
+    run();
+  })();
+
+  /* =====================================================================
+     08 Kit bench. ESP32-S3 header at column 28 (left header in row i, right header in row b), LED on the left
+     (wire from GPIO15 along the bottom lane to column 22, resistor i18–i22, LED f18/f19), button over the trench
+     at columns 53/55 (GPIO21 from a45 over the top lane). Bottom «−» rail: GND from j49, black bridge 31 → 33.
+     The Black Pill (page-local drawing, WeAct V2/V3 pinout) sits under the board, turned so that its row
+     «5V G 3V3 B10 … A3 A2 …» faces the breadboard with PA3 under column 37 and PA2 under column 38.
+     ===================================================================== */
+  const K = window.Kit, KP = K.P;
+  const NETCOL = { 'net-gnd': 'ngnd', 'net-sig': 'nsig', 'net-sig2': 'nsig2', 'net-sig3': 'nsig3', 'net-in': 'teach' };
+  // WeAct Black Pill V2/V3 pin rows, left → right as drawn (USB-C on the right)
+  const BP_TOP = ['5V', 'G', '3V3', 'B10', 'B2', 'B1', 'B0', 'A7', 'A6', 'A5', 'A4', 'A3', 'A2', 'A1', 'A0', 'R', 'C15', 'C14', 'C13', 'VB'];
+  const BP_BOT = ['3V3', 'G', '5V', 'B9', 'B8', 'B7', 'B6', 'B5', 'B4', 'B3', 'A15', 'A12', 'A11', 'A10', 'A9', 'A8', 'B15', 'B14', 'B13', 'B12'];
+  const SANS = 'Arial, Helvetica, sans-serif';
+  function blackPill(parent, ox, oy) {
+    const g = mk('g', { class: 'bp', transform: `translate(${ox.toFixed(1)} ${oy.toFixed(1)})` }, parent);
+    mk('title', {}, g).textContent = 'STM32F411CEU6 Black Pill (WeAct), USB-C праворуч; верхній ряд: 5V, G, 3V3, B10 … A3, A2 … C13, VB';
+    const rowGap = 6 * KP, x0 = -24, x1 = 19 * KP + 24, y0 = -28, y1 = rowGap + 28;
+    mk('rect', { x: x0, y: y0, width: x1 - x0, height: y1 - y0, rx: 10, fill: '#17191d', stroke: '#2c2f35', 'stroke-width': 2, filter: 'url(#kit-shadow-lo)' }, g);
+    // header strips with gold pins
+    [0, rowGap].forEach((y) => {
+      mk('rect', { x: -12, y: y - 12, width: 19 * KP + 24, height: 24, rx: 2, fill: '#0b0b0c' }, g);
+      for (let i = 0; i < 20; i++) mk('rect', { x: i * KP - 4, y: y - 4, width: 8, height: 8, fill: '#d6b14a' }, g);
+    });
+    const lab = (x, y, s, size = 10, fill = '#f2f2f2', anchor = 'middle') => {
+      const t = mk('text', { x, y, fill, 'font-size': size, 'font-family': SANS, 'font-weight': 700, 'text-anchor': anchor, 'dominant-baseline': 'central' }, g);
+      t.textContent = s; return t;
+    };
+    BP_TOP.forEach((s, i) => lab(i * KP, 24, s));
+    BP_BOT.forEach((s, i) => lab(i * KP, rowGap - 24, s));
+    // MCU, crystal, USB-C, buttons, LEDs
+    const cx = 7 * KP, cy = rowGap / 2;
+    mk('rect', { x: cx - 27, y: cy - 27, width: 54, height: 54, fill: '#232427', stroke: '#3a3c41', transform: `rotate(45 ${cx} ${cy})` }, g);
+    lab(cx, cy - 6, 'STM32', 9, '#c9c9c9'); lab(cx, cy + 6, 'F411CEU6', 7, '#c9c9c9');
+    mk('rect', { x: 3 * KP - 16, y: cy - 7, width: 32, height: 14, rx: 6, fill: '#cfd2d6' }, g);
+    lab(3 * KP, cy + 16, '25M', 7, '#bdbdbd');
+    mk('rect', { x: x1 - 50, y: cy - 30, width: 70, height: 60, rx: 10, fill: 'url(#kit-metal-v)', stroke: '#6d7177' }, g);
+    lab(x1 - 18, cy + 40, 'USB-C', 8, '#bdbdbd');
+    const btn = (x, label, cls) => {
+      const b = mk('g', { class: cls || '' }, g);
+      mk('rect', { x: x - 15, y: cy - 15, width: 30, height: 30, rx: 3, fill: '#cfd2d6' }, b);
+      const cap = mk('circle', { cx: x, cy, r: 9, fill: '#2a2b2e' }, b);
+      const t = mk('text', { x, y: cy - 25, fill: '#f2f2f2', 'font-size': 8, 'font-family': SANS, 'font-weight': 700, 'text-anchor': 'middle' }, b);
+      t.textContent = label;
+      return { g: b, cap };
+    };
+    btn(11 * KP, 'BOOT0'); btn(13 * KP, 'NRST');
+    const key = btn(15 * KP, 'KEY', 'bp-key');
+    const led = mk('rect', { x: 17 * KP - 8, y: cy - 22, width: 16, height: 10, rx: 2, fill: '#2b3b66' }, g);
+    const glow = mk('circle', { cx: 17 * KP, cy: cy - 17, r: 22, fill: '#4aa3ff', opacity: 0 }, g);
+    lab(17 * KP, cy - 4, 'C13', 7, '#bdbdbd');
+    mk('rect', { x: 17 * KP - 8, y: cy + 10, width: 16, height: 10, rx: 2, fill: '#ff3b30' }, g);
+    lab(17 * KP, cy + 28, 'PWR', 7, '#bdbdbd');
+    const pins = {};
+    BP_TOP.forEach((s, i) => { if (!pins[s]) pins[s] = { x: ox + i * KP, y: oy }; });
+    return {
+      g, pins, key,
+      setLed(on) { led.setAttribute('fill', on ? '#9fd0ff' : '#2b3b66'); glow.setAttribute('opacity', on ? 0.55 : 0); },
+      press(on) { key.cap.setAttribute('r', on ? 7 : 9); },
+    };
+  }
+
+  function bench(svg, { nets = false, fault = null } = {}) {
+    const bb = K.part('breadboard', { parent: svg, title: 'Макетка WB-102, шини розірвані між стовпчиками 31 і 33' });
+    const H = (c, r) => bb.hole(c, r), A = (n) => bb.at(n), J = (c) => A('j' + c);
+    const out = { bb, wire: {} };
+    const strips = mk('g', { class: 'kb-strips' }, svg);
+    const p0 = H(28, 'i');
+    out.esp = K.part('esp32s3', { parent: svg, x: p0.x, y: p0.y, rot: -90, title: 'Плата YD-ESP32-S3 у макетці: GPIO15 у стовпчику 35, GPIO17 у 37, GPIO18 у 38, GND у 49 (ряд i), GPIO21 у 45 (ряд b)' });
+    const pinCol = (name) => 28 + Math.round((out.esp.pins[name].x - p0.x) / KP);
+    const C = { g15: pinCol('GPIO15'), g17: pinCol('GPIO17'), g18: pinCol('GPIO18'), g21: pinCol('GPIO21'), gnd: pinCol('GND') };
+    const strip = (net, cls, c, half) => {
+      if (!nets) return;
+      const a = H(c, half === 'top' ? 'a' : 'f');
+      mk('rect', { class: `kb-strip ${cls}`, 'data-net': net, x: a.x - 0.42 * KP, y: a.y - 0.42 * KP, width: 0.84 * KP, height: 4.84 * KP, rx: 8 }, strips);
+    };
+    const rail = (net, cls, side, sgn, c1, c2) => {
+      if (!nets) return;
+      const a = bb.rail(side, sgn, c1), b = bb.rail(side, sgn, c2);
+      mk('rect', { class: `kb-strip ${cls}`, 'data-net': net, x: a.x - 0.42 * KP, y: a.y - 0.42 * KP, width: b.x - a.x + 0.84 * KP, height: 0.84 * KP, rx: 8 }, strips);
+    };
+    // parts
+    out.rled = K.part('resistor', { parent: svg, ohms: 220, span: 4, ...H(18, 'i'), title: 'Резистор R1 220 Ом: i18 → i22' });
+    out.led = K.part('led', { parent: svg, color: 'red', leg: 24, ...H(18, 'f'), title: 'Світлодіод LED1: анод f18, катод f19' });
+    out.btn = K.part('button', { parent: svg, ...H(53, 'e'), title: 'Кнопка S1 над канавкою: виводи e53/f53 (GPIO21) і e55/f55 (GND)' });
+    out.btn.classList.add('s3-btn');
+    // net highlight strips
+    rail('gnd', 'net-gnd', 'bottom', '-', 3, 31); rail('gnd', 'net-gnd', 'bottom', '-', 33, 61);
+    strip('gnd', 'net-gnd', C.gnd); strip('gnd', 'net-gnd', 19); strip('gnd', 'net-gnd', 55);
+    strip('gpio15', 'net-sig3', C.g15); strip('gpio15', 'net-sig3', 22);
+    strip('tx', 'net-sig', C.g17); strip('rx', 'net-sig2', C.g18);
+    strip('gpio21', 'net-in', C.g21, 'top'); strip('gpio21', 'net-in', 53, 'top'); strip('gpio21', 'net-in', 53);
+    // wires
+    const w = (pts, col, net, cls) => {
+      const g = K.route(svg, pts, col);
+      if (nets) { g.dataset.net = net; g.style.color = `var(--${NETCOL[cls]})`; }
+      return g;
+    };
+    const yLane = J(1).y + KP * 1.15;
+    const yTop = A('a1').y - KP * 1.15;
+    out.wire.g15 = w([J(C.g15), { x: J(C.g15).x, y: yLane }, { x: J(22).x, y: yLane }, J(22)], 'blue', 'gpio15', 'net-sig3');
+    out.wire.ledk = w([J(19), A('bottom-19')], 'black', 'gnd', 'net-gnd');
+    out.wire.g21 = w([A('a' + C.g21), { x: A('a' + C.g21).x, y: yTop }, { x: A('a53').x, y: yTop }, A('a53')], 'yellow', 'gpio21', 'net-in');
+    out.wire.btng = w([J(55), A('bottom-55')], 'black', 'gnd', 'net-gnd');
+    out.wire.gnd = w([J(C.gnd), A('bottom-' + C.gnd)], 'black', 'gnd', 'net-gnd');
+    out.wire.brg = w([A('bottom-31'), A('bottom-33')], 'black', 'gnd', 'net-gnd');
+    // Black Pill under the breadboard: PA3 under column 37
+    const railY = A('bottom-' + C.gnd).y;
+    const oy = railY + 4.2 * KP, ox = J(C.g17).x - 11 * KP;
+    out.bp = blackPill(svg, ox, oy);
+    const P = out.bp.pins;
+    const to17 = fault === 'straight' ? P.A2 : P.A3, to18 = fault === 'straight' ? P.A3 : P.A2;
+    if (fault === 'straight') {
+      const yA = railY + 1.6 * KP, yB2 = railY + 2.6 * KP;
+      const x7 = J(C.g17).x, x8 = J(C.g18).x;
+      out.wire.tx = w([J(C.g17), { x: x7, y: yA }, { x: to17.x, y: yA }, to17], 'green', 'tx', 'net-sig');
+      out.wire.rx = w([J(C.g18), { x: x8, y: yA - 0.8 * KP }, { x: x8 + 1.5 * KP, y: yA - 0.8 * KP }, { x: x8 + 1.5 * KP, y: yB2 }, { x: to18.x, y: yB2 }, to18], 'purple', 'rx', 'net-sig2');
+    } else {
+      out.wire.tx = w([J(C.g17), to17], 'green', 'tx', 'net-sig');
+      out.wire.rx = w([J(C.g18), to18], 'purple', 'rx', 'net-sig2');
+    }
+    if (fault !== 'nognd') out.wire.bpg = w([A('bottom-27'), { x: A('bottom-27').x, y: railY + 2 * KP }, { x: P.G.x, y: railY + 2 * KP }, P.G], 'black', 'gnd', 'net-gnd');
+    const x0 = A('a1').x - 120, x1 = bb.size.w + 10, yT = yTop - 80, yB = oy + 6 * KP + 60;
+    svg.setAttribute('viewBox', `${x0.toFixed(0)} ${yT.toFixed(0)} ${(x1 - x0).toFixed(0)} ${(yB - yT).toFixed(0)}`);
+    svg.style.overflow = 'hidden';
+    return out;
+  }
+
+  /* ================================================================ 08 dual figure + simulated exchange */
+  {
+    const kb = bench($('#bb-uart'), { nets: true });
+    const st = { s3Led: false, bpLed: false, bpBaud: 9600, presses: 0, keys: 0 };
+    const logS3 = $('#log-s3'), logBp = $('#log-bp');
+    const log = (el, s) => { el.textContent += s + '\n'; const lines = el.textContent.split('\n'); if (lines.length > 40) el.textContent = lines.slice(-40).join('\n'); el.scrollTop = el.scrollHeight; };
+    log(logS3, 'UART1 9600 8N1: TX GPIO17 -> PA3, RX GPIO18 <- PA2. Кнопка GPIO21, LED GPIO15');
+    log(logBp, 'USART2 9600 8N1: PA2 TX -> GPIO18, PA3 RX <- GPIO17. Кнопка PA0, LED PC13');
+    const flash = (g) => { if (!g) return; g.classList.add('flash'); setTimeout(() => g.classList.remove('flash'), 450); };
+    // what a receiver at baudRx makes of 'T' sent at baudTx (same model as the sampler)
+    const rx = (baudTx, baudRx) => receive(0x54, baudRx / baudTx - 1);
+    function s3Press() {
+      kb.btn.set({ pressed: true }); setTimeout(() => kb.btn.set({ pressed: false }), 180);
+      log(logS3, `BTN #${++st.presses} -> TX 'T' (0x54) на STM32`);
+      flash(kb.wire.tx);
+      const r = rx(9600, st.bpBaud);
+      setTimeout(() => {
+        if (r.ok) { st.bpLed = !st.bpLed; kb.bp.setLed(st.bpLed); log(logBp, `RX 'T' від ESP32-S3 -> LED ${st.bpLed ? 'ON' : 'OFF'}`); }
+        else if (r.framing) log(logBp, 'помилка прийому: Framing');
+        else if (!r.falseStart) log(logBp, `RX ${hex(r.val)} — невідома команда, пропускаю`);
+      }, 250);
+    }
+    function bpPress() {
+      kb.bp.press(true); setTimeout(() => kb.bp.press(false), 180);
+      log(logBp, `KEY #${++st.keys} -> TX 'T' на ESP32-S3`);
+      flash(kb.wire.rx);
+      const r = rx(st.bpBaud, 9600);
+      setTimeout(() => {
+        if (r.ok) { st.s3Led = !st.s3Led; kb.led.set({ on: st.s3Led ? 1 : 0 }); const sl = $('#sch-led'); if (sl) sl.style.color = st.s3Led ? 'var(--bad)' : ''; log(logS3, `RX 'T' (0x54) від STM32 -> LED ${st.s3Led ? 'ON' : 'OFF'}`); }
+        else if (!r.falseStart) log(logS3, `RX ${hex(r.val)} — невідома команда, пропускаю`);
+      }, 250);
+    }
+    $('#bb-b1').addEventListener('click', s3Press);
+    $('#bb-b2').addEventListener('click', bpPress);
+    kb.btn.addEventListener('click', s3Press);
+    kb.bp.key.g.addEventListener('click', bpPress);
+    segPick('#bb-baud', 'v', (v) => {
+      st.bpBaud = +v;
+      log(logBp, `(перепрошили: USART2 ${thou(st.bpBaud)} 8N1)`);
+    });
+  }
+
+  /* cite links point into the collapsed source list: open it first */
+  const openTarget = () => {
+    const id = decodeURIComponent(location.hash.slice(1));
+    const el = id && document.getElementById(id);
+    const d = el && el.closest('details');
+    if (d && !d.open) { d.open = true; el.scrollIntoView(); }
+  };
+  window.addEventListener('hashchange', openTarget);
+  document.addEventListener('click', (e) => {
+    const a = e.target.closest('.cite a[href^="#src-"]');
+    if (a) { const d = document.getElementById(a.getAttribute('href').slice(1))?.closest('details'); if (d) d.open = true; }
+  });
+  openTarget();
+
+  /* =====================================================================
+     07 «Знайди несправність» (#hunt-uart): the bench of section 08 + the firmware; exactly one fault per case.
+     ===================================================================== */
+  {
+    const hkCode = (stage, file, rows) => {
+      const box = document.createElement('div');
+      box.className = 'hk-code';
+      box.innerHTML = `<div class="hk-h">${file}</div><pre>` + rows.map((r) => {
+        const [txt, k] = Array.isArray(r) ? r : [r, null];
+        return `<span class="hk-l"${k == null ? '' : ` data-hunt="${k}"`}>${txt || ' '}</span>`;
+      }).join('') + '</pre>';
+      stage.appendChild(box);
+    };
+    const hkBench = (stage, label, opts = {}) => {
+      const s = K.svg(stage, '0 0 10 10', label);
+      s.classList.add('kit-bench');
+      return bench(s, opts);
+    };
+    const hkTag = (el, i) => { if (el) el.setAttribute('data-hunt', String(i)); return el; };
+    Study.hunt($('#hunt-uart'), { key: '4-1', cases: [
+      { title: 'Мовчать обидві',
+        symptom: 'Обидві прошивки правильні, кожна плата сама друкує натискання, але жодна кнопка не перемикає LED на іншій платі. У моніторі ESP32-S3 немає жодного рядка RX.',
+        build(st) {
+          const kb2 = hkBench(st, 'Макетка як у розділі 08, але зелений дріт від GPIO17 іде на PA2, а фіолетовий від GPIO18 — на PA3.', { fault: 'straight' });
+          hkTag(kb2.wire.tx, 0); hkTag(kb2.wire.bpg, 1); hkTag(kb2.wire.gnd, 2);
+        },
+        options: ['GPIO17 з\'єднано з PA2: TX на TX, RX на RX', 'Немає спільної землі', 'Кнопка ESP32-S3 не на GND'],
+        answer: 0,
+        explain: 'PA2 — це USART2_TX, тож обидва виходи ведуть одну лінію, а обидва входи слухають порожнечу<sup class="cite" data-fact="4-1-f411-usart2-pins"></sup>. Переставте: GPIO17 → PA3, GPIO18 ← PA2. Саме так помиляється список з\'єднань у LMS.' },
+      { title: 'Іноді щось приходить',
+        symptom: 'Дроти даних перехрещено правильно. Натискання доходять через раз, у моніторі ESP32-S3 часом <code>RX 0xFF — невідома команда</code> і <code>RX 0x00</code>, навіть коли ніхто нічого не натискає.',
+        build(st) {
+          const kb2 = hkBench(st, 'Макетка як у розділі 08, але чорного дроту від нижньої шини мінус до G Black Pill немає.', { fault: 'nognd' });
+          hkTag(kb2.wire.tx, 1); hkTag(kb2.wire.rx, 2); hkTag(kb2.bp.g, 0);
+        },
+        options: ['Немає дроту GND ↔ G між платами', 'Завелика швидкість 9600', 'LED на GPIO15 заважає UART'],
+        answer: 0,
+        explain: 'Без спільної землі рівні двох плат «плавають» одна відносно одної: приймач бачить то 0, то 1 і збирає випадкові кадри. Живлення в кожної своє, але GND має бути спільна.' },
+      { title: 'Лише перший раз',
+        symptom: 'Перше натискання кнопки ESP32-S3 перемикає LED Black Pill. Усі наступні — ні, хоча монітор ESP32-S3 друкує <code>BTN #2 -&gt; TX \'T\'</code>, <code>#3</code>… Після NRST знову працює рівно один раз.',
+        build(st) {
+          hkCode(st, 'stm32/src/main.c', [['HAL_UART_Receive_IT(&amp;huart2, &amp;rx_byte, 1);   // у main(), один раз', 1], '', 'void HAL_UART_RxCpltCallback(UART_HandleTypeDef *huart) {', '    if (huart-&gt;Instance == USART2) {', ['        if (rx_byte == CMD_TOGGLE) HAL_GPIO_TogglePin(LED_GPIO_Port, LED_Pin);', 2], ['    }', 0], '}']);
+        },
+        options: ['Callback не запускає HAL_UART_Receive_IT знову', 'rx_byte треба оголосити в callback', 'HAL_GPIO_TogglePin не можна в перериванні'],
+        answer: 0,
+        explain: 'HAL_UART_Receive_IT приймає один байт, викликає callback і зупиняється<sup class="cite" data-fact="4-1-hal-rx-count"></sup>. Додайте <code>HAL_UART_Receive_IT(&amp;huart2, &amp;rx_byte, 1);</code> останнім рядком у callback. Так само помиляється приклад LMS<sup class="cite" data-fact="lms-err-4-1-no-rearm"></sup>.' },
+      { title: 'Сміття замість команд',
+        symptom: 'KEY на Black Pill не перемикає LED ESP32-S3; на кожне натискання монітор друкує <code>RX 0xFF — невідома команда, пропускаю</code>. Кнопка ESP32-S3 теж нічого не робить на STM32.',
+        build(st) {
+          hkCode(st, 'cpp/src/main.c (ESP32-S3)', [['#define LINK_TX     GPIO_NUM_17', 1], '#define LINK_RX     GPIO_NUM_18', ['#define BAUD        9600', 2]]);
+          hkCode(st, 'stm32/src/main.c', [['#define BAUD           115200', 0], ['#define CMD_TOGGLE     \'T\'', 3]]);
+        },
+        options: ['Різні швидкості: 9600 і 115 200', 'Переплутано TX і RX', '\'T\' не можна передати по UART'],
+        answer: 0,
+        explain: 'Кадр 115 200 (≈87&nbsp;мкс) коротший за один біт 9600 (104&nbsp;мкс): перевірка старт-біта ESP32-S3 (через 52&nbsp;мкс) ще потрапляє в чужий кадр, а всі відліки даних — уже на лінію в спокої, тобто одиниці: виходить 0xFF. Поставте однакову швидкість на обох платах<sup class="cite" data-fact="4-1-uart-same-baud"></sup>.' },
+    ] });
+  }
+});
+</script>
+</body>
+</html>

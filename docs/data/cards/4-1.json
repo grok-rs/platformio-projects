@@ -1,0 +1,297 @@
+{
+  "deck": "4-1",
+  "title": "Урок 4.1 · UART: найпростіший обмін даними і налагодження",
+  "lesson": "4-1",
+  "version": 1,
+  "verified": "2026-12-06",
+  "cards": [
+    {
+      "id": "4-1-001",
+      "type": "term",
+      "front": "UART",
+      "en": "universal asynchronous receiver-transmitter",
+      "back": "Послідовний інтерфейс без тактового дроту: TX в один бік, RX в інший, спільна GND. Швидкість домовлена наперед.",
+      "tags": [
+        "term",
+        "uart"
+      ],
+      "fact": "4-1-uart-same-baud",
+      "ref": "lessons/4-1/#ideas"
+    },
+    {
+      "id": "4-1-002",
+      "type": "term",
+      "front": "Старт-біт",
+      "en": "start bit",
+      "back": "Перший біт кадру: перехід лінії зі спокою (HIGH) у LOW на один біт. Від його спаду приймач рахує час решти бітів.",
+      "tags": [
+        "term",
+        "frame"
+      ],
+      "fact": "4-1-uart-frame",
+      "ref": "lessons/4-1/#ideas"
+    },
+    {
+      "id": "4-1-003",
+      "type": "term",
+      "front": "Стоп-біт",
+      "en": "stop bit",
+      "back": "Останній біт кадру, HIGH (один або два). Якщо приймач бачить там 0 — помилка кадру.",
+      "tags": [
+        "term",
+        "frame"
+      ],
+      "fact": "4-1-uart-frame",
+      "ref": "lessons/4-1/#ideas"
+    },
+    {
+      "id": "4-1-004",
+      "type": "term",
+      "front": "Біт парності",
+      "en": "parity bit",
+      "back": "Необов'язковий біт після даних: even — разом одиниць парно, odd — непарно. Виявляє один перевернутий біт, але не два.",
+      "tags": [
+        "term",
+        "frame"
+      ],
+      "fact": "4-1-uart-parity",
+      "ref": "lessons/4-1/#ideas"
+    },
+    {
+      "id": "4-1-005",
+      "type": "term",
+      "front": "Бод",
+      "en": "baud",
+      "back": "Для UART — біти за секунду на лінії, разом зі старт- і стоп-бітами. 9600 бод — біт ≈104,2 мкс.",
+      "tags": [
+        "term",
+        "baud"
+      ],
+      "ref": "lessons/4-1/#ideas"
+    },
+    {
+      "id": "4-1-006",
+      "type": "term",
+      "front": "FIFO",
+      "en": "first in, first out",
+      "back": "Черга «перший прийшов — перший вийшов». В UART ESP32-S3 апаратне FIFO на 128 Б; в USART STM32F411 його немає.",
+      "tags": [
+        "term",
+        "buffer"
+      ],
+      "fact": "4-1-s3-uart-caps",
+      "ref": "lessons/4-1/#ideas"
+    },
+    {
+      "id": "4-1-007",
+      "type": "term",
+      "front": "Переповнення (overrun, ORE)",
+      "en": "overrun error",
+      "back": "Новий байт прийшов, а попередній ще не прочитали. У STM32 — прапорець ORE, байт пропадає.",
+      "tags": [
+        "term",
+        "buffer"
+      ],
+      "fact": "4-1-f411-usart-no-fifo",
+      "ref": "lessons/4-1/#ideas"
+    },
+    {
+      "id": "4-1-008",
+      "type": "term",
+      "front": "FT-вивід STM32",
+      "en": "five-volt tolerant I/O",
+      "back": "Вивід, що витримує до 5,5 В на вході (не в аналоговому режимі). На F411 PA2/PA3 — FT; на F103 — ні.",
+      "tags": [
+        "term",
+        "levels"
+      ],
+      "fact": "4-1-f411-ft-pins",
+      "ref": "lessons/4-1/#ideas"
+    },
+    {
+      "id": "4-1-009",
+      "type": "basic",
+      "front": "Що означає «8N1»?",
+      "back": "8 біт даних, без парності, 1 стоп-біт. Разом зі старт-бітом — 10 біт на байт.",
+      "tags": [
+        "frame"
+      ],
+      "fact": "4-1-uart-frame",
+      "ref": "lessons/4-1/#ideas"
+    },
+    {
+      "id": "4-1-010",
+      "type": "basic",
+      "front": "Біти 'A' (0x41) на лінії у 8N1",
+      "back": "0 | 1 0 0 0 0 0 1 0 | 1 — старт, D0…D7 молодшим уперед, стоп.",
+      "tags": [
+        "frame",
+        "calc"
+      ],
+      "fact": "lms-err-4-1-frame-table",
+      "ref": "lessons/4-1/#ideas"
+    },
+    {
+      "id": "4-1-011",
+      "type": "basic",
+      "front": "Тривалість біта й кадру 8N1 на 9600",
+      "back": "Біт 1/9600 с ≈ 104,2 мкс, кадр 10 біт ≈ 1,04 мс, до 960 байтів за секунду.",
+      "tags": [
+        "calc",
+        "baud"
+      ],
+      "ref": "lessons/4-1/#example"
+    },
+    {
+      "id": "4-1-012",
+      "type": "basic",
+      "front": "Тривалість біта на 115 200",
+      "back": "1/115 200 с ≈ 8,68 мкс; кадр 8N1 ≈ 86,8 мкс.",
+      "tags": [
+        "calc",
+        "baud"
+      ],
+      "ref": "lessons/4-1/#example"
+    },
+    {
+      "id": "4-1-013",
+      "type": "basic",
+      "front": "З'єднання ДЗ 4.1",
+      "back": "GPIO17 (TX ESP32-S3) → PA3 (USART2_RX), GPIO18 (RX) ← PA2 (USART2_TX), GND ↔ G. Живлення — кожна від свого USB.",
+      "tags": [
+        "pins"
+      ],
+      "fact": "4-1-f411-usart2-pins",
+      "ref": "lessons/4-1/#circuit"
+    },
+    {
+      "id": "4-1-014",
+      "type": "basic",
+      "front": "Скільки UART в ESP32-S3 і яке в них FIFO?",
+      "back": "3 UART, апаратне FIFO 128 Б, до 5 Мбіт/с; виводи — будь-які через GPIO matrix.",
+      "tags": [
+        "esp32s3"
+      ],
+      "fact": "4-1-s3-uart-caps",
+      "ref": "lessons/4-1/#ideas"
+    },
+    {
+      "id": "4-1-015",
+      "type": "basic",
+      "front": "Порядок налаштування UART в ESP-IDF",
+      "back": "uart_driver_install() (буфер RX більший за FIFO), uart_param_config(), uart_set_pin(); далі uart_read_bytes() з тайм-аутом і uart_write_bytes().",
+      "tags": [
+        "idf"
+      ],
+      "fact": "4-1-idf-uart-driver",
+      "ref": "lessons/4-1/#lab"
+    },
+    {
+      "id": "4-1-016",
+      "type": "why",
+      "front": "Навіщо старт-біт, якщо тактового дроту немає?",
+      "back": "Його спад — точка відліку: приймач від нього відміряє середини всіх бітів кадру своїм генератором і так синхронізується заново на кожному байті.",
+      "tags": [
+        "frame"
+      ],
+      "fact": "4-1-uart-frame",
+      "ref": "lessons/4-1/#ideas"
+    },
+    {
+      "id": "4-1-017",
+      "type": "why",
+      "front": "Чому TX однієї плати йде на RX іншої?",
+      "back": "TX — вихід, RX — вхід. Вихід мусить керувати входом; два з'єднані виходи просто сперечаються, а два входи нічого не чують.",
+      "tags": [
+        "pins"
+      ],
+      "ref": "lessons/4-1/#ideas"
+    },
+    {
+      "id": "4-1-018",
+      "type": "why",
+      "front": "Навіщо спільна GND, якщо живлення в плат різне?",
+      "back": "Рівні 0 і 1 — це напруги відносно землі. Без спільної точки відліку приймач бачить шум.",
+      "tags": [
+        "pins"
+      ],
+      "ref": "lessons/4-1/#ideas"
+    },
+    {
+      "id": "4-1-019",
+      "type": "why",
+      "front": "Чому розбіжність швидкостей має бути меншою за кілька відсотків?",
+      "back": "Похибка набігає до стоп-біта 9,5 разу, а відлік не має з'їхати більше ніж на пів біта: 0,5/9,5 ≈ 5 %, з 16 відліками ≈ 4,6 %.",
+      "tags": [
+        "baud"
+      ],
+      "fact": "4-1-baud-limit",
+      "ref": "lessons/4-1/#poe"
+    },
+    {
+      "id": "4-1-020",
+      "type": "why",
+      "front": "Чому на STM32F411 байти приймають у перериванні або DMA?",
+      "back": "У USART немає FIFO, лише регістр DR на один байт. Не прочитали до наступного — ORE і втрата.",
+      "tags": [
+        "stm32",
+        "buffer"
+      ],
+      "fact": "4-1-f411-usart-no-fifo",
+      "ref": "lessons/4-1/#ideas"
+    },
+    {
+      "id": "4-1-021",
+      "type": "cloze",
+      "text": "Кадр UART: старт-біт {{c1::LOW}}, дані {{c2::молодшим бітом уперед}}, стоп-біт {{c3::HIGH}}.",
+      "extra": "У спокої лінія HIGH.",
+      "tags": [
+        "frame"
+      ],
+      "fact": "4-1-uart-frame"
+    },
+    {
+      "id": "4-1-022",
+      "type": "cloze",
+      "text": "У Black Pill USART2: PA2 — {{c1::TX}}, PA3 — {{c2::RX}}.",
+      "extra": "Альтернативна функція AF7. LMS їх переплутав.",
+      "tags": [
+        "pins"
+      ],
+      "fact": "4-1-f411-usart2-pins"
+    },
+    {
+      "id": "4-1-023",
+      "type": "debug",
+      "front": "Перше натискання доходить до STM32, усі наступні — ні. Після NRST знову рівно одне.",
+      "back": "HAL_UART_Receive_IT не перезапускають у HAL_UART_RxCpltCallback: HAL приймає задану кількість байтів і зупиняється.",
+      "tags": [
+        "debug",
+        "stm32"
+      ],
+      "fact": "4-1-hal-rx-count"
+    },
+    {
+      "id": "4-1-024",
+      "type": "debug",
+      "front": "На кожне натискання KEY монітор ESP32-S3 друкує «RX 0xFF — невідома команда».",
+      "back": "Різні швидкості (наприклад STM32 115 200, ESP32-S3 9600): відліки приймача падають не в ті біти. Однакова швидкість на обох.",
+      "tags": [
+        "debug",
+        "baud"
+      ],
+      "fact": "4-1-uart-same-baud"
+    },
+    {
+      "id": "4-1-025",
+      "type": "debug",
+      "front": "Обидві прошивки правильні, але обмін мовчить в обидва боки; на обох лініях даних 3,3 В.",
+      "back": "TX на TX і RX на RX (наприклад GPIO17 на PA2). Перехрестіть: GPIO17 → PA3, GPIO18 ← PA2.",
+      "tags": [
+        "debug",
+        "pins"
+      ],
+      "fact": "lms-err-4-1-wiring"
+    }
+  ]
+}

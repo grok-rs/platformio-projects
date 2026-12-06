@@ -1,0 +1,1247 @@
+<!doctype html>
+<html lang="uk">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Урок 3.6 · Енкодер: оберти, напрям і позиція колеса</title>
+<meta name="description" content="Інкрементальний енкодер на ESP32-S3: квадратурні фази A і B, напрям за таблицею переходів, X1/X2/X4, брязкіт контактів KY-040 і RC-фільтр з правильною частотою зрізу, апаратний лічильник PCNT (4 блоки на S3), тахометр з правильним дільником X4 і практика на KY-040.">
+<link rel="icon" href="../../favicon.svg" type="image/svg+xml">
+<link rel="icon" href="../../favicon-32.png" sizes="32x32" type="image/png">
+<link rel="apple-touch-icon" href="../../apple-touch-icon.png">
+<link rel="manifest" href="../../manifest.webmanifest">
+<meta name="theme-color" content="#f4f0e8">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Literata:opsz,wght@7..72,600..750&family=Onest:wght@400..700&family=JetBrains+Mono:wght@400..700&display=swap">
+<link rel="stylesheet" href="../../assets/study.css">
+<link rel="stylesheet" href="../../site-nav.css">
+<script src="../../site-theme.js"></script>
+<style>
+/* Page widgets only; colours come from study.css tokens. */
+.svg-t { fill: var(--ink); font: 500 13px var(--f-body); }
+.svg-m { fill: var(--muted); font: 500 13px var(--f-mono); }
+.svg-b { fill: var(--ink); font: 600 14px var(--f-body); }
+#why figure .svg-t, #why figure .svg-m { font-size: 15px; }
+pre.code { font-size: 13px; }
+.seg { display: inline-flex; flex-wrap: wrap; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+.seg button { min-height: 42px; padding: 8px 12px; border: 0; background: var(--panel); color: var(--ink); font: 600 15px var(--f-mono); cursor: pointer; }
+.seg button + button { border-left: 1px solid var(--line); }
+.seg button[aria-pressed="true"] { background: var(--accent); color: var(--accent-ink); }
+.seg-row { display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: center; margin: 0 0 10px; }
+.seg-row > span { font-size: 14px; color: var(--muted); }
+.btn-row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.cnt { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin: 10px 0 0; }
+@media (min-width: 640px) { .cnt { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+.cnt div { border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; background: var(--panel); }
+.cnt span { display: block; font-size: 13px; color: var(--muted); line-height: 1.3; }
+.cnt b { font: 600 20px var(--f-mono); }
+.cnt .ok b { color: var(--ok); } .cnt .bad b { color: var(--bad); }
+.fixlist li { margin: 6px 0; }
+.tbl-modes td, .tbl-modes th { padding: 6px 8px; border-bottom: 1px solid var(--line); text-align: left; vertical-align: top; }
+.tbl-modes { border-collapse: collapse; width: 100%; font-size: 15px; }
+.tbl-wrap { overflow-x: auto; }
+.tbl-modes code { white-space: nowrap; }
+.tbl-modes td.n { font-family: var(--f-mono); white-space: nowrap; }
+.isr-badge { display: inline-block; font: 600 14px var(--f-mono); padding: 2px 8px; border-radius: 6px; border: 1px solid var(--line); }
+.dual-ctl { display: flex; flex-wrap: wrap; gap: 10px 14px; align-items: center; margin: 12px 0 0; }
+
+/* ---------- lab «Квадратура» (#quad) ---------- */
+.q-grid { display: grid; gap: 14px; grid-template-columns: minmax(0, 1fr); align-items: start; }
+@media (min-width: 900px) { .q-grid { grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr); } }
+#q-svg, #q-knob { display: block; width: 100%; height: auto; border: 1px solid var(--line); border-radius: 10px; background: var(--panel); }
+#q-knob { max-width: 320px; margin-inline: auto; touch-action: none; cursor: grab; }
+
+/* ---------- transition table (#tt) ---------- */
+.tt-wrap { display: grid; gap: 14px; grid-template-columns: minmax(0, 1fr); align-items: start; }
+@media (min-width: 760px) { .tt-wrap { grid-template-columns: auto minmax(0, 1fr); } }
+table.tt { border-collapse: collapse; font: 600 15px var(--f-mono); }
+table.tt th, table.tt td { border: 1px solid var(--line); padding: 6px 9px; text-align: center; min-width: 44px; }
+table.tt th { color: var(--muted); font-weight: 500; background: var(--sunk); }
+table.tt td.p { color: var(--ok); } table.tt td.m { color: var(--accent); } table.tt td.x { color: var(--bad); } table.tt td.z { color: var(--muted); }
+table.tt td.cur { outline: 3px solid var(--focus, var(--accent)); outline-offset: -3px; background: color-mix(in srgb, var(--accent) 14%, transparent); }
+.tt-seq { display: flex; flex-wrap: wrap; gap: 4px; margin: 8px 0; font: 600 15px var(--f-mono); }
+.tt-seq span { padding: 3px 7px; border: 1px solid var(--line); border-radius: 6px; background: var(--panel); }
+.tt-seq span.done { color: var(--muted); }
+.tt-seq span.now { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
+.tt-log { font: 500 14px var(--f-mono); margin: 6px 0 0; min-height: 2.6em; }
+
+/* ---------- calculators ---------- */
+.calc { display: grid; gap: 10px 14px; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); align-items: end; margin: 8px 0; }
+.calc label { display: grid; gap: 4px; font-size: 14px; color: var(--muted); }
+.calc input, .calc select { min-height: 42px; padding: 6px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); color: var(--ink); font: 500 16px var(--f-mono); width: 100%; box-sizing: border-box; }
+.calc-out { margin: 6px 0 0; font-size: 15px; }
+.calc-out b { font: 600 17px var(--f-mono); }
+.calc-out b.ok { color: var(--ok); } .calc-out b.bad { color: var(--bad); }
+#rc-svg { display: block; width: 100%; max-width: 640px; height: auto; margin: 6px auto 0; }
+#tt .cnt { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+
+/* ---------- Kit bench ---------- */
+.bb-enc { display: block; width: 100%; height: auto; margin-inline: auto; }
+.kit-bench .kb-strip { fill: transparent; stroke-width: 7; stroke-opacity: 0; transition: stroke-opacity var(--t2, .2s); }
+.kit-bench .kb-strip.net-on { stroke-opacity: 1; fill: color-mix(in srgb, currentColor 16%, transparent); }
+
+/* ---------- «Знайди несправність» code panel ---------- */
+.hk-code { margin-top: 8px; border: 1px solid var(--line); border-radius: 8px; background: var(--sunk); overflow: hidden; }
+.hk-h { padding: 5px 12px; border-bottom: 1px solid var(--line); font: 600 13px var(--f-mono); color: var(--muted); }
+.hk-code pre { margin: 0; padding: 8px 0; border: 0; border-radius: 0; background: none; box-shadow: none; max-width: none; color: var(--ink); font: 14px/1.55 var(--f-mono); font-variant-ligatures: none; overflow-x: auto; }
+.hk-l { display: block; padding: 0 12px; border-left: 3px solid transparent; white-space: pre; }
+.hn-stage .hk-l[data-hunt] { border-left-color: var(--line-strong); }
+.hn-stage .hk-l[data-hunt]:hover, .hn-stage .hk-l[data-hunt]:focus-visible { filter: none; background: color-mix(in srgb, var(--focus, var(--accent)) 12%, transparent); }
+.hn-stage .hk-l.hn-hit { filter: none; border-left-color: var(--bad); background: color-mix(in srgb, var(--bad) 14%, transparent); }
+.hn-stage .hk-l.hn-found { filter: none; border-left-color: var(--ok); background: color-mix(in srgb, var(--ok) 16%, transparent); }
+</style>
+</head>
+<body data-lesson="3-6">
+<nav class="site-nav" aria-label="Навігація сайтом" data-page="lesson:3-6">
+  <a class="sn-home" href="../../"><img src="../../favicon.svg" alt="">← Карта курсу</a>
+</nav>
+<main class="hub">
+
+  <!-- ============================================================ 00 header -->
+  <header id="top">
+    <p class="eyebrow">Модуль 3 · Урок 3.6 · пн 23.11</p>
+    <h1>Енкодер: оберти, напрям <span>і позиція колеса</span></h1>
+    <p class="lead">Енкодер перетворює поворот вала на два прямокутні сигнали, зсунуті на чверть періоду. З них можна дізнатися, на скільки повернули, у який бік і як швидко. Розберемо, як читати фази A і B без помилок, чому механічний KY-040 брязкотить і що з цим робити, і як ESP32-S3 рахує імпульси апаратним лічильником PCNT, не будячи процесор.</p>
+    <ul class="chips" aria-label="Про урок">
+      <li><span class="chip"><span class="k">≈</span> 30 хв читання</span></li>
+      <li><a class="chip" href="#circuit">Потрібно: KY-040, макетка, 5 дротів</a></li>
+      <li><a class="chip" href="../2-6/">Спершу: урок 2.6 · брязкіт і debounce</a></li>
+      <li><a class="chip" href="../2-4/">Урок 2.4 · переривання</a></li>
+      <li><span class="chip">ДЗ немає — є практика</span></li>
+    </ul>
+    <div class="actions">
+      <a class="btn primary" href="#check">Я це знаю → до самоперевірки</a>
+    </div>
+  </header>
+
+  <!-- ============================================================ lab: quadrature (not a section.hs: the TOC skips it) -->
+  <section class="lab wide" id="quad" aria-labelledby="quad-h">
+    <header class="lab-head"><h2 id="quad-h">Лабораторія · покрутіть ручку енкодера</h2><p>Крутіть ручку мишею чи пальцем або клацайте кнопками. Ліворуч — фази A (CLK) і B (DT) навколо поточного положення вала. Точки — фронти, які рахує вибраний режим.</p></header>
+    <div class="lab-stage">
+      <div class="q-grid">
+        <svg id="q-svg" viewBox="0 0 400 210" role="img" aria-label="Осцилограма двох фаз енкодера як функція положення вала: верхня — A (CLK), нижня — B (DT), зсунута на чверть циклу. Вертикальні пунктири — фіксатори (клацання). Посередині — курсор поточного положення. Точками позначено фронти, які рахує вибраний режим X1, X2 або X4."></svg>
+        <svg id="q-knob" viewBox="0 0 200 200" role="img" aria-label="Ручка енкодера KY-040 зверху: 20 рисок-фіксаторів по колу і мітка на ручці. Перетягніть ручку, щоб повернути вал."></svg>
+      </div>
+    </div>
+    <div class="lab-ctl">
+      <div class="btn-row">
+        <button type="button" class="btn" id="q-ccw">⟲ клацання</button>
+        <button type="button" class="btn" id="q-cw">клацання ⟳</button>
+        <button type="button" class="btn ghost" id="q-zero">Скинути</button>
+      </div>
+      <div class="seg" role="group" aria-label="Режим підрахунку" id="q-mode">
+        <button type="button" data-m="1" aria-pressed="false">X1</button>
+        <button type="button" data-m="2" aria-pressed="false">X2</button>
+        <button type="button" data-m="4" aria-pressed="true">X4</button>
+      </div>
+    </div>
+    <div class="lab-read">
+      <div><b>A B</b><output id="q-ab">1 1</output></div>
+      <div><b>X1 · X2 · X4</b><output id="q-x">0 · 0 · 0</output></div>
+      <div><b>Клацань</b><output id="q-det">0</output></div>
+      <div><b>Напрям</b><output id="q-dir">—</output></div>
+      <div><b>Кут</b><output id="q-ang">0°</output></div>
+    </div>
+    <p class="lab-note" id="q-note" aria-live="polite"></p>
+    <p class="lab-note"><b>Це модель, а не вимір.</b> 20 клацань і 20 циклів A/B на оберт — типові для KY-040<sup class="cite" data-fact="ky040-module"></sup>; на вашому модулі перевірте. Контакти тут ідеальні, без брязкоту: брязкіт розберемо в розділах 04 і 05. Котра фаза випереджає при обертанні «за годинниковою», залежить від модуля: якщо у вас навпаки, поміняйте CLK і DT у коді.</p>
+    <div class="missions" id="q-ms"></div>
+  </section>
+
+  <!-- ============================================================ 01 why -->
+  <section class="hs" id="why">
+    <h2><span class="n">01</span> Навіщо це</h2>
+    <p>Потенціометр знає <b>абсолютне</b> положення, але лише в межах ≈300° і стирається з часом. Енкодер крутиться нескінченно і повідомляє тільки <b>зміни</b>: «ще крок вправо», «ще крок вліво». Тому він стоїть у ручках гучності, колесах мишей, меню 3D-принтерів, а на валу мотора — як тахометр і датчик положення. Ціна: позицію треба рахувати самому і не загубити жодного кроку.</p>
+    <figure>
+      <svg viewBox="0 0 340 150" role="img" aria-label="Контактний енкодер: ротор із провідними секторами і вирізами, два пружинні контакти A і B, зміщені так, що їхні сигнали зсунуті на чверть циклу. Праворуч дві прямокутні хвилі A і B із зсувом.">
+        <circle cx="70" cy="72" r="54" fill="none" stroke="var(--line-strong)" stroke-width="2"/>
+        <g id="why-disc"></g>
+        <circle cx="70" cy="72" r="14" fill="var(--panel)" stroke="var(--line-strong)" stroke-width="2"/>
+        <path d="M70 6V22M98 10L91 25" stroke="var(--accent)" stroke-width="4" stroke-linecap="round"/>
+        <text class="svg-m" x="62" y="14" text-anchor="end">A</text>
+        <text class="svg-m" x="104" y="14">B</text>
+        <path d="M160 40H176V20H200V40H224V20H248V40H272V20H296V40H320" fill="none" stroke="var(--ink)" stroke-width="2.5"/>
+        <path d="M160 100H188V80H212V100H236V80H260V100H284V80H308V100H320" fill="none" stroke="var(--ink)" stroke-width="2.5"/>
+        <text class="svg-m" x="152" y="35" text-anchor="end">A</text>
+        <text class="svg-m" x="152" y="95" text-anchor="end">B</text>
+        <text class="svg-m" x="240" y="136" text-anchor="middle">зсув на ¼ циклу (90°)</text>
+      </svg>
+      <figcaption>Контактний енкодер: два контакти ковзають по диску з вирізами. Зсув між ними — на чверть кроку, тому, хто з двох змінюється першим, показує напрям.</figcaption>
+    </figure>
+  </section>
+
+  <!-- ============================================================ 02 goals -->
+  <section class="hs" id="goals">
+    <h2><span class="n">02</span> Після уроку ви зможете</h2>
+    <ul>
+      <li><b>пояснити</b>, як дві фази зі зсувом 90° кодують і кроки, і напрям;</li>
+      <li><b>розрізнити</b> X1, X2 і X4 і <b>порахувати</b> відліки на оберт для будь-якого PPR;</li>
+      <li><b>декодувати</b> послідовність станів A/B за таблицею переходів і <b>показати</b>, чому вона не боїться брязкоту на одній фазі;</li>
+      <li><b>розрахувати</b> RC-фільтр: τ, частоту зрізу і найбільшу швидкість обертання, яку він ще пропустить;</li>
+      <li><b>налаштувати</b> PCNT ESP32-S3 у режимі X4 і <b>знайти</b> помилки в коді з LMS;</li>
+      <li><b>порахувати</b> оберти за хвилину з відліків, не помилившись у чотири рази.</li>
+    </ul>
+  </section>
+
+  <!-- ============================================================ «Коротко» -->
+  <aside class="tldr" aria-labelledby="tldr-h">
+    <h2 class="tldr-h" id="tldr-h">Коротко</h2>
+    <p class="tldr-time">≈ 10 хв основне · віджети й практика — ще ≈ 40 хв</p>
+    <ol>
+      <li>A і B — дві прямокутні хвилі зі зсувом на чверть циклу. Один цикл A — це одна мітка диска, а не оберт. <a href="#ideas">→ 04</a></li>
+      <li>X1 — один фронт A на цикл, X2 — обидва фронти A, X4 — усі фронти A і B: 4 відліки на цикл. <a href="#ideas">→ 04</a></li>
+      <li>Таблиця переходів (старий стан, новий стан) дає +1, −1 або «неможливо». Брязкіт на одній фазі дає пари +1/−1, і вони скорочуються. <a href="#tt">→ 04</a></li>
+      <li>RC 10&nbsp;кОм + 0,1&nbsp;мкФ: τ = 1&nbsp;мс, f<sub>зр</sub> ≈ 159&nbsp;Гц, а не 1,6&nbsp;кГц, як у LMS. Фільтр нижніх частот пропускає повільне і ріже швидке. <a href="#poe">→ 05</a></li>
+      <li>PCNT в ESP32-S3: 4 блоки по 2 канали, 16-бітний лічильник. Glitch-фільтр — щонайбільше ≈12,8&nbsp;мкс, брязкіт він не прибирає. <a href="#ideas">→ 04</a></li>
+      <li>Оберти: Δ / (4 × PPR) у режимі X4. 102&nbsp;400 відліків за 100&nbsp;мс при 1024 PPR — це 15&nbsp;000 об/хв, а не 60&nbsp;000. <a href="#poe">→ 05</a></li>
+    </ol>
+  </aside>
+
+  <!-- ============================================================ 03 warm-up -->
+  <section class="hs" id="warmup">
+    <h2><span class="n">03</span> Розминка: згадаймо</h2>
+    <div class="quiz" data-mode="warmup" data-from="auto" data-n="3"></div>
+  </section>
+
+  <!-- ============================================================ 04 ideas -->
+  <section class="hs" id="ideas">
+    <h2><span class="n">04</span> Головні ідеї</h2>
+
+    <article class="idea">
+      <h3>Три види енкодерів</h3>
+      <ul>
+        <li><b>Контактний</b> (наш KY-040): пружинні контакти ковзають по диску з вирізами. Дешевий, але контакти брязкотять і зношуються. У KY-040 контакт, що замкнувся, з'єднує вивід із загальним виводом C (на GND), тож замкнений контакт дає <b>LOW</b>, а розімкнений — HIGH через підтяжку 10&nbsp;кОм на модулі<sup class="cite" data-fact="ky040-module"></sup>. У LMS навпаки: «у вирізі LOW, на провідному — HIGH»<sup class="cite" data-fact="lms-err-3-6-levels"></sup>.</li>
+        <li><b>Оптичний</b>: диск із сотнями чи тисячами прорізів між світлодіодом і фотодіодами. Брязкоту немає, частоти — десятки кілогерц. Часто є третій канал Z (індекс) — один імпульс на оберт.</li>
+        <li><b>Магнітний</b>: магніт на валу і датчики Холла чи магніторезистивні під кутом 90°. Не боїться пилу, контактів немає.</li>
+      </ul>
+      <p class="key"><b>Головне</b>Будь-який з них видає ті самі фази A і B. Код для декодування однаковий; відрізняються частоти і брязкіт.</p>
+    </article>
+
+    <article class="idea">
+      <h3>Квадратура: дві фази, чотири стани</h3>
+      <p>Дві фази зсунуті на 90°, тож у кожен момент вони утворюють один із чотирьох станів AB. За годинниковою стрілкою (A випереджає) стани йдуть так: <code>00 → 10 → 11 → 01 → 00</code>, проти — у зворотному порядку. Між двома сусідніми станами змінюється <b>лише одна</b> фаза: це код Грея. Повний обхід чотирьох станів — один цикл, тобто одна мітка диска.</p>
+      <p>LMS пише, що «A має період в один оберт». Ні: період A — одна мітка. У KY-040 20 циклів на оберт, в оптичного на 1024 мітки — 1024<sup class="cite" data-fact="lms-err-3-6-period"></sup>.</p>
+      <div class="tbl-wrap"><table class="tbl-modes">
+        <thead><tr><th>Режим</th><th>Що рахує</th><th>Відліків на цикл</th><th>KY-040, на оберт</th><th>1024 PPR, на оберт</th></tr></thead>
+        <tbody>
+          <tr><td class="n">X1</td><td>один фронт A (наприклад, наростаючий)</td><td class="n">1</td><td class="n">20</td><td class="n">1024</td></tr>
+          <tr><td class="n">X2</td><td>обидва фронти A</td><td class="n">2</td><td class="n">40</td><td class="n">2048</td></tr>
+          <tr><td class="n">X4</td><td>обидва фронти A і обидва фронти B</td><td class="n">4</td><td class="n">80</td><td class="n">4096</td></tr>
+        </tbody>
+      </table></div>
+      <p>LMS описує X2 як «фронти A і B окремо». Фронти обох фаз — це вже X4; X2 — лише фронти однієї фази<sup class="cite" data-fact="quad-x1x2x4"></sup><sup class="cite" data-fact="lms-err-3-6-x2"></sup>. PPR (pulses per revolution) — циклів на оберт; X4 множить роздільність на 4, а не кількість міток.</p>
+      <p class="key"><b>Головне</b>KY-040 у режимі X4 дає 4 відліки на клацання. Позиція в клацаннях = відліки / 4.</p>
+    </article>
+
+    <article class="idea" id="tt">
+      <h3>Напрям: таблиця переходів проти «фронт A + рівень B»</h3>
+      <p>LMS дає три алгоритми. <b>Перший</b>: на наростаючому фронті A прочитати B (B = 0 → +1, B = 1 → −1). Він простий, але рахує лише X1, і кожен зайвий фронт від брязкоту дає ще один відлік у тому самому напрямку. <b>Другий</b> — таблиця переходів: зберігаємо старий стан, склеюємо з новим у 4-бітне число <code>(старий &lt;&lt; 2) | новий</code> і беремо з таблиці +1, −1, 0 чи «неможливо» (змінилися обидві фази одразу).</p>
+      <div class="panel">
+        <div class="ph"><h3>Декодер на таблиці, крок за кроком</h3><span class="small">стан = (A &lt;&lt; 1) | B, як у LMS</span></div>
+        <div class="pb">
+          <div class="seg-row">
+            <div class="seg" role="group" aria-label="Послідовність станів" id="tt-seq-sel">
+              <button type="button" data-s="cw" aria-pressed="true">клацання ⟳</button>
+              <button type="button" data-s="ccw" aria-pressed="false">клацання ⟲</button>
+              <button type="button" data-s="bounce" aria-pressed="false">брязкіт на A</button>
+              <button type="button" data-s="skip" aria-pressed="false">пропущені стани</button>
+            </div>
+          </div>
+          <div class="tt-seq" id="tt-seq" aria-label="Послідовність станів AB"></div>
+          <div class="tt-wrap">
+            <div class="tbl-wrap"><table class="tt" id="tt-tbl" aria-label="Таблиця переходів: рядок — старий стан AB, стовпець — новий"></table></div>
+            <div>
+              <div class="btn-row">
+                <button type="button" class="btn" id="tt-step">Крок →</button>
+                <button type="button" class="btn ghost" id="tt-all">Усе</button>
+                <button type="button" class="btn ghost" id="tt-reset">Спочатку</button>
+              </div>
+              <p class="tt-log" id="tt-log" aria-live="polite"></p>
+              <div class="cnt">
+                <div><span>Таблиця, відліки</span><b id="tt-c">0</b></div>
+                <div><span>Таблиця, клацань (÷4)</span><b id="tt-d">0</b></div>
+                <div id="tt-a1c"><span>«Фронт A + рівень B», клацань</span><b id="tt-a1">0</b></div>
+                <div><span>Відкинуто «неможливих»</span><b id="tt-x">0</b></div>
+              </div>
+            </div>
+          </div>
+          <p class="small" id="tt-note"></p>
+        </div>
+      </div>
+      <p>Чому брязкіт не шкодить таблиці: поки B стоїть, а A тремтить між 0 і 1, переходи чергуються, +1, −1, +1, −1, і сума повертається до справжньої<sup class="cite" data-fact="quad-bounce-cancel"></sup>. Так само працює апаратний X4: PCNT рахує кожен фронт, і тремтіння однієї фази скорочується. А «неможливий» перехід означає, що ви пропустили стан: опитуєте надто рідко або обидві фази змінилися між двома читаннями. Таблиця такий крок просто відкидає, і він губиться.</p>
+      <p class="key"><b>Головне</b>Таблиця переходів і X4 переживають брязкіт на одній фазі. Алгоритм «фронт A + рівень B» — ні: йому потрібен debounce.</p>
+    </article>
+
+    <article class="idea">
+      <h3>Брязкіт і RC-фільтр</h3>
+      <p>Контакт, що замикається, кілька разів відскакує. Bourns для свого енкодера PEC11R дає брязкіт до 2&nbsp;мс на 15&nbsp;об/хв і радить фільтр: 10&nbsp;кОм підтяжки, 10&nbsp;кОм послідовно і 10&nbsp;нФ на кожен канал<sup class="cite" data-fact="pec11r-bounce"></sup><sup class="cite" data-fact="pec11r-filter"></sup>. Окремі відскоки тривають мікросекунди, тому «частота брязкоту 100–500&nbsp;Гц» з LMS не має сенсу: брязкіт — це пачка коротких імпульсів, а не синусоїда<sup class="cite" data-fact="lms-err-3-6-bounce-freq"></sup>.</p>
+      <p>RC-фільтр нижніх частот (резистор підтяжки + конденсатор на GND) не дає напрузі на вході стрибати швидше, ніж за τ = R·C. Частота зрізу:</p>
+      <p class="formula">f<sub>зр</sub> = 1 / (2π·R·C)</p>
+      <p>Для 10&nbsp;кОм і 0,1&nbsp;мкФ: τ = 1&nbsp;мс, f<sub>зр</sub> = 1 / (2π · 10<sup>4</sup> · 10<sup>−7</sup>) ≈ <b>159&nbsp;Гц</b><sup class="cite" data-fact="rc-lowpass-fc"></sup>. LMS пише ≈1,6&nbsp;кГц, у 10 разів більше<sup class="cite" data-fact="lms-err-3-6-fc"></sup>. І ще: «сигнали вище 1,6&nbsp;кГц проходять, нижче 100&nbsp;Гц фільтруються» — це опис фільтра <b>верхніх</b> частот. Наш фільтр навпаки: пропускає повільні кроки енкодера і гасить короткі відскоки<sup class="cite" data-fact="lms-err-3-6-lowpass"></sup>.</p>
+      <p><b>Програмний debounce</b> з LMS — «прийняти зміну, якщо пройшло 20&nbsp;мс з попередньої». Для кнопки це нормально, для енкодера — ні: на швидкому повороті (KY-040, 3 об/с) фази змінюються кожні ≈4&nbsp;мс, і блокування на 20&nbsp;мс з'їсть справжні кроки<sup class="cite" data-fact="lms-err-3-6-lockout"></sup>. Енкодеру краще таблиця переходів або X4.</p>
+      <p class="key"><b>Головне</b>Фільтр нижніх частот: f<sub>зр</sub> = 1/(2πRC). Затримка фільтра має бути набагато меншою за чверть циклу на найбільшій швидкості.</p>
+    </article>
+
+    <article class="idea">
+      <h3>PCNT: лічильник, який працює без процесора</h3>
+      <p>Оптичний енкодер на 1024 PPR у режимі X4 на 100&nbsp;об/с дає 1024 × 4 × 100 = 409&nbsp;600 фронтів за секунду. Переривання на кожен фронт з'їло б процесор. Тут LMS має рацію: для цього є апаратний лічильник імпульсів <b>PCNT</b>. Він рахує сам, а програма лише читає число, наприклад раз на 100&nbsp;мс.</p>
+      <p>В ESP32-S3 PCNT має <b>4 блоки</b> (units) по 2 канали, лічильник 16-бітний зі знаком<sup class="cite" data-fact="s3-pcnt-units"></sup>. «8 блоків» з LMS — це класичний ESP32<sup class="cite" data-fact="lms-err-3-6-units"></sup>. Кожен канал має вхід фронту і вхід рівня: фронт каже «рахуй», рівень каже, чи інвертувати напрям. X4 на одному блоці — два канали: канал 0 (фронт A, рівень B) і канал 1 (фронт B, рівень A)<sup class="cite" data-fact="idf-pcnt-api"></sup>.</p>
+      <pre class="code"><code>pcnt_chan_config_t a_cfg = {.edge_gpio_num = ENC_CLK, .level_gpio_num = ENC_DT};
+pcnt_chan_config_t b_cfg = {.edge_gpio_num = ENC_DT, .level_gpio_num = ENC_CLK};
+pcnt_new_channel(unit, &amp;a_cfg, &amp;ch_a);   // спершу створити обидва канали…
+pcnt_new_channel(unit, &amp;b_cfg, &amp;ch_b);
+pcnt_channel_set_edge_action(ch_a, PCNT_CHANNEL_EDGE_ACTION_DECREASE, PCNT_CHANNEL_EDGE_ACTION_INCREASE);
+pcnt_channel_set_level_action(ch_a, PCNT_CHANNEL_LEVEL_ACTION_KEEP, PCNT_CHANNEL_LEVEL_ACTION_INVERSE);
+// …і лише потім налаштовувати; для ch_b — INCREASE/DECREASE і KEEP/INVERSE</code></pre>
+      <p>У коді LMS перший <code>pcnt_channel_set_edge_action()</code> викликано для <code>pcnt_channel_1</code>, якого ще не створено. Функція перевіряє дескриптор, повертає <code>ESP_ERR_INVALID_ARG</code>, і <code>ESP_ERROR_CHECK</code> перезавантажує плату<sup class="cite" data-fact="lms-err-3-6-channel"></sup>.</p>
+      <p><b>Glitch-фільтр PCNT</b> відкидає імпульси, коротші за <code>max_glitch_ns</code>. Але в S3 це щонайбільше 1023 такти APB: при 80&nbsp;МГц ≈12,8&nbsp;мкс. Драйвер перераховує наносекунди в такти, і більше значення поверне <code>ESP_ERR_INVALID_ARG</code> («glitch width out of range»)<sup class="cite" data-fact="idf-pcnt-glitch-max"></sup>. Від мілісекундного брязкоту це не рятує: фільтр знімає голки й наводки, а брязкіт гасить X4 (і, якщо треба, RC)<sup class="cite" data-fact="lms-err-3-6-glitch"></sup>.</p>
+      <p><b>Межі й переповнення.</b> Лічильник має межі <code>low_limit</code> &lt; 0 &lt; <code>high_limit</code> у межах 16 біт; дійшовши до межі, він сам скидається в 0. Прапорець <code>accum_count</code> додає втрачене до результату, але лише якщо межі додано як watch points<sup class="cite" data-fact="idf-pcnt-limits"></sup>. Колбек <code>on_reach</code> виконується в перериванні: жодних блокувальних викликів, лише функції <code>…FromISR</code>. <code>ESP_LOGI</code> і <code>gpio_set_level</code> всередині колбека з прикладу LMS — погана ідея для логу: передайте подію в задачу через чергу<sup class="cite" data-fact="idf-pcnt-isr"></sup><sup class="cite" data-fact="lms-err-3-6-isr-log"></sup>.</p>
+      <p class="key"><b>Головне</b>PCNT X4 = 2 канали одного блоку. Спершу <code>pcnt_new_channel()</code> для обох, потім дії. Glitch-фільтр — до ≈12,8&nbsp;мкс, не для брязкоту.</p>
+    </article>
+
+    <details class="more">
+      <summary>Детальніше: звідки, можливо, взялися 1,6&nbsp;кГц</summary>
+      <p>Фільтр, який радить Bourns, — 10&nbsp;кОм і 10&nbsp;нФ (0,01&nbsp;мкФ), а не 0,1&nbsp;мкФ<sup class="cite" data-fact="pec11r-filter"></sup>. Для нього 1/(2π · 10&nbsp;кОм · 10&nbsp;нФ) ≈ 1,6&nbsp;кГц. Схоже, у LMS змішали два варіанти: конденсатор від одного, частоту від іншого. Обидва робочі: 10&nbsp;нФ для швидших енкодерів (τ ≈ 0,1–0,2&nbsp;мс), 0,1&nbsp;мкФ для ручки, яку крутять рукою.</p>
+      <p>Чому в Bourns є ще й послідовний резистор: без нього конденсатор щоразу розряджається напряму через контакт. Струм розряду обмежує лише опір контакту, а кожен відскок одразу тягне вхід у 0. Послідовні 10&nbsp;кОм роблять розряд теж плавним.</p>
+    </details>
+    <details class="more">
+      <summary>Для допитливих: вхід без гістерезису і повільний фронт</summary>
+      <p>Після RC-фільтра фронт пологий: напруга довго йде через зону між 0,25 і 0,75·VDD, де рівень входу не визначений<sup class="cite" data-fact="s3-vil"></sup><sup class="cite" data-fact="s3-vih"></sup>. Гістерезису для входів ESP32-S3 документи не наводять<sup class="cite" data-fact="s3-no-input-hysteresis-spec"></sup>, тож шум на такому фронті може дати кілька зайвих переходів. Для X4 і таблиці це знову лише пари +1/−1, а от алгоритму «фронт A + рівень B» вони шкодять.</p>
+    </details>
+  </section>
+
+  <!-- ============================================================ 05 POE -->
+  <section class="hs" id="poe">
+    <h2><span class="n">05</span> Спрогнозуйте → перевірте → поясніть</h2>
+
+    <div class="predict" data-ok="1" data-gate="w-rc"
+         data-why="f = 1 / (2π · 10 000 · 0,000 000 1) = 1 / 0,006 28 ≈ 159 Гц. 1,6 кГц вийшло б з конденсатором 10 нФ — у 10 разів меншим.">
+      <span class="tag">Спрогнозуйте</span>
+      <p>Підтяжка 10&nbsp;кОм і конденсатор 0,1&nbsp;мкФ на GND. Яка частота зрізу фільтра?</p>
+      <div class="opts">
+        <button class="opt">≈ 1,6&nbsp;кГц</button>
+        <button class="opt">≈ 159&nbsp;Гц</button>
+        <button class="opt">≈ 16&nbsp;Гц</button>
+      </div>
+      <div class="fb" aria-live="polite"></div>
+    </div>
+    <div class="gated panel wide" id="w-rc">
+      <div class="ph"><h3>Брязкіт проти RC-фільтра</h3><span class="small">модель: контакт на GND, підтяжка R, конденсатор C</span></div>
+      <div class="pb">
+        <div class="calc">
+          <label>R підтяжки <select id="rc-r"><option value="1000">1 кОм</option><option value="4700">4,7 кОм</option><option value="10000" selected>10 кОм (KY-040)</option><option value="47000">47 кОм</option></select></label>
+          <label>C на GND <select id="rc-c"><option value="0">без конденсатора</option><option value="1e-8">10 нФ (103)</option><option value="1e-7" selected>0,1 мкФ (104)</option><option value="1e-6">1 мкФ</option></select></label>
+          <label>Швидкість ручки <select id="rc-n"><option value="1">1 об/с</option><option value="3" selected>3 об/с (швидко)</option><option value="6">6 об/с (рвучко)</option></select></label>
+        </div>
+        <svg id="rc-svg" viewBox="0 0 360 200" role="img" aria-label="Два графіки за 12 мілісекунд: зверху стан контакту з брязкотом при замиканні й розмиканні, знизу напруга на вході після RC-фільтра з пунктирною лінією порогу половини живлення. Позначки — переходи, які побачить вхід."></svg>
+        <div class="cnt" aria-live="polite">
+          <div><span>τ = R·C</span><b id="rc-tau">–</b></div>
+          <div><span>f<sub>зр</sub> = 1/(2πRC)</span><b id="rc-fc">–</b></div>
+          <div id="rc-ec"><span>Переходів на вході: без фільтра → з фільтром</span><b id="rc-e">–</b></div>
+          <div id="rc-sc"><span>Чверть циклу на цій швидкості / затримка</span><b id="rc-s">–</b></div>
+        </div>
+        <p class="small" id="rc-note"></p>
+        <p class="small">Брязкіт тут вигаданий, але правдоподібний: відскоки по 0,1–0,3&nbsp;мс протягом ≈1&nbsp;мс, як у даташиті PEC11R (до 2&nbsp;мс)<sup class="cite" data-fact="pec11r-bounce"></sup>. Поріг взято на половині живлення: гістерезису вхід S3 не гарантує. Затримка — час, за який вхід доходить до 0,75·VDD, τ·ln&nbsp;4<sup class="cite" data-fact="rc-threshold-time"></sup>.</p>
+      </div>
+    </div>
+
+    <div class="predict" data-ok="1" data-gate="w-rpm"
+         data-why="За 100 мс прийшло 102 400 відліків X4. Один оберт — 4 × 1024 = 4096 відліків, тож 102 400 / 4096 = 25 обертів за 0,1 с = 250 об/с = 15 000 об/хв. Формула LMS ділить лише на PPR і завищує вчетверо.">
+      <span class="tag">Спрогнозуйте</span>
+      <p>Енкодер 1024 PPR, PCNT у режимі X4. За 100&nbsp;мс лічильник виріс на 102&nbsp;400. Скільки обертів за хвилину?</p>
+      <div class="opts">
+        <button class="opt">60&nbsp;000 об/хв</button>
+        <button class="opt">15&nbsp;000 об/хв</button>
+        <button class="opt">3750 об/хв</button>
+      </div>
+      <div class="fb" aria-live="polite"></div>
+    </div>
+    <div class="gated panel wide" id="w-rpm">
+      <div class="ph"><h3>Тахометр з відліків</h3><span class="small">об/хв = Δ / (k × PPR) × 60&nbsp;000 / Δt<sub>мс</sub></span></div>
+      <div class="pb">
+        <div class="calc">
+          <label>PPR (циклів на оберт) <input type="number" id="rpm-ppr" value="1024" min="1" inputmode="numeric"></label>
+          <label>Режим <select id="rpm-k"><option value="1">X1</option><option value="2">X2</option><option value="4" selected>X4</option></select></label>
+          <label>Δ відліків <input type="number" id="rpm-d" value="102400" inputmode="numeric"></label>
+          <label>Δt, мс <input type="number" id="rpm-t" value="100" min="1" inputmode="numeric"></label>
+        </div>
+        <div class="cnt" aria-live="polite">
+          <div class="ok"><span>Правильно, об/хв</span><b id="rpm-ok">–</b></div>
+          <div class="bad"><span>Формула LMS (÷ PPR), об/хв</span><b id="rpm-lms">–</b></div>
+          <div><span>Обертів за Δt</span><b id="rpm-rev">–</b></div>
+          <div><span>Фронтів за секунду</span><b id="rpm-eps">–</b></div>
+        </div>
+        <p class="small" id="rpm-note"></p>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============================================================ 06 worked → faded → independent -->
+  <section class="hs" id="example">
+    <h2><span class="n">06</span> Розбираємо приклад: KY-040 у числах</h2>
+    <p>Код для плати — у розділі <a href="#lab">09</a>. Ось його серце: прочитати лічильник і перевести відліки в клацання.</p>
+    <pre class="code"><code>pcnt_unit_get_count(enc, &amp;count);            // відліки X4, зі знаком
+int detent = (count &gt;= 0 ? count + 2 : count - 2) / 4;   // до найближчого клацання</code></pre>
+
+    <span class="tag ex-label">Розібраний приклад</span>
+    <ol class="worked">
+      <li><b>Відліків на оберт:</b> <span class="formula">20 циклів × 4 = 80</span><span class="why">чому 4: X4 рахує обидва фронти A і обидва фронти B; один цикл — одне клацання KY-040.</span></li>
+      <li><b>Частота фази на швидкому повороті 3&nbsp;об/с:</b> <span class="formula">20 × 3 = 60 Гц</span><span class="why">чому так мало: LMS пише про 5–20&nbsp;кГц «на нормальній швидкості». Це про оптичні енкодери на валу мотора; ручка, яку крутять пальцями, дає десятки герц<sup class="cite" data-fact="lms-err-3-6-signal-freq"></sup>. Bourns для PEC11R узагалі нормує до 60&nbsp;об/хв<sup class="cite" data-fact="pec11r-bounce"></sup>.</span></li>
+      <li><b>Чверть циклу — час між фронтами A і B:</b> <span class="formula">1 / (80 × 3) ≈ 4,2 мс</span><span class="why">чому це важливо: затримка RC-фільтра (≈1,4&nbsp;мс для τ = 1&nbsp;мс) має бути помітно меншою, інакше фронти злипнуться і таблиця побачить «неможливий» перехід.</span></li>
+      <li><b>Округлення до клацання:</b> <span class="formula">count = 7 → (7 + 2) / 4 = 2</span><span class="why">чому +2: ціле ділення в C відкидає дробову частину. З +2 тремтіння ±1 відлік біля фіксатора не міняє числа клацань.</span></li>
+    </ol>
+    <span class="tag ex-label">Доробіть самі</span>
+    <ol class="faded">
+      <li><b>Задача:</b> оптичний енкодер на 600 PPR, PCNT у режимі X4.</li>
+      <li>
+        <div class="try" data-ans="2400" data-tol="0.001" data-unit="" data-dec="0">
+          <span class="tag">Ваша черга</span>
+          <p>Скільки відліків на один оберт?</p>
+          <details><summary>Підказка</summary>X4 — чотири відліки на цикл.</details>
+        </div>
+      </li>
+      <li>
+        <div class="try" data-ans="300" data-tol="0.005" data-unit="об/хв" data-dec="0">
+          <span class="tag">Ваша черга</span>
+          <p>За 200&nbsp;мс лічильник виріс на 2400. Скільки обертів за хвилину?</p>
+          <details><summary>Підказка</summary>2400 відліків — це один оберт. Один оберт за 0,2&nbsp;с — це скільки за 60&nbsp;с?</details>
+        </div>
+      </li>
+    </ol>
+    <div class="try" data-ans="12.8" data-tol="0.01" data-unit="мкс" data-dec="1">
+      <span class="tag">Самостійно</span>
+      <h4>Найдовший імпульс, який може відкинути glitch-фільтр PCNT на S3: 1023 такти APB при 80&nbsp;МГц. Скільки це мікросекунд?</h4>
+      <details><summary>Підказка</summary>Один такт 80&nbsp;МГц — 12,5&nbsp;нс. 1023 × 12,5&nbsp;нс = ?</details>
+    </div>
+    <p class="note tip">Висновок: 12,8&nbsp;мкс проти брязкоту до 2&nbsp;мс — різниця у півтори сотні разів. Glitch-фільтр брязкіт не прибере, а X4 і таблиця переходів і не потребують, щоб його прибирали.</p>
+  </section>
+
+  <!-- ============================================================ 07 misconceptions -->
+  <section class="hs" id="mistakes">
+    <h2><span class="n">07</span> Типові помилки</h2>
+    <div class="myths">
+      <div class="myth">
+        <p class="seems">ESP32-S3 має 8 блоків PCNT.</p>
+        <p class="truth">У S3 — 4 блоки по 2 канали<sup class="cite" data-fact="s3-pcnt-units"></sup>. 8 — у класичного ESP32<sup class="cite" data-fact="lms-err-3-6-units"></sup>. На енкодер у X4 іде один блок, тож чотири енкодери — максимум.</p>
+        <p class="test">Розділ 04, «PCNT».</p>
+      </div>
+      <div class="myth">
+        <p class="seems">Glitch-фільтр на 1&nbsp;мкс прибере брязкіт.</p>
+        <p class="truth">Брязкіт триває мілісекунди, а фільтр на S3 — щонайбільше ≈12,8&nbsp;мкс<sup class="cite" data-fact="idf-pcnt-glitch-max"></sup>. Від брязкоту рятує сам режим X4: тремтіння однієї фази дає +1/−1<sup class="cite" data-fact="quad-bounce-cancel"></sup>.</p>
+        <p class="test">Задача «Самостійно» в розділі 06.</p>
+      </div>
+      <div class="myth">
+        <p class="seems">X2 — це фронти A і B.</p>
+        <p class="truth">Фронти обох фаз — це X4 (4 відліки на цикл). X2 — обидва фронти однієї фази<sup class="cite" data-fact="lms-err-3-6-x2"></sup>.</p>
+        <p class="test">Лабораторія вгорі: перемкніть X2 і X4.</p>
+      </div>
+      <div class="myth">
+        <p class="seems">RC 10&nbsp;кОм + 0,1&nbsp;мкФ зрізає на 1,6&nbsp;кГц і пропускає високі частоти.</p>
+        <p class="truth">159&nbsp;Гц, і це фільтр нижніх частот: повільне проходить, швидке гаситься<sup class="cite" data-fact="rc-lowpass-fc"></sup><sup class="cite" data-fact="lms-err-3-6-lowpass"></sup>.</p>
+        <p class="test">Віджет «Брязкіт проти RC-фільтра» в розділі 05.</p>
+      </div>
+      <div class="myth">
+        <p class="seems">об/хв = Δ / PPR × 60&nbsp;000 / Δt, і в режимі X4 теж.</p>
+        <p class="truth">У X4 на оберт припадає 4 × PPR відліків. Без цього множника тахометр бреше вчетверо: 60&nbsp;000 замість 15&nbsp;000 об/хв<sup class="cite" data-fact="lms-err-3-6-rpm"></sup>.</p>
+        <p class="test">«Тахометр з відліків» у розділі 05.</p>
+      </div>
+    </div>
+    <!-- «Знайди несправність»: the section 08 bench + the firmware, exactly one fault per case (Study.hunt, script below) -->
+    <div class="hunt" id="hunt-enc"></div>
+  </section>
+
+  <!-- ============================================================ 08 circuit -->
+  <section class="hs" id="circuit">
+    <h2><span class="n">08</span> Схема і макетка</h2>
+    <p>KY-040 живимо від 3V3 плати, не від 5&nbsp;В: на модулі підтяжки CLK і DT ідуть від виводу «+», тож із 5&nbsp;В на GPIO прийшло б 5&nbsp;В, а виводи S3 на це не розраховані<sup class="cite" data-fact="s3-not-5v-tolerant"></sup>. CLK → GPIO5, DT → GPIO6, SW → GPIO7. На SW підтяжки на модулі немає<sup class="cite" data-fact="ky040-module"></sup>: вмикаємо внутрішню, 45&nbsp;кОм<sup class="cite" data-fact="s3-pullup"></sup>.</p>
+    <figure class="dual wide" id="dual-enc" data-nets="v33=3V3 → «+»; gnd=GND; clk=GPIO5 · CLK; dt=GPIO6 · DT; sw=GPIO7 · SW">
+      <div class="view" data-view="sch">
+        <svg viewBox="0 0 400 330" role="img" aria-label="Схема: плата U1 ESP32-S3 ліворуч, модуль KY-040 праворуч у пунктирній рамці. GPIO5 з'єднано з CLK: від нього резистор R2 10 кОм до 3V3 і контакт A енкодера до загального виводу C. GPIO6 з'єднано з DT: резистор R3 10 кОм до 3V3 і контакт B до C. GPIO7 з'єднано з SW: кнопка до C, підтяжки на модулі немає. Загальний вивід C і GND плати — на землі.">
+          <rect class="sch-w" x="6" y="28" width="62" height="292" rx="3"/>
+          <text class="sch-ref" x="6" y="18">U1 · ESP32-S3</text>
+          <rect x="150" y="14" width="244" height="310" rx="8" fill="none" stroke="var(--line-strong)" stroke-dasharray="6 5"/>
+          <text class="sch-ref" x="386" y="34" text-anchor="end">KY-040</text>
+          <use class="sch-sym net-3v3" data-net="v33" href="#mcu-pin" x="88" y="70" transform="rotate(180 88 70)"/>
+          <text class="sch-pin net-3v3" data-net="v33" x="60" y="75" text-anchor="end">3V3</text>
+          <use class="sch-sym net-sig" data-net="clk" href="#mcu-pin" x="88" y="120" transform="rotate(180 88 120)"/>
+          <text class="sch-pin net-sig" data-net="clk" x="60" y="125" text-anchor="end">GPIO5</text>
+          <use class="sch-sym net-sig2" data-net="dt" href="#mcu-pin" x="88" y="210" transform="rotate(180 88 210)"/>
+          <text class="sch-pin net-sig2" data-net="dt" x="60" y="215" text-anchor="end">GPIO6</text>
+          <use class="sch-sym net-sig3" data-net="sw" href="#mcu-pin" x="88" y="262" transform="rotate(180 88 262)"/>
+          <text class="sch-pin net-sig3" data-net="sw" x="60" y="267" text-anchor="end">GPIO7</text>
+          <use class="sch-sym net-gnd" data-net="gnd" href="#mcu-pin" x="88" y="306" transform="rotate(180 88 306)"/>
+          <text class="sch-pin net-gnd" data-net="gnd" x="60" y="311" text-anchor="end">GND</text>
+          <!-- 3V3: the board pin feeds the module «+»; the pull-ups hang from flags of the same net -->
+          <path class="sch-w net-3v3" data-net="v33" d="M88 70H118"/>
+          <use class="sch-sym net-3v3" data-net="v33" href="#vcc" x="118" y="70"/>
+          <text class="sch-pin net-3v3" data-net="v33" x="118" y="48" text-anchor="middle">3V3</text>
+          <!-- CLK -->
+          <path class="sch-w net-sig" data-net="clk" d="M88 120H290"/>
+          <text class="sch-pin net-sig" data-net="clk" x="156" y="114">CLK</text>
+          <use class="sch-sym net-3v3" data-net="v33" href="#vcc" x="210" y="60"/>
+          <text class="sch-pin net-3v3" data-net="v33" x="210" y="38" text-anchor="middle">3V3</text>
+          <use class="sch-sym" href="#res" x="210" y="60" transform="rotate(90 210 60)"/>
+          <text class="sch-ref" x="222" y="86">R2</text><text class="sch-val" x="222" y="101">10 кОм</text>
+          <use class="sch-sym net-sig" data-net="clk" href="#dot" x="210" y="120"/>
+          <use class="sch-sym" href="#sw" x="290" y="120"/>
+          <text class="sch-ref" x="320" y="102" text-anchor="middle">A</text>
+          <!-- DT -->
+          <path class="sch-w net-sig2" data-net="dt" d="M88 210H290"/>
+          <text class="sch-pin net-sig2" data-net="dt" x="156" y="204">DT</text>
+          <use class="sch-sym net-3v3" data-net="v33" href="#vcc" x="250" y="150"/>
+          <text class="sch-pin net-3v3" data-net="v33" x="250" y="132" text-anchor="middle">3V3</text>
+          <use class="sch-sym" href="#res" x="250" y="150" transform="rotate(90 250 150)"/>
+          <text class="sch-ref" x="262" y="176">R3</text><text class="sch-val" x="262" y="191">10 кОм</text>
+          <use class="sch-sym net-sig2" data-net="dt" href="#dot" x="250" y="210"/>
+          <use class="sch-sym" href="#sw" x="290" y="210"/>
+          <text class="sch-ref" x="320" y="192" text-anchor="middle">B</text>
+          <!-- SW: no pull-up on the module -->
+          <path class="sch-w net-sig3" data-net="sw" d="M88 262H290"/>
+          <text class="sch-pin net-sig3" data-net="sw" x="156" y="256">SW</text>
+          <use class="sch-sym" href="#btn" x="290" y="262"/>
+          <text class="sch-val" x="160" y="284">підтяжки немає → внутрішня</text>
+          <!-- common C to GND -->
+          <path class="sch-w net-gnd" data-net="gnd" d="M350 120H370V300"/>
+          <path class="sch-w net-gnd" data-net="gnd" d="M350 210H370M350 262H370"/>
+          <use class="sch-sym net-gnd" data-net="gnd" href="#dot" x="370" y="210"/>
+          <use class="sch-sym net-gnd" data-net="gnd" href="#dot" x="370" y="262"/>
+          <text class="sch-ref" x="380" y="160">C</text>
+          <use class="sch-sym net-gnd" data-net="gnd" href="#gnd" x="370" y="300"/>
+          <path class="sch-w net-gnd" data-net="gnd" d="M88 306H118"/>
+          <use class="sch-sym net-gnd" data-net="gnd" href="#gnd" x="118" y="306"/>
+        </svg>
+      </div>
+      <div class="view" data-view="bb">
+        <svg id="bb-enc" class="kit-bench bb-enc" viewBox="0 0 1700 900" role="img" aria-label="Макетка: плата YD-ESP32-S3, ліва гребінка в ряду i зі стовпчика 28 (3V3 у 28, GPIO5 у 32, GPIO6 у 33, GPIO7 у 34, GND у 49). Модуль KY-040 лежить на макетці ліворуч, гребінкою в ряду f: CLK у стовпчику 14, DT у 15, SW у 16, плюс у 17, GND у 18. Жовтий дріт від g14 по ряду g до стовпчика 24, униз під нижні шини і вгору в j32 (GPIO5); синій від h15 через стовпчик 23 до j33 (GPIO6); зелений від i16 через стовпчик 22 до j34 (GPIO7). Помаранчеві дроти з'єднують j17 (плюс модуля) і j28 (3V3 плати) через нижню шину плюс. Чорний дріт від j18 (GND модуля) під усіма іншими до j49 (GND плати)."></svg>
+      </div>
+      <figcaption>Наведіть або торкніться дроту: той самий вузол підсвітиться на обох видах.</figcaption>
+    </figure>
+    <div class="dual-ctl">
+      <div class="btn-row">
+        <button type="button" class="btn" id="bb-ccw">⟲ клацання</button>
+        <button type="button" class="btn" id="bb-cw">клацання ⟳</button>
+        <button type="button" class="btn ghost" id="bb-sw" aria-pressed="false">Натиснути SW</button>
+      </div>
+      <span class="isr-badge" id="bb-badge" aria-live="polite">CLK 1 · DT 1 · SW 1 · клацань 0</span>
+    </div>
+    <p class="small">Модуль KY-040 лежить на макетці гребінкою в ряду f, плата займає ряди b–i, тож до її виводів дістаємося лише через ряд j. Шина «+» внизу стає шиною 3V3; 5&nbsp;В на ній немає. Дроти сигналів обходять один одного вкладеними петлями, тому не перетинаються. Від GPIO26–37 на N16R8 тримайтеся подалі: це flash і PSRAM<sup class="cite" data-fact="s3-flash-pins"></sup><sup class="cite" data-fact="s3-octal-pins"></sup>.</p>
+  </section>
+
+  <!-- ============================================================ 09 practice (no homework in the LMS) -->
+  <section class="hs" id="lab">
+    <h2><span class="n">09</span> Практика: KY-040 на PCNT</h2>
+    <p>Домашнього завдання до уроку LMS не передбачає. Нижче — коротка прошивка для заняття або для себе: PCNT у режимі X4 рахує KY-040, програма друкує клацання і напрям, кнопка SW скидає лічильник у нуль. Повніший приклад із енкодером, який керує серво, — у міні-проєкті <a href="https://github.com/grok-rs/platformio-projects/tree/main/esp32-s3-encoder-servo">esp32-s3-encoder-servo</a>.</p>
+    <div class="note"><b>Стан коду.</b> Прошивку нижче ми зібрали в PlatformIO (ESP-IDF 6.1, <code>pio run</code>) без жодного попередження, але на платі <b>не запускали</b>, тобто зібрано, не прошито. Окремого проєкту в репозиторії під неї немає. Якщо щось не збереться або поведеться дивно, напишіть в «Обговоренні».</div>
+    <ol>
+      <li>Зберіть схему розділу 08. <b>Прогноз:</b> що надрукує Serial після одного повного оберту за годинниковою? А після оберту назад?</li>
+      <li>Створіть проєкт ESP-IDF у PlatformIO, як <code>esp32-s3-adc-cali</code> з уроку 3.2: у <code>src/CMakeLists.txt</code> — <code>REQUIRES esp_driver_pcnt esp_driver_gpio</code>. Вставте <code>main.c</code>, <code>pio run -t upload &amp;&amp; pio device monitor</code>.</li>
+      <li>Покрутіть повільно, потім рвучко. Чи збігається кількість клацань з тим, що ви відчули пальцями?</li>
+      <li>Заповніть таблицю нижче. Якщо напрям «навпаки», поміняйте місцями <code>ENC_CLK</code> і <code>ENC_DT</code>.</li>
+      <li>Опційно: поставте <code>GLITCH_NS 20000</code> і подивіться, що скаже драйвер.</li>
+    </ol>
+    <details class="more">
+      <summary>Код: src/main.c (ESP-IDF 6.1)</summary>
+<pre class="code"><code>#include &lt;stdio.h&gt;
+#include "driver/gpio.h"
+#include "driver/pulse_cnt.h"
+#include "esp_err.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/task.h"
+
+// Урок 3.6, практика: енкодер KY-040 на апаратному лічильнику PCNT.
+// CLK (фаза A) — GPIO5, DT (фаза B) — GPIO6, SW (кнопка на GND) — GPIO7.
+#define ENC_CLK    5
+#define ENC_DT     6
+#define ENC_SW     7
+#define PER_DETENT 4      // KY-040: одне клацання = повний цикл A/B = 4 відліки X4
+#define GLITCH_NS  10000  // 10 мкс; більше S3 не вміє (1023 такти APB ≈ 12,8 мкс)
+
+static pcnt_unit_handle_t encoder_init(void) {
+    pcnt_unit_config_t unit_cfg = {
+        .low_limit = -32000,   // 16-бітний лічильник; межі кратні 4,
+        .high_limit = 32000,   // тож скидання в 0 на межі не зсуває клацань
+    };
+    pcnt_unit_handle_t unit;
+    ESP_ERROR_CHECK(pcnt_new_unit(&amp;unit_cfg, &amp;unit));
+    pcnt_glitch_filter_config_t filt = {.max_glitch_ns = GLITCH_NS};
+    ESP_ERROR_CHECK(pcnt_unit_set_glitch_filter(unit, &amp;filt));  // ріже лише голки, не брязкіт
+
+    // Спершу створюємо ОБИДВА канали, потім налаштовуємо їх (у LMS навпаки).
+    pcnt_chan_config_t a_cfg = {.edge_gpio_num = ENC_CLK, .level_gpio_num = ENC_DT};
+    pcnt_chan_config_t b_cfg = {.edge_gpio_num = ENC_DT, .level_gpio_num = ENC_CLK};
+    pcnt_channel_handle_t ch_a, ch_b;
+    ESP_ERROR_CHECK(pcnt_new_channel(unit, &amp;a_cfg, &amp;ch_a));
+    ESP_ERROR_CHECK(pcnt_new_channel(unit, &amp;b_cfg, &amp;ch_b));
+
+    // Канал A: фронт CLK → −1, спад → +1; коли DT = 0, напрям інвертується.
+    ESP_ERROR_CHECK(pcnt_channel_set_edge_action(ch_a, PCNT_CHANNEL_EDGE_ACTION_DECREASE, PCNT_CHANNEL_EDGE_ACTION_INCREASE));
+    ESP_ERROR_CHECK(pcnt_channel_set_level_action(ch_a, PCNT_CHANNEL_LEVEL_ACTION_KEEP, PCNT_CHANNEL_LEVEL_ACTION_INVERSE));
+    // Канал B: фронт DT → +1, спад → −1; коли CLK = 0, напрям інвертується.
+    ESP_ERROR_CHECK(pcnt_channel_set_edge_action(ch_b, PCNT_CHANNEL_EDGE_ACTION_INCREASE, PCNT_CHANNEL_EDGE_ACTION_DECREASE));
+    ESP_ERROR_CHECK(pcnt_channel_set_level_action(ch_b, PCNT_CHANNEL_LEVEL_ACTION_KEEP, PCNT_CHANNEL_LEVEL_ACTION_INVERSE));
+
+    // На модулі вже є 10 кОм на CLK і DT; внутрішні 45 кОм паралельно не завадять.
+    ESP_ERROR_CHECK(gpio_pullup_en(ENC_CLK));
+    ESP_ERROR_CHECK(gpio_pullup_en(ENC_DT));
+
+    ESP_ERROR_CHECK(pcnt_unit_enable(unit));
+    ESP_ERROR_CHECK(pcnt_unit_clear_count(unit));
+    ESP_ERROR_CHECK(pcnt_unit_start(unit));
+    return unit;
+}
+
+void app_main(void) {
+    pcnt_unit_handle_t enc = encoder_init();
+    gpio_config_t sw = {
+        .pin_bit_mask = 1ULL &lt;&lt; ENC_SW,
+        .mode = GPIO_MODE_INPUT,
+        .pull_up_en = GPIO_PULLUP_ENABLE,  // на SW підтяжки на модулі немає
+    };
+    ESP_ERROR_CHECK(gpio_config(&amp;sw));
+    printf("KY-040: CLK GPIO%d, DT GPIO%d, SW GPIO%d, PCNT X4\n", ENC_CLK, ENC_DT, ENC_SW);
+
+    int last = 0, sw_was = 1;
+    while (1) {
+        int count = 0;
+        ESP_ERROR_CHECK(pcnt_unit_get_count(enc, &amp;count));
+        // Округлюємо до найближчого клацання: тремтіння ±1 відлік біля фіксатора не видно.
+        int detent = (count &gt;= 0 ? count + PER_DETENT / 2 : count - PER_DETENT / 2) / PER_DETENT;
+        if (detent != last) {
+            printf("клацання %4d  %s  (відліків X4: %d)\n", detent,
+                   detent &gt; last ? "за годинниковою" : "проти годинникової", count);
+            last = detent;
+        }
+        int sw_now = gpio_get_level(ENC_SW);
+        if (sw_was == 1 &amp;&amp; sw_now == 0) {  // натиснули; зайве скидання від брязкоту нічого не зламає
+            ESP_ERROR_CHECK(pcnt_unit_clear_count(enc));
+            last = 0;
+            printf("SW: нуль\n");
+        }
+        sw_was = sw_now;
+        vTaskDelay(pdMS_TO_TICKS(10));
+    }
+}</code></pre>
+      <p class="small"><code>src/CMakeLists.txt</code>: <code>idf_component_register(SRCS "main.c" REQUIRES esp_driver_pcnt esp_driver_gpio)</code>. <code>platformio.ini</code>, <code>CMakeLists.txt</code> і <code>sdkconfig.defaults</code> — як у <a href="https://github.com/grok-rs/platformio-projects/tree/main/esp32-s3-adc-cali">esp32-s3-adc-cali</a>: консоль у нативний USB, тік 1&nbsp;мс. Драйвер PCNT в ESP-IDF 6.1 підтяжок на входи не вмикає<sup class="cite" data-fact="idf-pcnt-no-pullup"></sup>, тому <code>gpio_pullup_en()</code> стоїть після <code>pcnt_new_channel()</code>. Межі ±32&nbsp;000 кратні 4: коли лічильник дійде до межі й скинеться в 0<sup class="cite" data-fact="idf-pcnt-limits"></sup>, клацання не зсунуться.</p>
+    </details>
+    <details class="more">
+      <summary>Очікуваний вигляд виводу (не запис із плати)</summary>
+<pre class="code"><code>KY-040: CLK GPIO5, DT GPIO6, SW GPIO7, PCNT X4
+клацання    1  за годинниковою  (відліків X4: …)
+клацання    0  проти годинникової  (відліків X4: …)
+SW: нуль</code></pre>
+      <p class="small">Чисел відліків ми не вигадуємо: на фіксаторі має бути кратне 4, але що покаже ваш модуль, побачите на платі.</p>
+    </details>
+    <div class="tbl">
+    <table class="measure" data-calc="diff" data-key="3-6-ky040">
+      <caption>Ваша таблиця: KY-040 і PCNT X4</caption>
+      <thead><tr><th>Дія</th><th>Прогноз, відліків X4</th><th>Serial, відліків X4</th><th>Різниця</th><th>Клацань відчули / показав Serial</th></tr></thead>
+      <tbody>
+        <tr><th>1 клацання за год.</th><td data-col="pred"></td><td data-col="meas"></td><td data-col="diff"></td><td data-col="note"></td></tr>
+        <tr><th>1 оберт за год., повільно</th><td data-col="pred"></td><td data-col="meas"></td><td data-col="diff"></td><td data-col="note"></td></tr>
+        <tr><th>1 оберт за год., рвучко</th><td data-col="pred"></td><td data-col="meas"></td><td data-col="diff"></td><td data-col="note"></td></tr>
+        <tr><th>5 обертів туди й 5 назад</th><td data-col="pred"></td><td data-col="meas"></td><td data-col="diff"></td><td data-col="note"></td></tr>
+        <tr><th>10 обертів за год.</th><td data-col="pred"></td><td data-col="meas"></td><td data-col="diff"></td><td data-col="note"></td></tr>
+      </tbody>
+    </table>
+    </div>
+    <p class="small">«Різницю» сайт рахує сам; для рядка «туди й назад» прогноз 0, тож різниці у відсотках не буде, порівняйте очима. Таблиця зберігається лише у вашому браузері.</p>
+    <p><b>Що якщо…</b> замінити PCNT на переривання по CLK з алгоритмом «фронт A + рівень B» і порівняти лічильники на тих самих 10 обертах? Поставити 0,1&nbsp;мкФ на CLK і DT і покрутити рвучко? Підключити другий енкодер на другий блок PCNT?</p>
+  </section>
+
+  <!-- ============================================================ 10 self-check -->
+  <section class="hs" id="check">
+    <h2><span class="n">10</span> Самоперевірка</h2>
+    <div class="quiz" data-src="3-6" data-mode="stepper"></div>
+  </section>
+
+  <!-- ============================================================ 11 cards -->
+  <section class="hs" id="cards">
+    <h2><span class="n">11</span> Картки уроку</h2>
+    <div class="deck-mini" data-deck="3-6" data-n="8"></div>
+  </section>
+
+  <!-- ============================================================ 12 team challenge -->
+  <section class="hs" id="challenge">
+    <h2><span class="n">12</span> Командний виклик</h2>
+    <article class="challenge">
+      <span class="tag">Командний виклик</span>
+      <h3>Сто клацань без помилки</h3>
+      <dl>
+        <dt>Мета</dt><dd>Зробіть на KY-040 меню з 5 пунктів (індекс по колу, SW — вибір) двома способами: переривання по CLK з алгоритмом «фронт A + рівень B» і PCNT X4. Кожен спосіб перевірте на 100 клацаннях повільно і 100 рвучко й порахуйте, скільки разів меню стрибнуло не туди.</dd>
+        <dt>Здати</dt><dd>Дві прошивки, таблиця «спосіб × швидкість × помилок на 100 клацань», 30-секундне відео рвучкого обертання і висновок одним абзацом.</dd>
+        <dt>Ролі</dt><dd><ul><li><b>Збирач</b>: обидві прошивки на тих самих пінах (CLK GPIO5, DT GPIO6, SW GPIO7);</li><li><b>Вимірювач</b>: рахує клацання пальцями і звіряє з Serial, по 100 на кожен варіант;</li><li><b>Доповідач</b>: допис у «Командні виклики» з таблицею;</li><li><b>Скептик</b>: шукає в чужому коді X1 без debounce і перевіряє, що лічильник PCNT ділять на 4.</li></ul></dd>
+        <dt>Критерії</dt><dd><details class="more"><summary>4 критерії по 0–2 бали</summary><p>Кожен 0–2 бали. <b>Обидва способи:</b> 2 — працюють на тих самих пінах, 1 — лише один, 0 — жоден. <b>Виміряно:</b> 2 — по 100 клацань на кожну комбінацію, 1 — менше, 0 — на око. <b>Меню:</b> 2 — індекс іде по колу і SW вибирає, 1 — без кола, 0 — немає. <b>Висновок пояснює, чому:</b> 2 — з посиланням на брязкіт і скорочення +1/−1, 1 — лише «який кращий», 0 — немає.</p></details></dd>
+        <dt>Ускладнення</dt><dd>Додайте на CLK і DT RC-фільтр (10&nbsp;кОм уже на модулі + 0,1&nbsp;мкФ) і повторіть рвучкий тест для способу з перериваннями. Чи зникли помилки і чи не почали губитися кроки?</dd>
+        <dt>Термін</dt><dd>до середи 10:00</dd>
+        <dt>Як здати</dt><dd>GitHub Discussions → «Командні виклики», тема «3.6 Сто клацань без помилки · команда …».</dd>
+      </dl>
+    </article>
+  </section>
+
+  <!-- ============================================================ 13 in the call -->
+  <section class="hs" id="incall">
+    <h2><span class="n">13</span> На занятті</h2>
+    <p>Підготуйте до дзвінка: KY-040 на макетці за схемою розділу 08, проєкт ESP-IDF, який уже збирався, лабораторію вгорі сторінки і обидва віджети розділу 05 пройдені.</p>
+    <h3>План дзвінка</h3>
+    <ol class="callplan">
+      <li><span class="cp-t">0–15 хв</span><span class="cp-a">Збір, розминка, найменш зрозуміле з минулих квитків, підсумок уроку 3.5 від студента</span><span class="cp-r">усі</span></li>
+      <li><span class="cp-t">15–22 хв</span><span class="cp-a">Задача до теорії: «Як із двох проводів дізнатися і кроки, і напрям?» Кожен пише версію в чат</span><span class="cp-r">усі</span></li>
+      <li><span class="cp-t">22–35 хв</span><span class="cp-a">Лабораторія квадратури: X1, X2, X4; ConcepTest 1</span><span class="cp-r">усі</span></li>
+      <li><span class="cp-t">35–47 хв</span><span class="cp-a">Таблиця переходів: крок за кроком «брязкіт на A», ConcepTest 2</span><span class="cp-r">усі</span></li>
+      <li><span class="cp-t">47–55 хв</span><span class="cp-a">POE наживо: RC-фільтр, 159&nbsp;Гц проти 1,6&nbsp;кГц</span><span class="cp-r">Збирач</span></li>
+      <li><span class="cp-t">55–62 хв</span><span class="cp-a">Перерва; охочі лишають камеру на макетці</span></li>
+      <li><span class="cp-t">62–90 хв</span><span class="cp-a">Пишемо разом <code>main.c</code> з розділу 09: блок, два канали, дії, glitch-фільтр; шукаємо баг каналу 1 з LMS</span><span class="cp-r">Збирач</span></li>
+      <li><span class="cp-t">90–97 хв</span><span class="cp-a">«Знайди несправність» із розділу 07</span><span class="cp-r">усі</span></li>
+      <li><span class="cp-t">97–108 хв</span><span class="cp-a">Видача виклику «Сто клацань без помилки», ролі тижня</span><span class="cp-r">команди</span></li>
+      <li><span class="cp-t">108–120 хв</span><span class="cp-a">Квиток на вихід (розділ 14) і ролі на наступне заняття</span><span class="cp-r">усі</span></li>
+    </ol>
+    <div class="tnote">
+      <p><b>Продуктивна невдача (7 хв, до теорії):</b> «Студент рахує клацання перериванням на фронті CLK. Повільно все точно, а рвучко меню перестрибує через пункт. Іншим разом рахує навпаки. Чому?» Очікувано: «процесор не встигає», «поганий енкодер». Слова «брязкіт», «X1» і «таблиця переходів» дайте лише після обговорення.</p>
+      <p><b>ConcepTest 1:</b> «KY-040, 20 клацань на оберт, PCNT у режимі X4. Скільки відліків за оберт?» А — 20; Б — 40; В — 80.</p>
+      <details class="t-spoiler"><summary>Відповідь і очікуваний розподіл</summary><p>Правильно В. Очікувано багато А: «один імпульс — одне клацання». Покажіть лабораторію: на одне клацання 4 точки в режимі X4.</p></details>
+      <p><b>ConcepTest 2:</b> «A тремтить між 0 і 1, B стоїть. Що зробить таблиця переходів?» А — нарахує кілька кроків; Б — нарахує +1, −1, +1… і сума повернеться; В — видасть «неможливо».</p>
+      <details class="t-spoiler"><summary>Відповідь і очікуваний розподіл</summary><p>Правильно Б. В обирають ті, хто думає, що брязкіт — це «неможливі» переходи; але змінюється лише одна фаза. Покажіть «брязкіт на A» у віджеті.</p></details>
+      <p><b>POE (наживо, 8 хв):</b> студент крутить KY-040 рвучко з прошивкою розділу 09 і з прошивкою на перериванні. Стіна прогнозів: «яка з двох помилиться і на скільки клацань із 20?». Чесно: ми цього не міряли, побачимо разом.</p>
+    </div>
+  </section>
+
+  <!-- ============================================================ 14 exit -->
+  <section class="hs" id="exit">
+    <h2><span class="n">14</span> Квиток на вихід</h2>
+    <form class="exit-ticket" data-q="Поясніть одним реченням, чому PCNT у режимі X4 не плутається від брязкоту однієї фази, а лічильник «на кожен фронт CLK» плутається."></form>
+  </section>
+
+  <!-- ============================================================ 15 materials -->
+  <section class="hs" id="more">
+    <h2><span class="n">15</span> Матеріали</h2>
+    <h3>Глибше на сайті</h3>
+    <ul class="chips materials">
+      <li><a class="chip" href="../2-6/">Урок 2.6 · debounce</a></li>
+      <li><a class="chip" href="../2-4/">Урок 2.4 · переривання</a></li>
+      <li><a class="chip deep" href="../../bounce-bench/">Наші дані: 190 подій брязкоту</a></li>
+      <li><a class="chip" href="../3-2/">Урок 3.2 · проєкт ESP-IDF</a></li>
+    </ul>
+    <h3>З LMS</h3>
+    <ul>
+      <li><a href="https://lms.beetroot.academy/studying/cmrtipdkx2h1d0813u8g0a6le/theory/cmruq1sa1aoqu0813c0oq10u3">Урок 3.6 у LMS</a> (потрібен вхід).</li>
+      <li>Відео «Lection 27. Плата Arduino. Енкодери. Частина 1» (Andrii KPFKNULP). Що шукати: контактний диск, 20 кроків на оберт, фази A і B. Там Arduino і <code>digitalRead</code>, а не PCNT.</li>
+      <li>Відео «Lection 28 … Частина 2» того ж автора. Що шукати: швидкість, переривання, меню на енкодері.</li>
+    </ul>
+    <h3>Документи</h3>
+    <ul>
+      <li><a href="https://docs.espressif.com/projects/esp-idf/en/stable/esp32s3/api-reference/peripherals/pcnt.html">ESP-IDF: Pulse Counter (PCNT) для ESP32-S3</a>. Що шукати: «Glitch Filter», «Watch Points», «Compensate Overflow Loss», приклад rotary_encoder.</li>
+      <li><a href="https://www.espressif.com/sites/default/files/documentation/esp32-s3_technical_reference_manual_en.pdf">ESP32-S3 Technical Reference Manual</a>, розділ Pulse Count Controller (PCNT): 4 блоки, 2 канали, фільтр.</li>
+      <li><a href="https://www.bourns.com/docs/Product-Datasheets/PEC11R.pdf">Bourns PEC11R</a>: брязкіт, швидкість і рекомендований фільтр механічного енкодера.</li>
+    </ul>
+    <details class="more">
+      <summary>Джерела: усі числа з посиланнями на даташити й документацію</summary>
+      <div id="sources">
+        <h3>Джерела</h3>
+      </div>
+    </details>
+    <p><span class="checked-stamp">✓ Перевірено 06.12.2026</span></p>
+    <details class="more">
+    <summary>Що виправлено порівняно з LMS (13 пунктів)</summary>
+    <ol class="fixlist">
+      <li>PCNT в ESP32-S3: 4 блоки по 2 канали, а не 8 блоків<sup class="cite" data-fact="lms-err-3-6-units"></sup>.</li>
+      <li>Glitch-фільтр PCNT на S3 — щонайбільше 1023 такти APB (≈12,8&nbsp;мкс); від брязкоту він не рятує<sup class="cite" data-fact="lms-err-3-6-glitch"></sup>.</li>
+      <li>У коді ініціалізації <code>set_edge_action</code> викликано для каналу 1 до його створення: має бути канал 0, а обидва канали треба створити спершу<sup class="cite" data-fact="lms-err-3-6-channel"></sup>.</li>
+      <li>RC 10&nbsp;кОм + 0,1&nbsp;мкФ: f<sub>зр</sub> ≈ 159&nbsp;Гц, а не ≈1,6&nbsp;кГц<sup class="cite" data-fact="lms-err-3-6-fc"></sup>.</li>
+      <li>Це фільтр нижніх частот: пропускає повільне, гасить швидке. «Вище 1,6&nbsp;кГц проходять, нижче 100&nbsp;Гц фільтруються» — навпаки<sup class="cite" data-fact="lms-err-3-6-lowpass"></sup>.</li>
+      <li>Брязкіт — пачка коротких відскоків, а не сигнал «100–500&nbsp;Гц»<sup class="cite" data-fact="lms-err-3-6-bounce-freq"></sup>.</li>
+      <li>«5–20&nbsp;кГц на нормальній швидкості» — про оптичні енкодери на моторі; KY-040 під пальцями дає десятки герц<sup class="cite" data-fact="lms-err-3-6-signal-freq"></sup>.</li>
+      <li>X2 — обидва фронти однієї фази; фронти A і B разом — це X4<sup class="cite" data-fact="lms-err-3-6-x2"></sup>.</li>
+      <li>Період фази A — одна мітка диска, а не оберт<sup class="cite" data-fact="lms-err-3-6-period"></sup>.</li>
+      <li>Тахометр: у режимі X4 ділити на 4 × PPR; 102&nbsp;400 відліків за 100&nbsp;мс при 1024 PPR — 15&nbsp;000 об/хв, а не 60&nbsp;000<sup class="cite" data-fact="lms-err-3-6-rpm"></sup>.</li>
+      <li><code>ESP_LOGI</code> у колбеку <code>on_reach</code>: колбек виконується в перериванні, блокувальні виклики заборонені; подію передають у задачу через чергу<sup class="cite" data-fact="lms-err-3-6-isr-log"></sup>.</li>
+      <li>Блокування «20&nbsp;мс після кожної зміни» для енкодера губить справжні кроки на швидкому повороті<sup class="cite" data-fact="lms-err-3-6-lockout"></sup>.</li>
+      <li>У KY-040 замкнений контакт дає LOW (контакт на GND, підтяжка до «+»), а не HIGH<sup class="cite" data-fact="lms-err-3-6-levels"></sup>.</li>
+    </ol>
+    </details>
+  </section>
+
+  <!-- ============================================================ 16 discussion -->
+  <section class="hs" id="talk">
+    <h2><span class="n">16</span> Обговорення</h2>
+  </section>
+</main>
+<script src="../../assets/course.js" defer></script>
+<script src="../../assets/site-nav.js" defer></script>
+<script src="../../assets/study.js" defer></script>
+<script src="../../assets/quiz.js" defer></script>
+<script src="../../assets/flashcards.js" defer></script>
+<script src="../../assets/schem.js" defer></script>
+<script src="../../assets/kit.js" defer></script>
+<script>
+document.addEventListener('study:ready', () => {
+  'use strict';
+  const { $, $$ } = Study;
+  const setTxt = (el, s) => { if (el && el.textContent !== s) el.textContent = s; };
+  const NS = 'http://www.w3.org/2000/svg';
+  const mk = (tag, attrs, parent) => { const e = document.createElementNS(NS, tag); for (const k in attrs) e.setAttribute(k, attrs[k]); if (parent) parent.appendChild(e); return e; };
+  const num = (x, d = 2) => Study.fmt.num(x, d);
+  const segPick = (sel, attr, fn) => $$(sel + ' button').forEach((b) => b.addEventListener('click', () => {
+    $$(sel + ' button').forEach((x) => x.setAttribute('aria-pressed', String(x === b)));
+    fn(b.dataset[attr]);
+  }));
+  const reduce = window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const mod = (a, n) => ((a % n) + n) % n;
+  const sgn = (x) => (x < 0 ? '−' : '') + Math.abs(x);
+
+  /* =====================================================================
+     Encoder model. Position p in cycles (1 cycle = 1 detent of the KY-040, 20 per revolution: ky040-module).
+     Quarter-cycle index k = floor(4p + ½) mod 4 (the detent sits in the middle of state 11) → state AB: 11 (detent), 01, 00, 10. A leads B clockwise, so
+     clockwise counts up, as with the PCNT X4 setup of section 09 (idf-pcnt-api).
+     Edge e (between quarter positions e−1 and e): e mod 4 = 1 → A falls, 3 → A rises, 2 → B falls, 0 → B rises.
+     ===================================================================== */
+  const DET = 20;
+  const ST = [[1, 1], [0, 1], [0, 0], [1, 0]];
+  const qi = (p) => Math.floor(4 * p + 0.5 + 1e-9);   // detent = middle of state 11, edges at (e − ½)/4
+  const stateAt = (p) => ST[mod(qi(p), 4)];
+  const isA = (e) => mod(e, 4) === 1 || mod(e, 4) === 3;
+  const countsAt = (p) => {
+    const E = qi(p);
+    let x1 = 0, x2 = 0;
+    if (E > 0) for (let e = 1; e <= E; e++) { if (isA(e)) x2++; if (mod(e, 4) === 3) x1++; }
+    else for (let e = E + 1; e <= 0; e++) { if (isA(e)) x2--; if (mod(e, 4) === 3) x1--; }
+    return { x1, x2, x4: E };
+  };
+
+  /* =====================================================================
+     LAB «Квадратура» (#quad)
+     ===================================================================== */
+  const q = { p: 0, mode: 4, dir: 0, anim: null };
+  (() => {
+    const svg = $('#q-svg'), L = 46, R = 390, W = R - L, SPAN = 4; // 4 cycles visible
+    const yA = [26, 76], yB = [110, 160]; // [high, low]
+    const grid = mk('g', {}, svg), waves = mk('g', {}, svg), marks = mk('g', {}, svg);
+    mk('text', { class: 'svg-b', x: 8, y: 56 }, svg).textContent = 'A';
+    mk('text', { class: 'svg-m', x: 8, y: 72 }, svg).textContent = 'CLK';
+    mk('text', { class: 'svg-b', x: 8, y: 140 }, svg).textContent = 'B';
+    mk('text', { class: 'svg-m', x: 8, y: 156 }, svg).textContent = 'DT';
+    mk('path', { d: `M${L + W / 2} 14V172`, stroke: 'var(--accent)', 'stroke-width': 2 }, svg);
+    const curT = mk('text', { class: 'svg-m', x: L + W / 2, y: 198, 'text-anchor': 'middle', style: 'fill:var(--accent)' }, svg);
+    const pA = mk('path', { fill: 'none', stroke: 'var(--ink)', 'stroke-width': 2.5, 'stroke-linejoin': 'round' }, waves);
+    const pB = mk('path', { fill: 'none', stroke: 'var(--ink)', 'stroke-width': 2.5, 'stroke-linejoin': 'round' }, waves);
+    const X = (u) => L + (u - q.p + SPAN / 2) / SPAN * W;
+    function wave(ph, ys) {
+      const u0 = q.p - SPAN / 2, u1 = q.p + SPAN / 2;
+      let e = qi(u0) + 1, lvl = stateAt(u0)[ph];
+      let d = `M${L} ${ys[lvl ? 0 : 1]}`;
+      for (; (e - 0.5) / 4 < u1; e++) {
+        const nl = ST[mod(e, 4)][ph];
+        if (nl !== lvl) { const x = X((e - 0.5) / 4).toFixed(1); d += `H${x}V${ys[nl ? 0 : 1]}`; lvl = nl; }
+      }
+      return d + `H${R}`;
+    }
+    // knob
+    const kn = $('#q-knob');
+    for (let i = 0; i < DET; i++) {
+      const a = i / DET * 2 * Math.PI - Math.PI / 2;
+      mk('path', { d: `M${(100 + 84 * Math.cos(a)).toFixed(1)} ${(100 + 84 * Math.sin(a)).toFixed(1)}L${(100 + 94 * Math.cos(a)).toFixed(1)} ${(100 + 94 * Math.sin(a)).toFixed(1)}`, stroke: 'var(--muted)', 'stroke-width': 2 }, kn);
+    }
+    mk('circle', { cx: 100, cy: 100, r: 74, fill: 'var(--sunk)', stroke: 'var(--line-strong)', 'stroke-width': 2 }, kn);
+    const rot = mk('g', {}, kn);
+    for (let i = 0; i < 36; i++) { const a = i * Math.PI / 18; mk('path', { d: `M${(100 + 58 * Math.cos(a)).toFixed(1)} ${(100 + 58 * Math.sin(a)).toFixed(1)}L${(100 + 70 * Math.cos(a)).toFixed(1)} ${(100 + 70 * Math.sin(a)).toFixed(1)}`, stroke: 'var(--line-strong)', 'stroke-width': 2 }, rot); }
+    mk('circle', { cx: 100, cy: 100, r: 50, fill: 'var(--panel)', stroke: 'var(--line-strong)', 'stroke-width': 2 }, rot);
+    mk('path', { d: 'M100 56V82', stroke: 'var(--accent)', 'stroke-width': 6, 'stroke-linecap': 'round' }, rot);
+    const knT = mk('text', { class: 'svg-m', x: 100, y: 106, 'text-anchor': 'middle' }, kn);
+
+    function paint() {
+      pA.setAttribute('d', wave(0, yA)); pB.setAttribute('d', wave(1, yB));
+      grid.replaceChildren(); marks.replaceChildren();
+      const u0 = q.p - SPAN / 2, u1 = q.p + SPAN / 2;
+      for (let d = Math.ceil(u0); d <= u1; d++) {
+        const x = X(d);
+        mk('path', { d: `M${x.toFixed(1)} 16V170`, stroke: 'var(--line-strong)', 'stroke-dasharray': '3 4' }, grid);
+        if (Math.abs(x - (L + W / 2)) > 40 && x > L + 30 && x < R - 30) mk('text', { class: 'svg-m', x: x.toFixed(1), y: 186, 'text-anchor': 'middle' }, grid).textContent = `клац ${sgn(d)}`;
+      }
+      for (let e = qi(u0) + 1; (e - 0.5) / 4 <= u1; e++) {
+        const m = mod(e, 4), aEdge = isA(e);
+        const counted = q.mode === 4 || (q.mode === 2 && aEdge) || (q.mode === 1 && m === 3);
+        if (!counted) continue;
+        const x = X((e - 0.5) / 4), y = aEdge ? (yA[0] + yA[1]) / 2 : (yB[0] + yB[1]) / 2;
+        mk('circle', { cx: x.toFixed(1), cy: y, r: 5, fill: 'var(--ok)', stroke: 'var(--panel)', 'stroke-width': 1.5 }, marks);
+      }
+      const c = countsAt(q.p), st = stateAt(q.p), det = Math.round(q.p);
+      curT.textContent = `вал: ${num(q.p, 2)} клацання`;
+      rot.setAttribute('transform', `rotate(${(q.p / DET * 360).toFixed(1)} 100 100)`);
+      knT.textContent = `${sgn(det)}`;
+      setTxt($('#q-ab'), `${st[0]} ${st[1]}`);
+      setTxt($('#q-x'), `${sgn(c.x1)} · ${sgn(c.x2)} · ${sgn(c.x4)}`);
+      setTxt($('#q-det'), sgn(det));
+      setTxt($('#q-dir'), q.dir > 0 ? '⟳ за год.' : q.dir < 0 ? '⟲ проти' : '—');
+      setTxt($('#q-ang'), `${num(q.p / DET * 360, 1)}°`);
+      const between = Math.abs(q.p - det) > 0.01;
+      let note;
+      if (!between) note = `На фіксаторі обидва контакти розімкнені: A = 1, B = 1. Режим X${q.mode}: ${q.mode * DET} відліків на оберт, ${q.mode} на клацання.`;
+      else note = `Між фіксаторами, стан AB = ${st[0]}${st[1]}. За раз змінюється лише одна фаза (код Грея). X4 рахує кожну зміну, X1 — лише наростання A. Відпустіть ручку — фіксатор поверне її до найближчого клацання.`;
+      setTxt($('#q-note'), note);
+      q.c = c; q.at = !between;
+    }
+    function moveTo(target, ms = 360) {
+      if (q.anim) cancelAnimationFrame(q.anim);
+      const from = q.p; q.dir = Math.sign(target - from) || q.dir;
+      if (reduce || ms === 0) { q.p = target; paint(); return; }
+      const t0 = performance.now();
+      const tick = (t) => { const s = Math.min(1, (t - t0) / ms); q.p = from + (target - from) * s; paint(); if (s < 1) q.anim = requestAnimationFrame(tick); else q.anim = null; };
+      q.anim = requestAnimationFrame(tick);
+    }
+    $('#q-cw').addEventListener('click', () => moveTo(Math.round(q.p) + 1));
+    $('#q-ccw').addEventListener('click', () => moveTo(Math.round(q.p) - 1));
+    $('#q-zero').addEventListener('click', () => { q.dir = 0; moveTo(0, 0); });
+    segPick('#q-mode', 'm', (v) => { q.mode = +v; paint(); });
+    // drag the knob: angle → position; releasing snaps to the nearest detent (the KY-040 has a detent spring)
+    let drag = null;
+    const angOf = (e) => { const r = kn.getBoundingClientRect(); return Math.atan2(e.clientY - r.top - r.height / 2, e.clientX - r.left - r.width / 2); };
+    kn.addEventListener('pointerdown', (e) => { drag = { a: angOf(e), p: q.p }; kn.setPointerCapture(e.pointerId); if (q.anim) cancelAnimationFrame(q.anim); });
+    kn.addEventListener('pointermove', (e) => {
+      if (!drag) return;
+      let da = angOf(e) - drag.a; if (da > Math.PI) da -= 2 * Math.PI; if (da < -Math.PI) da += 2 * Math.PI;
+      drag.a = angOf(e);
+      const np = q.p + da / (2 * Math.PI) * DET;
+      if (np !== q.p) q.dir = Math.sign(np - q.p);
+      q.p = np; paint();
+    });
+    const up = () => { if (drag) { drag = null; moveTo(Math.round(q.p), 150); } };
+    kn.addEventListener('pointerup', up); kn.addEventListener('pointercancel', up);
+    kn.setAttribute('tabindex', '0');
+    kn.addEventListener('keydown', (e) => {
+      if (e.key === 'ArrowRight' || e.key === 'ArrowUp') { e.preventDefault(); moveTo(Math.round(q.p) + 1); }
+      if (e.key === 'ArrowLeft' || e.key === 'ArrowDown') { e.preventDefault(); moveTo(Math.round(q.p) - 1); }
+    });
+    paint();
+    Study.missions($('#q-ms'), { key: 'quad', items: [
+      { id: 'one', text: 'Поверніть на одне клацання за годинниковою від нуля. Скільки відліків X4?', hint: 'Кнопка «клацання ⟳» після «Скинути»: X4 = 4, X1 = 1.', check: () => q.at && q.c && q.c.x4 === 4 },
+      { id: 'half', text: 'Зупиніть вал між фіксаторами так, щоб X4 уже змінився, а X1 ще ні.', hint: 'Від нуля потягніть ручку трохи за годинниковою: X4 = 1 або 2, X1 = 0. X1 спрацює лише на наростанні A.', check: () => q.c && q.c.x4 > 0 && q.c.x1 === 0 },
+      { id: 'ccw', text: 'Від нуля — три клацання проти годинникової. Що показує X4?', hint: '−12: по 4 відліки на клацання, зі знаком мінус.', check: () => q.at && q.c && q.c.x4 === -12 },
+      { id: 'rev', text: 'Поверніть на повний оберт (360°). Скільки відліків у X1, X2 і X4?', hint: '20, 40 і 80. Перетягуйте ручку або натисніть «клацання ⟳» 20 разів.', check: () => q.at && q.c && q.c.x4 === 80 },
+      { id: 'x2', text: 'Знайдіть режим, у якому одне клацання дає 2 відліки, і скажіть, які фронти він рахує.', hint: 'X2: обидва фронти A, без фронтів B. Точки є лише на верхній хвилі.', check: () => q.mode === 2 },
+    ] });
+  })();
+
+  /* =====================================================================
+     04 Transition-table decoder (#tt). Encoding as in the LMS: state = (A << 1) | B, sum = (old << 2) | new.
+     +1: 2, 11, 13, 4 (00→10, 10→11, 11→01, 01→00); −1: 1, 7, 14, 8; 0: no change; ✕: both phases changed.
+     «Фронт A + рівень B» (LMS algorithm 1): on A 0→1, B = 0 → +1, B = 1 → −1 (X1).
+     ===================================================================== */
+  (() => {
+    const SEQ = {
+      cw: ['11', '01', '00', '10', '11'],
+      ccw: ['11', '10', '00', '01', '11'],
+      bounce: ['11', '01', '00', '10', '00', '10', '00', '10', '11'],
+      skip: ['11', '01', '10', '11', '01', '10', '11'],
+    };
+    const NOTE = {
+      cw: 'Чистий оберт на одне клацання: чотири переходи по +1, таблиця дає 4 відліки = 1 клацання, «фронт A + рівень B» — теж 1.',
+      ccw: 'Те саме у зворотний бік: −1 чотири рази.',
+      bounce: 'A тремтить між 0 і 1, поки B = 0. Таблиця: +1, −1, +1, −1… і зрештою знову 4 = 1 клацання. «Фронт A + рівень B» бачить три наростання A і рахує 3 клацання замість одного.',
+      skip: 'Програма читає піни надто рідко і пропускає стан 00: між двома читаннями змінилися обидві фази. Таблиця відкидає такі переходи, і з двох клацань лишається одне. Лік: опитувати частіше або рахувати апаратно (PCNT).',
+    };
+    const LBL = ['00', '01', '10', '11'];
+    const val = (s) => { if ([2, 11, 13, 4].includes(s)) return 1; if ([1, 7, 14, 8].includes(s)) return -1; if ([0, 5, 10, 15].includes(s)) return 0; return 'x'; };
+    const tbl = $('#tt-tbl');
+    tbl.innerHTML = '<thead><tr><th>старий ↓ новий →</th>' + LBL.map((l) => `<th>${l}</th>`).join('') + '</tr></thead><tbody>' +
+      LBL.map((o, i) => `<tr><th>${o}</th>` + LBL.map((n, j) => { const v = val(i * 4 + j); return `<td data-s="${i * 4 + j}" class="${v === 'x' ? 'x' : v > 0 ? 'p' : v < 0 ? 'm' : 'z'}" title="${o}→${n}: ${i * 4 + j}">${v === 'x' ? '✕' : v > 0 ? '+1' : v < 0 ? '−1' : '0'}</td>`; }).join('') + '</tr>').join('') + '</tbody>';
+    const st = { seq: 'cw', i: 0, c: 0, a1: 0, x: 0 };
+    function draw(last) {
+      const s = SEQ[st.seq];
+      $('#tt-seq').innerHTML = s.map((v, k) => `<span class="${k < st.i ? 'done' : k === st.i ? 'now' : ''}">${v}</span>`).join('');
+      $$('td', tbl).forEach((td) => td.classList.toggle('cur', last != null && +td.dataset.s === last));
+      setTxt($('#tt-c'), sgn(st.c));
+      setTxt($('#tt-d'), sgn(Math.round(st.c / 4)));
+      setTxt($('#tt-a1'), sgn(st.a1));
+      setTxt($('#tt-x'), String(st.x));
+      const want = st.seq === 'ccw' ? -1 : st.seq === 'skip' ? 2 : 1, done = st.i === s.length - 1;
+      $('#tt-a1c').className = done && st.a1 !== want ? 'bad' : '';
+      setTxt($('#tt-note'), done ? NOTE[st.seq] : 'Натисніть «Крок →», щоб подати наступний стан.');
+    }
+    function step() {
+      const s = SEQ[st.seq];
+      if (st.i >= s.length - 1) return null;
+      const o = parseInt(s[st.i], 2), n = parseInt(s[st.i + 1], 2), sum = (o << 2) | n, v = val(sum);
+      if (v === 'x') st.x++; else st.c += v;
+      if (!(o >> 1) && (n >> 1)) st.a1 += (n & 1) ? -1 : 1;
+      st.i++;
+      $('#tt-log').innerHTML = `${s[st.i - 1]} → ${s[st.i]}: (${s[st.i - 1]} &lt;&lt; 2) | ${s[st.i]} = ${sum.toString(2).padStart(4, '0')} = ${sum} → <b>${v === 'x' ? '✕ неможливо, ігноруємо' : v > 0 ? '+1' : v < 0 ? '−1' : '0'}</b>`;
+      return sum;
+    }
+    const reset = () => { st.i = 0; st.c = 0; st.a1 = 0; st.x = 0; $('#tt-log').textContent = ''; draw(null); };
+    $('#tt-step').addEventListener('click', () => draw(step()));
+    $('#tt-all').addEventListener('click', () => { let l = null, r; while ((r = step()) != null) l = r; draw(l); });
+    $('#tt-reset').addEventListener('click', reset);
+    segPick('#tt-seq-sel', 's', (v) => { st.seq = v; reset(); });
+    reset();
+  })();
+
+  /* =====================================================================
+     05 RC vs bounce (#w-rc). Contact to GND, pull-up R, C to GND, contact resistance ≈ 0 (the cap discharges at
+     once, as in the LMS circuit without a series resistor). fc = 1/(2πRC) (rc-lowpass-fc); delay to 0.75·VDD = τ·ln 4
+     (rc-threshold-time). Bounce pattern invented, ≈1 ms long (PEC11R: ≤ 2 ms, pec11r-bounce).
+     ===================================================================== */
+  (() => {
+    const CLOSED = [[1.0, 1.12], [1.27, 1.36], [1.5, 6.0], [6.14, 6.26], [6.42, 6.5], [6.68, 6.74]]; // ms
+    const T = 12, L = 40, R = 350, svg = $('#rc-svg');
+    const X = (t) => L + t / T * (R - L);
+    const top = { hi: 24, lo: 60 }, bot = { hi: 92, lo: 172 };
+    mk('text', { class: 'svg-m', x: L, y: 13 }, svg).textContent = 'контакт: розімкнений угорі, замкнений унизу';
+    mk('text', { class: 'svg-m', x: L, y: 85, style: 'fill:var(--accent)' }, svg).textContent = 'вхід після RC';
+    mk('rect', { x: L, y: bot.hi, width: R - L, height: bot.lo - bot.hi, fill: 'none', stroke: 'var(--line)' }, svg);
+    mk('path', { d: `M${L} ${(bot.hi + bot.lo) / 2}H${R}`, stroke: 'var(--muted)', 'stroke-dasharray': '4 4' }, svg);
+    mk('text', { class: 'svg-m', x: L - 4, y: bot.hi + 5, 'text-anchor': 'end' }, svg).textContent = '3,3';
+    mk('text', { class: 'svg-m', x: L - 4, y: (bot.hi + bot.lo) / 2 + 4, 'text-anchor': 'end' }, svg).textContent = '½';
+    mk('text', { class: 'svg-m', x: L - 4, y: bot.lo + 4, 'text-anchor': 'end' }, svg).textContent = '0';
+    [0, 3, 6, 9, 12].forEach((t) => mk('text', { class: 'svg-m', x: X(t), y: 190, 'text-anchor': t === 0 ? 'start' : t === 12 ? 'end' : 'middle' }, svg).textContent = t ? `${t} мс` : '0');
+    const raw = mk('path', { fill: 'none', stroke: 'var(--ink)', 'stroke-width': 2 }, svg);
+    const out = mk('path', { fill: 'none', stroke: 'var(--accent)', 'stroke-width': 2.5, 'stroke-linejoin': 'round' }, svg);
+    const ticks = mk('g', {}, svg);
+    const closed = (t) => CLOSED.some(([a, b]) => t >= a && t < b);
+    function up() {
+      const r = +$('#rc-r').value, c = +$('#rc-c').value, n = +$('#rc-n').value;
+      const tau = r * c * 1000; // ms
+      let d = '', v = 1, lv = 1, prevRaw = 1, eRaw = 0, eOut = 0;
+      ticks.replaceChildren();
+      let dr = `M${L} ${top.hi}`;
+      for (let i = 0; i <= 2400; i++) {
+        const t = i * T / 2400, cl = closed(t), rv = cl ? 0 : 1;
+        if (rv !== prevRaw) { dr += `H${X(t).toFixed(1)}V${rv ? top.hi : top.lo}`; eRaw++; prevRaw = rv; }
+        if (cl) v = 0; else v = tau > 0 ? v + (1 - v) * (1 - Math.exp(-(T / 2400) / tau)) : 1;
+        const y = bot.lo - v * (bot.lo - bot.hi);
+        d += (i ? 'L' : 'M') + X(t).toFixed(1) + ' ' + y.toFixed(1);
+        const nl = v >= 0.5 ? 1 : 0;
+        if (nl !== lv) { eOut++; lv = nl; mk('path', { d: `M${X(t).toFixed(1)} ${bot.lo + 2}v8`, stroke: 'var(--bad)', 'stroke-width': 2 }, ticks); }
+      }
+      raw.setAttribute('d', dr + `H${R}`); out.setAttribute('d', d);
+      const fc = tau > 0 ? 1 / (2 * Math.PI * r * c) : Infinity;
+      setTxt($('#rc-tau'), tau > 0 ? Study.fmt.si(tau / 1000, 'с') : '0');
+      setTxt($('#rc-fc'), tau > 0 ? Study.fmt.si(fc, 'Гц') : '—');
+      setTxt($('#rc-e'), `${eRaw} → ${eOut}`);
+      $('#rc-ec').className = eOut === 2 ? 'ok' : 'bad';
+      const quarter = 1000 / (4 * DET * n), delay = tau * Math.log(4);
+      setTxt($('#rc-s'), `${num(quarter, 1)} / ${num(delay, 2)} мс`);
+      const fast = delay > quarter / 2;
+      $('#rc-sc').className = fast ? 'bad' : 'ok';
+      let note;
+      if (tau === 0) note = `Без конденсатора кожен відскок — окремий перехід: ${eRaw} замість 2. Алгоритм «фронт A + рівень B» порахує зайве; X4 і таблиця скоротять +1/−1.`;
+      else if (eOut < 2) note = `τ = ${num(tau, 1)} мс завелика: за 12 мс після розмикання вхід так і не дійшов до HIGH. Таким фільтром енкодер не прочитати.`;
+      else if (eOut > 2) note = `τ = ${num(tau, 2)} мс замало: за час відскоку вхід встигає піднятися вище половини, і з'являються зайві переходи.`;
+      else if (fast) note = `Брязкіт прибрано, але фільтр завеликий: на ${n} об/с фази змінюються кожні ${num(quarter, 1)} мс, а вхід доходить до HIGH лише за ${num(delay, 2)} мс. Кроки почнуть губитися.`;
+      else note = `Два чисті переходи і запас швидкості: затримка ${num(delay, 2)} мс проти чверті циклу ${num(quarter, 1)} мс. Замикання проходить одразу (конденсатор розряджається через контакт), а розмикання затримується на τ·ln 4.`;
+      setTxt($('#rc-note'), note);
+    }
+    ['#rc-r', '#rc-c', '#rc-n'].forEach((s) => $(s).addEventListener('input', up));
+    up();
+  })();
+
+  /* 05 Tachometer (#w-rpm): rev = Δ / (k·PPR), rpm = rev · 60 000 / Δt_ms (lms-err-3-6-rpm) */
+  (() => {
+    function up() {
+      const ppr = +$('#rpm-ppr').value, k = +$('#rpm-k').value, d = +$('#rpm-d').value, t = +$('#rpm-t').value;
+      if (!(ppr > 0) || !(t > 0) || !Number.isFinite(d)) { setTxt($('#rpm-note'), 'Введіть додатні PPR і Δt.'); return; }
+      const rev = d / (k * ppr), rpm = rev * 60000 / t, lms = d / ppr * 60000 / t, eps = Math.abs(d) / t * 1000;
+      setTxt($('#rpm-ok'), num(rpm, 1)); setTxt($('#rpm-lms'), num(lms, 1));
+      setTxt($('#rpm-rev'), num(rev, 3)); setTxt($('#rpm-eps'), num(eps, 0));
+      setTxt($('#rpm-note'), k === 1 ? 'У X1 на оберт якраз PPR відліків, тож формула LMS тут правильна. Перемкніть на X4 — і вона завищить у 4 рази.'
+        : `У режимі X${k} на оберт ${k} × ${ppr} = ${k * ppr} відліків. Формула LMS ділить лише на PPR і завищує в ${k} рази. ${eps > 1e5 ? 'Стільки фронтів за секунду на перериваннях не порахувати — тому PCNT.' : ''}`);
+    }
+    ['#rpm-ppr', '#rpm-k', '#rpm-d', '#rpm-t'].forEach((s) => $(s).addEventListener('input', up));
+    up();
+  })();
+
+  /* =====================================================================
+     08 Kit bench. Board header at column 28 (left header in row i). KY-040 lies on the breadboard, its header in
+     row f, columns 14–18 (CLK, DT, SW, +, GND as printed, component side up), the PCB over rows a–e and the top
+     rails. The signal wires leave the module strips in rows g, h, i, run right to columns 24/23/22 (left of the board's antenna overhang at 24.7), drop below the
+     bottom rails and come up into j32/j33/j34 as nested loops (no crossings). «+» and 3V3 share the bottom «+» rail
+     (left half, columns 17 and 28); GND runs in the deepest lane from j18 to j49 (board GND).
+     ===================================================================== */
+  const K = window.Kit, KP = K.P;
+  const NETCOL = { 'net-3v3': 'n33', 'net-gnd': 'ngnd', 'net-sig': 'nsig', 'net-sig2': 'nsig2', 'net-sig3': 'nsig3' };
+  const EC = 14; // KY-040 CLK column
+
+  // KY-040 drawn locally (kit.js has no encoder part): 0.1 mm units, origin = CLK pin, pins along +x, PCB above.
+  function ky040(parent, x0, y0, title) {
+    const g = mk('g', { class: 'kit-part kit-ky040', 'data-kit': 'ky040' }, parent);
+    mk('title', {}, g).textContent = title;
+    const b = mk('g', { transform: `translate(${x0} ${y0})`, filter: 'url(#kit-shadow)' }, g);
+    const cx = 2 * KP;
+    mk('rect', { x: cx - 93, y: -318, width: 186, height: 300, rx: 10, fill: '#1d4f9c', stroke: '#143a75', 'stroke-width': 2 }, b);
+    [[cx - 72, -292], [cx + 72, -292]].forEach(([x, y]) => { mk('circle', { cx: x, cy: y, r: 15, fill: '#e8edf3' }, b); mk('circle', { cx: x, cy: y, r: 9, fill: '#222' }, b); });
+    for (let k = 0; k < 5; k++) {
+      const x = k * KP;
+      mk('rect', { x: x - 4, y: -40, width: 8, height: 40, fill: '#d9b54a', stroke: '#8f7522', 'stroke-width': 1 }, b);
+    }
+    mk('rect', { x: -14, y: -52, width: 4 * KP + 28, height: 22, rx: 2, fill: '#18191b' }, b);
+    ['CLK', 'DT', 'SW', '+', 'GND'].forEach((s, k) => { const t = mk('text', { x: k * KP, y: -66, 'text-anchor': 'middle', fill: '#fff', 'font-size': 10.5, 'font-weight': 700, 'font-family': 'Arial, sans-serif' }, b); t.textContent = s; });
+    // two SMD pull-ups (103) and the empty R1 footprint for SW
+    [[cx - 52, -104, '103'], [cx - 6, -104, '103'], [cx + 40, -104, '']].forEach(([x, y, s]) => {
+      mk('rect', { x, y, width: 30, height: 16, rx: 2, fill: s ? '#222' : 'none', stroke: s ? '#888' : '#cfd8e6', 'stroke-width': 1.5, 'stroke-dasharray': s ? '' : '3 2' }, b);
+      if (s) { const t = mk('text', { x: x + 15, y: y + 12, 'text-anchor': 'middle', fill: '#eee', 'font-size': 9, 'font-family': 'Arial, sans-serif' }, b); t.textContent = s; }
+    });
+    // encoder can, nut and knurled shaft
+    mk('rect', { x: cx - 62, y: -262, width: 124, height: 124, rx: 4, fill: 'url(#kit-metal-v)', stroke: '#6f747a', 'stroke-width': 2 }, b);
+    mk('circle', { cx, cy: -200, r: 46, fill: '#c3c7cc', stroke: '#82878d', 'stroke-width': 1.5 }, b);
+    const shaft = mk('g', {}, b);
+    mk('circle', { cx, cy: -200, r: 32, fill: 'url(#kit-knurl)', stroke: '#7d8288', 'stroke-width': 1.2 }, shaft);
+    for (let k = 0; k < 24; k++) { const a = k * Math.PI / 12; mk('path', { d: `M${(cx + 25 * Math.cos(a)).toFixed(1)} ${(-200 + 25 * Math.sin(a)).toFixed(1)}L${(cx + 32 * Math.cos(a)).toFixed(1)} ${(-200 + 32 * Math.sin(a)).toFixed(1)}`, stroke: '#9aa0a6', 'stroke-width': 1.6 }, shaft); }
+    mk('rect', { x: cx - 4, y: -226, width: 8, height: 26, rx: 2, fill: '#55595f' }, shaft);
+    g.set = ({ angle = 0, pressed = false } = {}) => {
+      shaft.setAttribute('transform', `rotate(${angle.toFixed(1)} ${cx} -200)` + (pressed ? ` translate(0 3)` : ''));
+      shaft.setAttribute('opacity', pressed ? 0.85 : 1);
+    };
+    return g;
+  }
+
+  function bench(svg, { nets = false, fault = null } = {}) {
+    const bb = K.part('breadboard', { parent: svg, title: 'Макетка WB-102, шини розірвані між стовпчиками 31 і 33' });
+    const H = (c, r) => bb.hole(c, r), A = (n) => bb.at(n), J = (c) => A('j' + c);
+    const out = { bb, wire: {} };
+    const strips = mk('g', { class: 'kb-strips' }, svg);
+    const p0 = H(28, 'i');
+    out.esp = K.part('esp32s3', { parent: svg, x: p0.x, y: p0.y, rot: -90, title: 'Плата YD-ESP32-S3 у макетці: 3V3 у стовпчику 28, GPIO5 у 32, GPIO6 у 33, GPIO7 у 34, GND у 49' });
+    const pinCol = (name) => 28 + Math.round((out.esp.pins[name].x - p0.x) / KP);
+    const C = { v33: pinCol('3V3'), g5: pinCol('GPIO5'), g6: pinCol('GPIO6'), g7: pinCol('GPIO7'), gnd: pinCol('GND') };
+    const pe = H(EC, 'f');
+    out.enc = ky040(svg, pe.x, pe.y, `Модуль KY-040 гребінкою в ряду f: CLK f${EC}, DT f${EC + 1}, SW f${EC + 2}, + f${EC + 3}, GND f${EC + 4}`);
+    const strip = (net, cls, c) => {
+      if (!nets) return;
+      const a = H(c, 'f');
+      mk('rect', { class: `kb-strip ${cls}`, 'data-net': net, x: a.x - 0.42 * KP, y: a.y - 0.42 * KP, width: 0.84 * KP, height: 4.84 * KP, rx: 8 }, strips);
+    };
+    const rail = (net, cls, c1, c2) => {
+      if (!nets) return;
+      const a = bb.rail('bottom', '+', c1), b = bb.rail('bottom', '+', c2);
+      mk('rect', { class: `kb-strip ${cls}`, 'data-net': net, x: a.x - 0.42 * KP, y: a.y - 0.42 * KP, width: b.x - a.x + 0.84 * KP, height: 0.84 * KP, rx: 8 }, strips);
+    };
+    strip('clk', 'net-sig', EC); strip('dt', 'net-sig2', EC + 1); strip('sw', 'net-sig3', EC + 2); strip('v33', 'net-3v3', EC + 3); strip('gnd', 'net-gnd', EC + 4);
+    strip('clk', 'net-sig', C.g5); strip('dt', 'net-sig2', C.g6); strip('sw', 'net-sig3', C.g7); strip('v33', 'net-3v3', C.v33); strip('gnd', 'net-gnd', C.gnd);
+    rail('v33', 'net-3v3', EC + 3, C.v33);
+    const w = (pts, col, net, cls) => {
+      const g = K.route(svg, pts, col);
+      if (nets) { g.dataset.net = net; g.style.color = `var(--${NETCOL[cls]})`; }
+      return g;
+    };
+    const yP = bb.rail('bottom', '+', 3).y, yM = bb.rail('bottom', '-', 3).y;
+    const lane = [(yP + yM) / 2, yM + KP * 0.8, yM + KP * 1.35, yM + KP * 1.9];
+    // signal: start hole (row) → right to column xc → down to lane → right to target → up into j
+    const sig = (c, row, xc, ly, tc, col, net, cls) => {
+      const s = H(c, row), tx = H(xc, 'j').x, t = J(tc);
+      return w([s, { x: tx, y: s.y }, { x: tx, y: ly }, { x: t.x, y: ly }, t], col, net, cls);
+    };
+    out.wire.clk = sig(EC, 'g', 24, lane[0], C.g5, 'yellow', 'clk', 'net-sig');
+    out.wire.dt = sig(EC + 1, 'h', 23, lane[1], C.g6, 'blue', 'dt', 'net-sig2');
+    if (fault !== 'swpin') out.wire.sw = sig(EC + 2, 'i', 22, lane[2], C.g7, 'green', 'sw', 'net-sig3');
+    out.wire.vp = w([J(EC + 3), A('bottom+' + (EC + 3))], 'orange', 'v33', 'net-3v3');
+    out.wire.v33 = w([J(C.v33), A('bottom+' + C.v33)], 'orange', 'v33', 'net-3v3');
+    if (fault !== 'gnd') out.wire.gnd = w([J(EC + 4), { x: J(EC + 4).x, y: lane[3] }, { x: J(C.gnd).x, y: lane[3] }, J(C.gnd)], 'black', 'gnd', 'net-gnd');
+    const x0 = bb.rail('top', '+', 1).x - 60, x1 = bb.size.w + 10, yTop = H(EC, 'f').y - 360;
+    svg.setAttribute('viewBox', `${x0.toFixed(0)} ${Math.min(-40, yTop).toFixed(0)} ${(x1 - x0).toFixed(0)} ${(lane[3] + 60 - Math.min(-40, yTop)).toFixed(0)}`);
+    svg.style.overflow = 'hidden';
+    return out;
+  }
+
+  /* ================================================================ 08 dual figure */
+  {
+    const kb = bench($('#bb-enc'), { nets: true });
+    let p = 0, pressed = false, anim = null;
+    function paint() {
+      const s = stateAt(p);
+      kb.enc.set({ angle: p / DET * 360, pressed });
+      setTxt($('#bb-badge'), `CLK ${s[0]} · DT ${s[1]} · SW ${pressed ? 0 : 1} · клацань ${sgn(Math.round(p))}`);
+    }
+    const go = (d) => {
+      if (anim) cancelAnimationFrame(anim);
+      const from = Math.round(p), to = from + d;
+      if (reduce) { p = to; paint(); return; }
+      const t0 = performance.now();
+      const tick = (t) => { const s = Math.min(1, (t - t0) / 400); p = from + d * s; paint(); anim = s < 1 ? requestAnimationFrame(tick) : null; };
+      anim = requestAnimationFrame(tick);
+    };
+    $('#bb-cw').addEventListener('click', () => go(1));
+    $('#bb-ccw').addEventListener('click', () => go(-1));
+    $('#bb-sw').addEventListener('click', (e) => { pressed = !pressed; e.currentTarget.setAttribute('aria-pressed', String(pressed)); e.currentTarget.textContent = pressed ? 'Відпустити SW' : 'Натиснути SW'; paint(); });
+    paint();
+  }
+
+  /* cite links point into the collapsed source list: open it first */
+  const openTarget = () => {
+    const id = decodeURIComponent(location.hash.slice(1));
+    const el = id && document.getElementById(id);
+    const d = el && el.closest('details');
+    if (d && !d.open) { d.open = true; el.scrollIntoView(); }
+  };
+  window.addEventListener('hashchange', openTarget);
+  document.addEventListener('click', (e) => {
+    const a = e.target.closest('.cite a[href^="#src-"]');
+    if (a) { const d = document.getElementById(a.getAttribute('href').slice(1))?.closest('details'); if (d) d.open = true; }
+  });
+  openTarget();
+
+  /* =====================================================================
+     07 «Знайди несправність» (#hunt-enc): the bench of section 08 + the firmware; exactly one fault per case.
+     ===================================================================== */
+  {
+    const hkCode = (stage, file, rows) => {
+      const box = document.createElement('div');
+      box.className = 'hk-code';
+      box.innerHTML = `<div class="hk-h">${file}</div><pre>` + rows.map((r) => {
+        const [txt, k] = Array.isArray(r) ? r : [r, null];
+        return `<span class="hk-l"${k == null ? '' : ` data-hunt="${k}"`}>${txt || ' '}</span>`;
+      }).join('') + '</pre>';
+      stage.appendChild(box);
+    };
+    const hkBench = (stage, label, opts = {}) => {
+      const s = K.svg(stage, '0 0 10 10', label);
+      s.classList.add('kit-bench');
+      return bench(s, opts);
+    };
+    const hkTag = (el, i) => { if (el) el.setAttribute('data-hunt', String(i)); return el; };
+    Study.hunt($('#hunt-enc'), { key: '3-6', cases: [
+      { title: 'Скидається ще до старту',
+        symptom: 'Збирається без помилок. Після прошивки плата перезавантажується по колу, і рядок «PCNT X4 Quadrature Mode Initialized» так і не з\'являється.',
+        build(st) {
+          hkCode(st, 'src/main.c (з LMS)', [['pcnt_new_unit(&amp;unit_config, &amp;pcnt_unit);', 2], 'pcnt_new_channel(pcnt_unit, &amp;chan0_config, &amp;pcnt_channel_0);',
+            ['pcnt_channel_set_edge_action(pcnt_channel_1, …DECREASE, …INCREASE);', 0], 'pcnt_channel_set_level_action(pcnt_channel_0, …KEEP, …INVERSE);',
+            ['pcnt_new_channel(pcnt_unit, &amp;chan1_config, &amp;pcnt_channel_1);', 1]]);
+        },
+        options: ['Дію задано каналу 1, якого ще не створено: дескриптор порожній', 'Канал 1 треба створювати першим', 'pcnt_new_unit() не вміє X4'],
+        answer: 0,
+        explain: 'Дескриптор <code>pcnt_channel_1</code> ще порожній: <code>pcnt_channel_set_edge_action()</code> повертає <code>ESP_ERR_INVALID_ARG</code>, а <code>ESP_ERROR_CHECK</code> скидає плату. Тут мав бути <code>pcnt_channel_0</code>; а надійніше — спершу створити обидва канали, потім налаштовувати<sup class="cite" data-fact="lms-err-3-6-channel"></sup>.' },
+      { title: 'Одне клацання — то 1, то 3',
+        symptom: 'Повільно лічильник точний. Рвучко одне клацання інколи дає +2 або +3, а меню перестрибує через пункт.',
+        build(st) {
+          hkCode(st, 'src/main.c', ['static void IRAM_ATTR clk_isr(void *arg) {   // GPIO_INTR_POSEDGE на CLK', ['    if (gpio_get_level(ENC_DT) == 0) count++;', 0], '    else count--;', '}', ['gpio_pullup_en(ENC_SW);', 2], ['gpio_install_isr_service(0);', 1]]);
+        },
+        options: ['X1 «фронт A + рівень B» без debounce: кожен відскок CLK — ще один наростаючий фронт', 'Не встановлено службу переривань', 'SW без підтяжки заважає CLK'],
+        answer: 0,
+        explain: 'Алгоритм рахує лише наростання CLK, тож кожен зайвий фронт від брязкоту додає ще +1 у тому самому напрямку. Таблиця переходів або PCNT X4 рахують і спади, і тремтіння скорочується<sup class="cite" data-fact="quad-bounce-cancel"></sup>.' },
+      { title: 'Фільтр, який не ставиться',
+        symptom: 'Хотіли «надійно від брязкоту» і поставили 20&nbsp;мкс. У консолі: <code>E (…) pcnt: … glitch width out of range</code>, потім <code>ESP_ERROR_CHECK failed</code> і перезавантаження.',
+        build(st) {
+          hkCode(st, 'src/main.c', [['#define GLITCH_NS  20000', 0], ['pcnt_glitch_filter_config_t filt = {.max_glitch_ns = GLITCH_NS};', 2], ['ESP_ERROR_CHECK(pcnt_unit_set_glitch_filter(unit, &amp;filt));', 1]]);
+        },
+        options: ['20 мкс — це 1600 тактів APB, а фільтр S3 уміє щонайбільше 1023 (≈12,8 мкс)', 'ESP_ERROR_CHECK тут зайвий', 'Фільтр треба ставити після pcnt_unit_start()'],
+        answer: 0,
+        explain: 'Драйвер переводить наносекунди в такти: 80 × 20&nbsp;000 / 1000 = 1600 &gt; 1023, і повертає <code>ESP_ERR_INVALID_ARG</code><sup class="cite" data-fact="idf-pcnt-glitch-max"></sup>. Та й 12,8&nbsp;мкс від мілісекундного брязкоту не врятують: це робота для X4.' },
+      { title: 'Тахометр бреше вчетверо',
+        symptom: 'Мотор з енкодером 1024 PPR, за специфікацією ≈3000&nbsp;об/хв, а Serial показує ≈12&nbsp;000.',
+        build(st) {
+          hkCode(st, 'src/main.c', [['// PCNT X4: два канали, усі фронти A і B', 1], 'pcnt_unit_get_count(unit, &amp;now);', 'int delta = now - last;  last = now;', ['float rpm = delta / (float)PPR * (60000.0f / 100);', 0], ['vTaskDelay(pdMS_TO_TICKS(100));', 2]]);
+        },
+        options: ['У X4 на оберт 4 × PPR відліків, а ділять лише на PPR', 'Період 100 мс замалий', 'X4 треба замінити на X1'],
+        answer: 0,
+        explain: 'Відліків на оберт у X4 — 4 × 1024 = 4096. Формула з LMS ділить на 1024 і завищує вчетверо: <code>rpm = delta / (4.0f * PPR) * 60000 / 100</code><sup class="cite" data-fact="lms-err-3-6-rpm"></sup>.' },
+      { title: 'Хоч як крути — нуль',
+        symptom: 'Прошивка з розділу 09 стартує, рядок «KY-040: …» є. Але лічильник не змінюється, хоч як крути, і SW теж нічого не скидає.',
+        build(st) {
+          const kb2 = hkBench(st, 'Макетка як у розділі 08, але від виводу GND модуля (стовпчик 18) до GND плати (стовпчик 49) немає чорного дроту.', { fault: 'gnd' });
+          hkTag(kb2.enc, 0); hkTag(kb2.wire.clk, 1); hkTag(kb2.wire.vp, 2);
+        },
+        options: ['Немає дроту GND від модуля: контакти замикають CLK і DT ні на що', 'CLK і DT переплутані', 'Модулю бракує живлення «+»'],
+        answer: 0,
+        explain: 'Загальний вивід C енкодера і кнопка йдуть на GND модуля. Без дроту до GND плати замкнений контакт нікуди не тягне, підтяжки тримають CLK, DT і SW у HIGH. Переплутані CLK і DT дали б лише зворотний напрям<sup class="cite" data-fact="ky040-module"></sup>.' },
+    ] });
+  }
+});
+</script>
+</body>
+</html>

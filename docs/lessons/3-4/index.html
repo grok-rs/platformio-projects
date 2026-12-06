@@ -1,0 +1,1535 @@
+<!doctype html>
+<html lang="uk">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Урок 3.4 · Зворотна дія: перетворюємо число на напругу (DAC)</title>
+<meta name="description" content="ЦАП без ЦАП: у ESP32-S3 його немає. Драбинка R-2R і правильна формула Vref·D/2^N, ШІМ із RC-фільтром, апаратний сигма-дельта модулятор SDM, зовнішній MCP4725, ноти й фазовий акумулятор замість обрізаного кроку з LMS, і домашнє завдання: неблокувальний програвач мелодій на пасивному зумері через LEDC і esp_timer.">
+<link rel="icon" href="../../favicon.svg" type="image/svg+xml">
+<link rel="icon" href="../../favicon-32.png" sizes="32x32" type="image/png">
+<link rel="apple-touch-icon" href="../../apple-touch-icon.png">
+<link rel="manifest" href="../../manifest.webmanifest">
+<meta name="theme-color" content="#f4f0e8">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Literata:opsz,wght@7..72,600..750&family=Onest:wght@400..700&family=JetBrains+Mono:wght@400..700&display=swap">
+<link rel="stylesheet" href="../../assets/study.css">
+<link rel="stylesheet" href="../../site-nav.css">
+<script src="../../site-theme.js"></script>
+<style>
+/* Page widgets only; colours come from study.css tokens. */
+.svg-t { fill: var(--ink); font: 500 13px var(--f-body); }
+.svg-m { fill: var(--muted); font: 500 13px var(--f-mono); }
+.svg-b { fill: var(--ink); font: 600 14px var(--f-body); }
+#why figure .svg-t, #why figure .svg-m { font-size: 15px; }
+.net-in { stroke: var(--teach); color: var(--teach); }
+text.net-in { fill: currentColor; stroke: none; }
+.cnt { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin: 10px 0 0; }
+@media (min-width: 640px) { .cnt { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+.cnt div { border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; background: var(--panel); }
+.cnt span { display: block; font-size: 13px; color: var(--muted); line-height: 1.3; }
+.cnt b { font: 600 20px var(--f-mono); }
+.cnt .ok b { color: var(--ok); } .cnt .bad b { color: var(--bad); }
+pre.code { font-size: 13px; }
+.seg { display: inline-flex; flex-wrap: wrap; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+.seg button { min-height: 42px; padding: 8px 12px; border: 0; background: var(--panel); color: var(--ink); font: 600 15px var(--f-mono); cursor: pointer; }
+.seg button + button { border-left: 1px solid var(--line); }
+.seg button[aria-pressed="true"] { background: var(--accent); color: var(--accent-ink); }
+.seg-row { display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: center; margin: 0 0 10px; }
+.seg-row > span { font-size: 14px; color: var(--muted); }
+.fixlist li { margin: 6px 0; }
+.tbl-modes td, .tbl-modes th { padding: 6px 8px; border-bottom: 1px solid var(--line); text-align: left; vertical-align: top; }
+.tbl-modes { border-collapse: collapse; width: 100%; font-size: 15px; }
+.tbl-wrap { overflow-x: auto; }
+.tbl-modes td.n { font-family: var(--f-mono); white-space: nowrap; }
+.isr-badge { display: inline-block; font: 600 14px var(--f-mono); padding: 2px 8px; border-radius: 6px; border: 1px solid var(--line); }
+.dual-ctl { display: flex; flex-wrap: wrap; gap: 10px 14px; align-items: center; margin: 12px 0 0; }
+.calc { display: grid; gap: 10px 14px; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); align-items: end; margin: 8px 0; }
+.calc label { display: grid; gap: 4px; font-size: 14px; color: var(--muted); }
+.calc input, .calc select { min-height: 42px; padding: 6px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); color: var(--ink); font: 500 16px var(--f-mono); width: 100%; box-sizing: border-box; }
+
+/* ---------- lab R-2R (#r2r) ---------- */
+.bits { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.bits button { min-width: 46px; min-height: 46px; border: 1px solid var(--line-strong); border-radius: 8px; background: var(--panel); color: var(--ink); font: 700 18px var(--f-mono); cursor: pointer; display: grid; place-items: center; line-height: 1.05; padding: 2px 4px; }
+.bits button small { font: 500 10px var(--f-mono); color: var(--muted); }
+.bits button[aria-pressed="true"] { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
+.bits button[aria-pressed="true"] small { color: var(--accent-ink); }
+.bits .sep { width: 8px; }
+.r2r-grid { display: grid; gap: 14px; grid-template-columns: minmax(0, 1fr); align-items: start; }
+@media (min-width: 900px) { .r2r-grid { grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr); } }
+#lad-svg, #inl-svg, #rc-svg, #dds-svg, #mel-svg { display: block; width: 100%; height: auto; border: 1px solid var(--line); border-radius: 10px; background: var(--panel); }
+#rc-svg, #dds-svg { max-width: 600px; margin: 6px auto; }
+.code-in { display: inline-flex; gap: 6px; align-items: center; font-size: 15px; color: var(--muted); }
+.code-in input { width: 92px; min-height: 42px; padding: 6px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); color: var(--ink); font: 600 16px var(--f-mono); }
+.lim { margin: 8px 0 0; font-size: 15px; }
+.lim b.ok { color: var(--ok); } .lim b.bad { color: var(--bad); }
+
+/* ---------- melody editor ---------- */
+.mel-in { width: 100%; box-sizing: border-box; min-height: 64px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); color: var(--ink); font: 500 16px/1.5 var(--f-mono); resize: vertical; }
+.mel-presets { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0; }
+.mel-presets button { min-height: 38px; padding: 6px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); color: var(--ink); font: 500 14px var(--f-body); cursor: pointer; }
+.mel-presets button[aria-pressed="true"] { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
+.mel-log { max-height: 220px; overflow: auto; margin: 8px 0 0; }
+.mel-log .on { background: color-mix(in srgb, var(--accent) 22%, transparent); }
+.play-row { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; margin: 8px 0; }
+
+/* ---------- Kit bench ---------- */
+.bb-bz { display: block; width: 100%; height: auto; margin-inline: auto; }
+.kit-bench .kb-strip { fill: transparent; stroke-width: 7; stroke-opacity: 0; transition: stroke-opacity var(--t2, .2s); }
+.kit-bench .kb-strip.net-on { stroke-opacity: 1; fill: color-mix(in srgb, currentColor 16%, transparent); }
+
+/* ---------- «Знайди несправність» code panel ---------- */
+.hk-code { margin-top: 8px; border: 1px solid var(--line); border-radius: 8px; background: var(--sunk); overflow: hidden; }
+.hk-h { padding: 5px 12px; border-bottom: 1px solid var(--line); font: 600 13px var(--f-mono); color: var(--muted); }
+.hk-code pre { margin: 0; padding: 8px 0; border: 0; border-radius: 0; background: none; box-shadow: none; max-width: none; color: var(--ink); font: 14px/1.55 var(--f-mono); font-variant-ligatures: none; overflow-x: auto; }
+.hk-l { display: block; padding: 0 12px; border-left: 3px solid transparent; white-space: pre; }
+.hn-stage .hk-l[data-hunt] { border-left-color: var(--line-strong); }
+.hn-stage .hk-l[data-hunt]:hover, .hn-stage .hk-l[data-hunt]:focus-visible { filter: none; background: color-mix(in srgb, var(--focus, var(--accent)) 12%, transparent); }
+.hn-stage .hk-l.hn-hit { filter: none; border-left-color: var(--bad); background: color-mix(in srgb, var(--bad) 14%, transparent); }
+.hn-stage .hk-l.hn-found { filter: none; border-left-color: var(--ok); background: color-mix(in srgb, var(--ok) 16%, transparent); }
+</style>
+</head>
+<body data-lesson="3-4">
+<nav class="site-nav" aria-label="Навігація сайтом" data-page="lesson:3-4">
+  <a class="sn-home" href="../../"><img src="../../favicon.svg" alt="">← Карта курсу</a>
+</nav>
+<main class="hub">
+
+  <!-- ============================================================ 00 header -->
+  <header id="top">
+    <p class="eyebrow">Модуль 3 · Урок 3.4 · ср 18.11</p>
+    <h1>Зворотна дія: <span>перетворюємо число на напругу (DAC)</span></h1>
+    <p class="lead">АЦП з уроків 3.1–3.2 перетворював напругу на число. ЦАП робить навпаки: з числа отримує напругу. Розберемо драбинку R-2R і її формулу (у LMS вона хибна вдвічі). Далі з'ясуємо, чим замінити ЦАП в ESP32-S3, де його немає, і як грати ноти так, щоб вони не мовчали. Наприкінці зробимо неблокувальний програвач мелодій на пасивному зумері.</p>
+    <ul class="chips" aria-label="Про урок">
+      <li><span class="chip"><span class="k">≈</span> 35 хв читання</span></li>
+      <li><a class="chip" href="#lab">Потрібно: пасивний зумер, BC547, 1 кОм, 47 Ом, 1N4148</a></li>
+      <li><a class="chip" href="../3-3/">Спершу: урок 3.3 · ШІМ і LEDC</a></li>
+      <li><a class="chip" href="../2-2/">Урок 2.2 · транзисторний ключ</a></li>
+      <li><a class="chip deep" href="../../power-loads/">Теорія: потужне навантаження</a></li>
+    </ul>
+    <div class="actions">
+      <a class="btn primary" href="#check">Я це знаю → до самоперевірки</a>
+    </div>
+  </header>
+
+  <!-- ============================================================ lab: R-2R (not a section.hs: the TOC skips it) -->
+  <section class="lab wide" id="r2r" aria-labelledby="r2r-h">
+    <header class="lab-head"><h2 id="r2r-h">Лабораторія · драбинка R-2R на вісім біт</h2><p>Вмикайте біти: кожен перемикає свою «ногу» 2R між V<sub>ref</sub> і GND. Праворуч видно, наскільки реальні резистори з допуском псують сходинки.</p></header>
+    <div class="lab-stage">
+      <div class="r2r-grid">
+        <svg id="lad-svg" viewBox="0 0 400 210" role="img" aria-label="Схема драбинки R-2R: вісім вузлів у ряд, від молодшого біта b0 ліворуч до старшого b7 праворуч. Між вузлами резистори R, від кожного вузла вниз резистор 2R до перемикача біта, крайній лівий вузол ще й через 2R на землю. Перемикач у положенні 1 підключає V ref, у положенні 0 — землю. Від вузла b7 сигнал іде на буфер-повторювач і на вихід."></svg>
+        <svg id="inl-svg" viewBox="0 0 300 210" role="img" aria-label="Графік похибки: по горизонталі код від 0 до 255, по вертикалі відхилення виходу від ідеальної прямої в молодших розрядах. Для ідеальних резисторів лінія пласка на нулі; з допуском з'являються стрибки, найбільший — на переході 127→128. Точка — поточний код."></svg>
+      </div>
+    </div>
+    <div class="lab-ctl">
+      <div class="bits" role="group" aria-label="Біти коду, від старшого b7 до молодшого b0" id="r2r-bits"></div>
+      <label class="code-in">Код <input type="number" id="r2r-code" min="0" max="255" value="100" inputmode="numeric" aria-label="Код від 0 до 255"></label>
+      <div class="seg" role="group" aria-label="Опорна напруга" id="r2r-vref">
+        <button type="button" data-v="3.3" aria-pressed="true">V<sub>ref</sub> 3,3 В</button>
+        <button type="button" data-v="5" aria-pressed="false">5 В</button>
+      </div>
+      <div class="seg" role="group" aria-label="Допуск резисторів" id="r2r-tol">
+        <button type="button" data-t="0" aria-pressed="true">ідеальні</button>
+        <button type="button" data-t="5" aria-pressed="false">±5 %</button>
+        <button type="button" data-t="1" aria-pressed="false">±1 %</button>
+        <button type="button" data-t="0.1" aria-pressed="false">±0,1 %</button>
+      </div>
+      <button type="button" class="btn ghost sm" id="r2r-batch">Нова партія резисторів</button>
+    </div>
+    <div class="lab-read">
+      <div><b>Код</b><output id="r2r-o-code">—</output></div>
+      <div><b>U<sub>вих</sub> = V<sub>ref</sub>·D/256</b><output id="r2r-o-v">—</output></div>
+      <div><b>Формула LMS</b><output id="r2r-o-lms">—</output></div>
+      <div><b>Крок (LSB)</b><output id="r2r-o-lsb">—</output></div>
+      <div><b>Найгірша сходинка</b><output id="r2r-o-dnl">—</output></div>
+    </div>
+    <p class="lab-note" id="r2r-note" aria-live="polite"></p>
+    <p class="lab-note"><b>Це модель, а не вимір.</b> Драбинка ненавантажена (за нею буфер з великим вхідним опором). Вихід порахований законами Кірхгофа для конкретних значень резисторів. Кожна «партія» — випадкові відхилення в межах допуску. Формула V<sub>ref</sub>·D/2<sup>N</sup><sup class="cite" data-fact="3-4-r2r-vout"></sup>.</p>
+    <div class="missions" id="r2r-ms"></div>
+  </section>
+
+  <!-- ============================================================ 01 why -->
+  <section class="hs" id="why">
+    <h2><span class="n">01</span> Навіщо це</h2>
+    <p>Звук, плавне керування, опорна напруга для іншої схеми — усюди потрібна не «0 або 3,3&nbsp;В», а будь-яка напруга між ними, і щоб вона змінювалась у часі. Цим займається <b>ЦАП</b> (цифро-аналоговий перетворювач, DAC). У класичного ESP32 їх два, по 8 біт, на GPIO25/26<sup class="cite" data-fact="3-4-idf-dac-esp32"></sup>. <b>В ESP32-S3 ЦАП немає взагалі</b><sup class="cite" data-fact="3-4-s3-no-dac"></sup>. Тому в нас три шляхи: швидкі імпульси плюс фільтр (LEDC або апаратний сигма-дельта модулятор), зовнішня мікросхема ЦАП або… взагалі обійтися без аналогового сигналу. Для пасивного зумера саме так і буде: йому досить прямокутника потрібної частоти.</p>
+    <figure>
+      <svg viewBox="0 0 340 150" role="img" aria-label="Число 178 іде в три можливі блоки: ШІМ або SDM плюс RC-фільтр, зовнішній ЦАП MCP4725 по I2C, або прямокутник потрібної частоти для пасивного зумера. На виході перших двох — плавна напруга, на виході третього — звук.">
+        <defs><marker id="w-arr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="var(--muted)"/></marker></defs>
+        <rect x="6" y="56" width="62" height="36" rx="8" fill="var(--panel)" stroke="var(--line-strong)"/>
+        <text class="svg-b" x="37" y="79" text-anchor="middle">178</text>
+        <path d="M68 74C90 74 92 26 118 26M68 74H116M68 74C90 74 92 122 118 122" fill="none" stroke="var(--muted)" stroke-width="2" marker-end="url(#w-arr)"/>
+        <rect x="122" y="8" width="212" height="36" rx="8" fill="var(--panel)" stroke="var(--line-strong)"/>
+        <text class="svg-t" x="228" y="31" text-anchor="middle">LEDC / SDM + RC → U</text>
+        <rect x="122" y="56" width="212" height="36" rx="8" fill="var(--panel)" stroke="var(--line-strong)"/>
+        <text class="svg-t" x="228" y="79" text-anchor="middle">MCP4725 по I2C → U</text>
+        <rect x="122" y="104" width="212" height="36" rx="8" fill="var(--panel)" stroke="var(--line-strong)"/>
+        <text class="svg-t" x="228" y="127" text-anchor="middle">меандр f ноти → зумер</text>
+      </svg>
+      <figcaption>Справжній аналоговий вихід S3 замінюють імпульси з фільтром або зовнішній ЦАП. Для зумера аналог не потрібен.</figcaption>
+    </figure>
+  </section>
+
+  <!-- ============================================================ 02 goals -->
+  <section class="hs" id="goals">
+    <h2><span class="n">02</span> Після уроку ви зможете</h2>
+    <ul>
+      <li><b>порахувати</b> вихід N-бітного ЦАП: U = V<sub>ref</sub>·D/2<sup>N</sup>, і крок (LSB);</li>
+      <li><b>пояснити</b>, як працює драбинка R-2R і чому їй потрібні точні резистори;</li>
+      <li><b>вибрати</b> заміну ЦАП для ESP32-S3: LEDC + RC, SDM + RC або MCP4725, — і розрахувати RC-фільтр;</li>
+      <li><b>перетворити</b> ноту на частоту (A4 = 440&nbsp;Гц, півтон 2<sup>1/12</sup>) і на крок фазового акумулятора;</li>
+      <li><b>знайти</b> помилку «крок обрізали до нуля — тиша» в синтезаторі з таблицею;</li>
+      <li><b>зібрати</b> ключ для пасивного зумера і прошити неблокувальний програвач: LEDC + esp_timer, без delay і без своєї задачі.</li>
+    </ul>
+  </section>
+
+  <!-- ============================================================ «Коротко» -->
+  <aside class="tldr" aria-labelledby="tldr-h">
+    <h2 class="tldr-h" id="tldr-h">Коротко</h2>
+    <p class="tldr-time">≈ 12 хв основне · віджети й практика — ще ≈ 45 хв</p>
+    <ol>
+      <li>N-бітний ЦАП: U<sub>вих</sub> = V<sub>ref</sub>·D/2<sup>N</sup>. Для 8 біт, 5&nbsp;В і D = 178 це 3,477&nbsp;В, а не 1,738&nbsp;В, як у LMS. <a href="#ideas">→ 04</a></li>
+      <li>В ESP32-S3 ЦАП немає. Замість нього LEDC або SDM з RC-фільтром, або зовнішній MCP4725 (12 біт, I2C). <a href="#ideas">→ 04</a></li>
+      <li>RC-фільтр після ШІМ — компроміс: менші пульсації означають повільніший відгук. Пульсації найбільші на 50&nbsp;% заповнення. <a href="#poe">→ 05</a></li>
+      <li>Нота: f = 440·2<sup>(n−69)/12</sup>; сусідні півтони відрізняються в 1,0595 раза, октава — удвічі. <a href="#ideas">→ 04</a></li>
+      <li>Синтез із таблиці: дробовий крок не можна обрізати до цілого. (int)0,49 = 0, і ми чуємо тишу. Правильно — фазовий акумулятор. <a href="#poe">→ 05</a></li>
+      <li>Пасивному зумеру досить меандру від LEDC. Котушку вмикає ключ BC547, діод 1N4148 гасить викид, 47&nbsp;Ом обмежують струм. <a href="#circuit">→ 08</a></li>
+    </ol>
+  </aside>
+
+  <!-- ============================================================ 03 warm-up -->
+  <section class="hs" id="warmup">
+    <h2><span class="n">03</span> Розминка: згадаймо</h2>
+    <div class="quiz" data-mode="warmup" data-from="auto" data-n="3"></div>
+  </section>
+
+  <!-- ============================================================ 04 ideas -->
+  <section class="hs" id="ideas">
+    <h2><span class="n">04</span> Головні ідеї</h2>
+
+    <article class="idea">
+      <h3>ЦАП: число → напруга, крок LSB</h3>
+      <p>N-бітний ЦАП приймає код D від 0 до 2<sup>N</sup>−1 і видає напругу, пропорційну коду:</p>
+      <p class="formula">U<sub>вих</sub> = V<sub>ref</sub> × D / 2<sup>N</sup></p>
+      <p>Найменша зміна — один <b>LSB</b> (молодший розряд): V<sub>ref</sub>/2<sup>N</sup>. Для 8 біт і 3,3&nbsp;В це 12,9&nbsp;мВ, для 5&nbsp;В — 19,5&nbsp;мВ. Найбільший код 255 дає не V<sub>ref</sub>, а V<sub>ref</sub>·255/256: до повної напруги бракує одного кроку<sup class="cite" data-fact="3-4-r2r-vout"></sup>. Для вбудованого ЦАП класичного ESP32 документація ESP-IDF пише V<sub>ref</sub>·D/255<sup class="cite" data-fact="3-4-idf-dac-esp32"></sup>. Різниця між /255 і /256 менша за один крок, тож «128 → 1,65&nbsp;В» з LMS правильне.</p>
+      <p>Це дзеркало АЦП з уроку <a href="../3-2/">3.2</a>: там напругу ділили на крок і отримували число, тут число множать на крок.</p>
+      <p class="key"><b>Головне</b>Крок ЦАП = V<sub>ref</sub>/2<sup>N</sup>. Більше біт — дрібніші сходинки, але кожна має бути точною.</p>
+    </article>
+
+    <article class="idea">
+      <h3>Драбинка R-2R: як 16 резисторів роблять 256 рівнів</h3>
+      <p>Кожен біт через резистор 2R підключає свій вузол або до V<sub>ref</sub> (біт 1), або до GND (біт 0). Вузли з'єднані резисторами R, а крайній молодший вузол ще й через 2R іде на землю. Секрет у тому, що праворуч від кожного вузла «видно» опір рівно 2R. Тому кожен вузол ділить внесок попереднього навпіл: старший біт дає ½ V<sub>ref</sub>, наступний — ¼ і так далі<sup class="cite" data-fact="3-4-r2r-vout"></sup>.</p>
+      <p class="formula">U<sub>вих</sub> = V<sub>ref</sub> × (b7/2 + b6/4 + … + b0/256) = V<sub>ref</sub> × D/256</p>
+      <p>У LMS перед дужкою стоїть ще V<sub>ref</sub>/2, і через це все виходить удвічі менше. Приклад LMS: 10110010<sub>2</sub> = 178 при 5&nbsp;В. Правильно 5 × 178/256 = <b>3,477&nbsp;В</b>, а не «≈1,738&nbsp;В»<sup class="cite" data-fact="lms-err-3-4-r2r-formula"></sup>. Перевірка здоровим глуздом: 178 більше за половину від 256, отже й напруга має бути більша за половину V<sub>ref</sub>.</p>
+      <p>Для 8 біт потрібно 9 резисторів 2R (вісім «ніг» і один кінцевий) і 7 резисторів R між вісьмома вузлами, а не 8, як у LMS<sup class="cite" data-fact="lms-err-3-4-r2r-count"></sup>. Часто 2R складають із двох R послідовно, і тоді вистачає одного номіналу. Вихід драбинки не можна навантажувати, тому після неї ставлять буфер на ОП. TL072 із LMS від однополярних 5&nbsp;В не дає вихід від 0 до 5&nbsp;В: його вихід не доходить до шин живлення, а вхід не працює біля мінусової шини. Потрібен rail-to-rail ОП, наприклад MCP6002, або двополярне живлення<sup class="cite" data-fact="lms-err-3-4-tl072"></sup>.</p>
+      <p><b>Точність.</b> Старший біт важить 128 кроків. Якщо його резистор відхилився хоча б на кілька десятих відсотка, на переході 127 → 128 сходинка вийде кривою, а то й від'ємною (немонотонний ЦАП). Грубе правило: відносна похибка резисторів має бути меншою за ≈1/2<sup>N</sup>. Для 8 біт це ≈0,4&nbsp;%, для 12 біт ≈0,02&nbsp;%. Перевірте в лабораторії вгорі: з резисторами ±5&nbsp;% кожна партія дає свою криву.</p>
+      <p class="key"><b>Головне</b>U = V<sub>ref</sub>·D/2<sup>N</sup>. R-2R простий, але точний лише з дуже точними резисторами. Тому на практиці беруть готову мікросхему ЦАП.</p>
+    </article>
+
+    <article class="idea">
+      <h3>В ESP32-S3 ЦАП немає: чим замінити</h3>
+      <p>У переліку можливостей чипа (<code>soc_caps.h</code> ESP-IDF) для ESP32-S3 немає ні <code>SOC_DAC_SUPPORTED</code>, ні каналів ЦАП. Вони є в ESP32 (GPIO25/26) і в ESP32-S2 (GPIO17/18)<sup class="cite" data-fact="3-4-s3-no-dac"></sup>. Тому <code>dacWrite()</code> і <code>driver/dac.h</code> з коду LMS для S3 не зберуться. Варіанти:</p>
+      <div class="tbl-wrap"><table class="tbl-modes">
+        <thead><tr><th>Спосіб</th><th>Що це</th><th>Плюси й мінуси</th></tr></thead>
+        <tbody>
+          <tr><td><b>LEDC + RC</b></td><td>ШІМ з уроку <a href="../3-3/">3.3</a>, після нього RC-фільтр нижніх частот</td><td>Нічого докуповувати не треба. Але є пульсації, повільний відгук і компроміс частота/біти (10 біт — до 78&nbsp;кГц)</td></tr>
+          <tr><td><b>SDM + RC</b></td><td>апаратний сигма-дельта модулятор S3, <code>driver/sdm.h</code>, 8 каналів<sup class="cite" data-fact="3-4-idf-sdm"></sup></td><td>Шум зсунуто у високі частоти, тож його легше відфільтрувати. Щільність задають від −128 до 127, 0 → ≈50&nbsp;%. Офіційний приклад <code>sdm_dac</code> показує, що це зовсім не «складно»<sup class="cite" data-fact="lms-err-3-4-sdm"></sup></td></tr>
+          <tr><td><b>MCP4725</b></td><td>зовнішній ЦАП 12 біт на I2C, U = V<sub>DD</sub>·D/4096<sup class="cite" data-fact="3-4-mcp4725"></sup></td><td>Справжня стала напруга, 4096 рівнів, пам'ять EEPROM. Але кожна вибірка йде по шині I2C, тож для звуку він повільний</td></tr>
+          <tr><td><b>I2S + аудіо-ЦАП</b></td><td>наприклад, MAX98357A (ЦАП із підсилювачем)</td><td>Для справжнього звуку найкращий варіант, але це вже окрема тема</td></tr>
+        </tbody>
+      </table></div>
+      <p class="key"><b>Головне</b>Для повільних напруг — MCP4725 або ШІМ + RC. Для звуку на зумері ЦАП не потрібен: досить меандру з LEDC.</p>
+    </article>
+
+    <article class="idea">
+      <h3>ШІМ + RC: середнє і пульсації</h3>
+      <p>RC-фільтр пропускає середнє значення ШІМ (U·заповнення) і гасить змінну складову. Стала часу τ = RC. Частота зрізу f<sub>c</sub> = 1/(2πRC). Якщо частота ШІМ f набагато вища за f<sub>c</sub>, розмах пульсацій приблизно дорівнює:</p>
+      <p class="formula">U<sub>пп</sub> ≈ U × d × (1 − d) / (f × R × C)</p>
+      <p>Найбільші пульсації — на d = 50&nbsp;%. Зменшити їх можна двома шляхами: підняти f (але тоді LEDC дасть менше біт, див. урок 3.3) або збільшити RC (тоді напруга довше встановлюється: до 1&nbsp;% від кінцевого значення — ≈4,6τ). Друга ланка RC гасить пульсації значно краще за одну, вдвічі більшу. Віджет — у розділі <a href="#poe">05</a>.</p>
+      <p class="key"><b>Головне</b>Фільтр після ШІМ завжди компроміс «пульсації проти швидкості». Для звуку 20&nbsp;Гц–20&nbsp;кГц простий RC на 78&nbsp;кГц і 10 біт — це вже межа.</p>
+    </article>
+
+    <article class="idea">
+      <h3>Ноти, частоти і зумер</h3>
+      <p>У рівномірно темперованому строї A4 = 440&nbsp;Гц, а кожен півтон множить частоту на 2<sup>1/12</sup> ≈ 1,0595. Октава — це 12 півтонів, тобто частота вдвічі вища<sup class="cite" data-fact="3-4-equal-temperament"></sup>:</p>
+      <p class="formula">f = 440 × 2<sup>(n − 69)/12</sup>&nbsp;Гц, n — номер ноти MIDI (A4 = 69, C4 = 60)</p>
+      <p>C4 ≈ 262, D4 ≈ 294, E4 ≈ 330, F4 ≈ 349, G4 = 392, A4 = 440, B4 ≈ 494, C5 ≈ 523&nbsp;Гц — таблиця LMS правильна.</p>
+      <p><b>Активний</b> зумер має всередині власний генератор: подали сталу напругу — він пищить одним тоном. <b>Пасивний</b> — це просто котушка з мембраною, як маленький динамік: він звучить тією частотою, яку йому подають<sup class="cite" data-fact="3-4-buzzer-active-passive"></sup>. Мелодію можна зіграти лише на пасивному. Для нього LEDC — готовий генератор: частота ШІМ = частота ноти, заповнення 50&nbsp;% (меандр) дає найгучніший основний тон, заповнення 0 — тиша.</p>
+      <p class="key"><b>Головне</b>Нота = частота LEDC. Тривалість ноти рахує таймер. Аналоговий сигнал для зумера не потрібен.</p>
+    </article>
+
+    <article class="idea">
+      <h3>Синтез із таблиці: фазовий акумулятор</h3>
+      <p>Щоб ЦАП грав синус, програма з частотою f<sub>s</sub> бере чергову вибірку з таблиці на N точок і перескакує на <i>крок</i> = f·N/f<sub>s</sub> позицій. У LMS N = 112, f<sub>s</sub> = 100&nbsp;кГц, тож для A4 крок = 440·112/100&nbsp;000 = 0,4928. Далі код LMS робить <code>sampleIndex += (int)frequencyMultiplier</code>, тобто (int)0,4928 = 0. Індекс не рухається, ЦАП видає сталу напругу — <b>тиша</b>. Так буде для всіх нот, нижчих за 893&nbsp;Гц, а це вся мелодія<sup class="cite" data-fact="lms-err-3-4-int-step"></sup>. Ще й «≈4,93» в тексті LMS суперечить її ж розрахунку 0,4928.</p>
+      <p><b>Фазовий акумулятор</b> (так працює DDS, пряма цифрова генерація) зберігає дробову частину в цілому числі. 32-бітний лічильник фази на кожній вибірці збільшується на M = f·2<sup>32</sup>/f<sub>s</sub>, а індекс у таблиці — це старші біти лічильника<sup class="cite" data-fact="3-4-dds-phase-acc"></sup>:</p>
+      <pre class="code"><code>static uint32_t phase, inc;               // inc = f * 2^32 / fs, рахують поза ISR
+inc = (uint32_t)(440.0 * 4294967296.0 / 100000);   // 18 897 856 для A4
+// в обробнику таймера:
+phase += inc;                             // переповнення — це і є «по колу»
+dac_write(SINE[phase &gt;&gt; 24]);             // таблиця на 256 точок: старші 8 біт</code></pre>
+      <p>Частота виходу f = M·f<sub>s</sub>/2<sup>32</sup>, крок налаштування — 100&nbsp;000/2<sup>32</sup> ≈ 0,00002&nbsp;Гц<sup class="cite" data-fact="3-4-dds-phase-acc"></sup>. Ще одна пастка коду LMS: <code>float</code> в обробнику переривання. ESP-IDF за замовчуванням не підтримує FPU у перериваннях<sup class="cite" data-fact="3-4-idf-fpu-isr"></sup>, а ціле M рахують заздалегідь.</p>
+      <p class="key"><b>Головне</b>Дробовий крок не обрізають, а накопичують. Таблиця на 2<sup>k</sup> точок дає індекс простим зсувом.</p>
+    </article>
+
+    <details class="more">
+      <summary>Детальніше: чому на зумері немає «гучності» і що дає заповнення</summary>
+      <p>Котушка пасивного зумера реагує на основну гармоніку прямокутника. У меандрі (50&nbsp;%) вона найбільша. Якщо зменшувати заповнення, звук тихішає і стає «тоншим», бо в спектрі більше вищих гармонік. Але це не лінійна гучність. Справжню гучність і тембр дає лише ЦАП (або I2S) із підсилювачем. Ще одне: в електромагнітного зумера є власний резонанс, зазвичай 2–4&nbsp;кГц, тож ноти четвертої октави (260–500&nbsp;Гц) звучать помітно тихіше. Хочете голосніше — додайте в мелодію цифру 5 або 6 (C5, G6).</p>
+    </details>
+  </section>
+
+  <!-- ============================================================ 05 POE -->
+  <section class="hs" id="poe">
+    <h2><span class="n">05</span> Спрогнозуйте → перевірте → поясніть</h2>
+
+    <div class="predict" data-ok="0" data-gate="w-dds"
+         data-why="Крок для A4 — 0,4928. (int)0,4928 = 0, тож sampleIndex ніколи не змінюється: ЦАП стоїть на одному значенні, мембрана не рухається. Для нот вище 893 Гц крок буде 1, 2, … — і грає не та нота, а кратна 893 Гц.">
+      <span class="tag">Спрогнозуйте</span>
+      <p>Код LMS: таблиця на 112 точок, 100&nbsp;кГц, <code>sampleIndex += (int)frequencyMultiplier</code>, грає A4 = 440&nbsp;Гц. Що ви почуєте?</p>
+      <div class="opts">
+        <button class="opt">Тишу</button>
+        <button class="opt">A4, але трохи фальшиво</button>
+        <button class="opt">A4 на октаву нижче</button>
+      </div>
+      <div class="fb" aria-live="polite"></div>
+    </div>
+    <div class="gated panel wide" id="w-dds">
+      <div class="ph"><h3>Нота, таблиця і крок</h3><span class="small">звук — після натискання ▶ (браузер не грає сам)</span></div>
+      <div class="pb">
+        <div class="calc">
+          <label>Нота <select id="dds-note"></select></label>
+          <label>Точок у таблиці N <select id="dds-n"><option value="112" selected>112 (LMS)</option><option value="128">128</option><option value="256">256</option></select></label>
+          <label>Частота вибірок <select id="dds-fs"><option value="100000" selected>100 кГц (LMS)</option><option value="44100">44,1 кГц</option><option value="8000">8 кГц</option></select></label>
+        </div>
+        <div class="seg-row">
+          <div class="seg" role="group" aria-label="Як рахувати індекс" id="dds-mode">
+            <button type="button" data-m="lms" aria-pressed="true">(int) крок, як у LMS</button>
+            <button type="button" data-m="acc" aria-pressed="false">фазовий акумулятор</button>
+          </div>
+          <button type="button" class="btn sm" id="dds-play">▶ Послухати 1 с</button>
+        </div>
+        <svg id="dds-svg" viewBox="0 0 340 150" role="img" aria-label="Перші 4 мілісекунди виходу 8-бітного ЦАП: сходинки вибірок, з яких складається синус, або пряма лінія, якщо індекс не рухається."></svg>
+        <div class="cnt" aria-live="polite">
+          <div><span>Крок f·N/f<sub>s</sub></span><b id="dds-step">–</b></div>
+          <div id="dds-intc"><span>(int) крок → частота</span><b id="dds-int">–</b></div>
+          <div><span>Приріст фази M (32 біт)</span><b id="dds-m">–</b></div>
+          <div id="dds-accc"><span>Акумулятор → частота</span><b id="dds-acc">–</b></div>
+        </div>
+        <p class="small" id="dds-note-t" aria-live="polite"></p>
+      </div>
+    </div>
+
+    <div class="predict" data-ok="1" data-gate="w-rc"
+         data-why="Пульсації пропорційні d·(1−d): на 10 % це 0,09, на 50 % — 0,25, на 90 % — знову 0,09. Найгірше саме посередині, а біля країв конденсатор майже весь час або заряджається, або розряджається.">
+      <span class="tag">Спрогнозуйте</span>
+      <p>ШІМ 5&nbsp;кГц на RC-фільтр 10&nbsp;кОм / 1&nbsp;мкФ. На якому заповненні пульсації на конденсаторі найбільші?</p>
+      <div class="opts">
+        <button class="opt">10&nbsp;%</button>
+        <button class="opt">50&nbsp;%</button>
+        <button class="opt">90&nbsp;%</button>
+      </div>
+      <div class="fb" aria-live="polite"></div>
+    </div>
+    <div class="gated panel wide" id="w-rc">
+      <div class="ph"><h3>ШІМ + RC замість ЦАП</h3><span class="small">точний розрахунок для ідеальних R і C, без навантаження</span></div>
+      <div class="pb">
+        <div class="seg-row">
+          <label class="lab-range" style="flex:1 1 240px">Заповнення <input type="range" id="rc-d" min="1" max="99" step="1" value="50" aria-label="Заповнення ШІМ, відсотків"><output id="rc-d-out">50 %</output></label>
+        </div>
+        <div class="seg-row">
+          <div class="seg" role="group" aria-label="Частота ШІМ" id="rc-f">
+            <button type="button" data-f="1000" aria-pressed="false">1 кГц</button>
+            <button type="button" data-f="5000" aria-pressed="true">5 кГц</button>
+            <button type="button" data-f="20000" aria-pressed="false">20 кГц</button>
+            <button type="button" data-f="78125" aria-pressed="false">78 кГц</button>
+          </div>
+          <div class="seg" role="group" aria-label="Опір R" id="rc-r">
+            <button type="button" data-r="1000" aria-pressed="false">1 кОм</button>
+            <button type="button" data-r="10000" aria-pressed="true">10 кОм</button>
+          </div>
+          <div class="seg" role="group" aria-label="Ємність C" id="rc-c">
+            <button type="button" data-c="1e-7" aria-pressed="false">100 нФ</button>
+            <button type="button" data-c="1e-6" aria-pressed="true">1 мкФ</button>
+            <button type="button" data-c="1e-5" aria-pressed="false">10 мкФ</button>
+          </div>
+        </div>
+        <svg id="rc-svg" viewBox="0 0 340 170" role="img" aria-label="Два періоди ШІМ в усталеному режимі: прямокутник на виводі (блідий) і напруга на конденсаторі — пилка навколо середнього. Пунктир — середня напруга."></svg>
+        <div class="cnt" aria-live="polite">
+          <div><span>Середнє U·d</span><b id="rc-avg">–</b></div>
+          <div id="rc-ppc"><span>Пульсації (розмах)</span><b id="rc-pp">–</b></div>
+          <div><span>Встановлення до 1 % (4,6τ)</span><b id="rc-set">–</b></div>
+          <div><span>LEDC на цій частоті</span><b id="rc-bits">–</b></div>
+        </div>
+        <p class="small" id="rc-note" aria-live="polite"></p>
+        <div class="missions" id="rc-ms"></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============================================================ 06 worked → faded → independent -->
+  <section class="hs" id="example">
+    <h2><span class="n">06</span> Розбираємо приклад: від коду до напруги і від ноти до частоти</h2>
+    <span class="tag ex-label">Розібраний приклад</span>
+    <ol class="worked">
+      <li><b>Код 10110010<sub>2</sub> у десятковому:</b> <span class="formula">128 + 32 + 16 + 2 = 178</span><span class="why">чому так: одиниці стоять у бітах 7, 5, 4 і 1.</span></li>
+      <li><b>Вихід R-2R при 5&nbsp;В:</b> <span class="formula">5 × 178 / 256 ≈ 3,477 В</span><span class="why">чому не 1,738: у LMS зайве «V<sub>ref</sub>/2» перед дужкою<sup class="cite" data-fact="lms-err-3-4-r2r-formula"></sup>.</span></li>
+      <li><b>Нота E5 у прошивці ДЗ:</b> <span class="formula">E4 = 330 Гц, октава вище — 330 × 2 = 660 Гц</span><span class="why">чому ×2: у прошивці таблиця лише для 4-ї октави, інші — зсувом <code>&lt;&lt; k</code>. Точне значення 659,3&nbsp;Гц, різниця 0,1&nbsp;%.</span></li>
+      <li><b>Тривалість «E---» (4 долі):</b> <span class="formula">4 × 6 тіків × 50 мс = 1200 мс, з них звук 1150 мс</span><span class="why">чому мінус 50: останній тік кожної ноти — тиша, щоб «E E» не злилися в одну ноту.</span></li>
+    </ol>
+    <span class="tag ex-label">Доробіть самі</span>
+    <ol class="faded">
+      <li><b>Задача:</b> 8-бітний ЦАП від 3,3&nbsp;В, потрібно ≈1,00&nbsp;В.</li>
+      <li>
+        <div class="try" data-ans="78" data-tol="0.02" data-unit="" data-dec="0">
+          <span class="tag">Ваша черга</span>
+          <p>Який код D (ціле число)?</p>
+          <details><summary>Підказка</summary>D = U × 256 / V<sub>ref</sub> = 1,00 × 256 / 3,3, округліть.</details>
+        </div>
+      </li>
+      <li>
+        <div class="try" data-ans="523.25" data-tol="0.003" data-unit="Гц" data-dec="1">
+          <span class="tag">Ваша черга</span>
+          <p>Частота C5 за формулою рівномірного строю, Гц? (C5 на 3 півтони вище за A4)</p>
+          <details><summary>Підказка</summary>440 × 2<sup>3/12</sup>.</details>
+        </div>
+      </li>
+    </ol>
+    <div class="try" data-ans="18897856" data-tol="0.0005" data-unit="" data-dec="0">
+      <span class="tag">Самостійно</span>
+      <h4>Приріст 32-бітного фазового акумулятора M для A4 = 440&nbsp;Гц при f<sub>s</sub> = 100&nbsp;кГц?</h4>
+      <details><summary>Підказка</summary>M = f × 2<sup>32</sup> / f<sub>s</sub> = 440 × 4&nbsp;294&nbsp;967&nbsp;296 / 100&nbsp;000.</details>
+    </div>
+    <p class="note tip">Висновок: усі розрахунки уроку — одна формула «частка від повного». Для ЦАП це D/2<sup>N</sup> від V<sub>ref</sub>, для фазового акумулятора — M/2<sup>32</sup> від f<sub>s</sub>.</p>
+  </section>
+
+  <!-- ============================================================ 07 misconceptions -->
+  <section class="hs" id="mistakes">
+    <h2><span class="n">07</span> Типові помилки</h2>
+    <div class="myths">
+      <div class="myth">
+        <p class="seems"><code>dacWrite(25, 128)</code> з LMS запрацює і на нашій ESP32-S3.</p>
+        <p class="truth">У S3 ЦАП немає, а GPIO25 на ньому навіть не виведений<sup class="cite" data-fact="3-4-s3-no-dac"></sup>. Код LMS написаний для класичного ESP32 і старого Arduino-ядра 2.x (<code>timerBegin(0, 80, true)</code>).</p>
+        <p class="test">Таблиця замін у розділі 04.</p>
+      </div>
+      <div class="myth">
+        <p class="seems">U = V<sub>ref</sub>/2 × (b7/2 + … + b0/256).</p>
+        <p class="truth">Без «/2» спереду: U = V<sub>ref</sub>·D/256. Для 178 і 5&nbsp;В — 3,477&nbsp;В<sup class="cite" data-fact="lms-err-3-4-r2r-formula"></sup>.</p>
+        <p class="test">Лабораторія R-2R, місія «178».</p>
+      </div>
+      <div class="myth">
+        <p class="seems">Крок 0,49 можна округлити до цілого: на слух різниці не буде.</p>
+        <p class="truth">(int)0,49 = 0, тож індекс стоїть на місці, і ми чуємо тишу. А якщо округлити до 1, вийде 893&nbsp;Гц замість 440<sup class="cite" data-fact="lms-err-3-4-int-step"></sup>. Потрібен фазовий акумулятор.</p>
+        <p class="test">Віджет «Нота, таблиця і крок» у розділі 05.</p>
+      </div>
+      <div class="myth">
+        <p class="seems">Пасивний зумер можна вмикати прямо від GPIO, як світлодіод.</p>
+        <p class="truth">Котушка ≈16&nbsp;Ом від 3,3&nbsp;В тягнула б до 200&nbsp;мА, а вивід дає ≈20&nbsp;мА<sup class="cite" data-fact="s3-gpio-drive-default"></sup>. Потрібен ключ BC547 і діод паралельно котушці. Прямо на GPIO можна вмикати лише п'єзоелемент (через 100–220&nbsp;Ом) або модуль, на якому вже є транзистор.</p>
+        <p class="test">Схема в розділі 08.</p>
+      </div>
+      <div class="myth">
+        <p class="seems">«Неблокувальний» означає окрему задачу FreeRTOS з <code>vTaskDelay()</code>.</p>
+        <p class="truth">У ДЗ ні задачі, ні delay: колбек esp_timer кожні 50&nbsp;мс лише рахує тіки й міняє частоту. Блокувати колбек esp_timer не можна, бо колбеки виконуються по черзі<sup class="cite" data-fact="3-4-idf-esp-timer"></sup>.</p>
+        <p class="test">Код ДЗ у розділі 09.</p>
+      </div>
+    </div>
+    <!-- «Знайди несправність»: the section 08 bench + the firmware, exactly one fault per case (Study.hunt, script below) -->
+    <div class="hunt" id="hunt-bz"></div>
+  </section>
+
+  <!-- ============================================================ 08 circuit -->
+  <section class="hs" id="circuit">
+    <h2><span class="n">08</span> Схема і макетка</h2>
+    <p>Пасивний електромагнітний зумер (12&nbsp;мм, котушка ≈16&nbsp;Ом — перевірте мультиметром) вмикає ключ нижнього плеча на BC547B. GPIO15 через R1 1&nbsp;кОм іде на базу. Плюс зумера на 3V3, мінус через R2 47&nbsp;Ом на колектор, емітер на GND. Діод 1N4148 паралельно котушці, смужкою (катодом) до плюса<sup class="cite" data-fact="d1n4148-ratings"></sup>.</p>
+    <ul>
+      <li><b>Чому 47&nbsp;Ом:</b> на низьких нотах котушка майже резистор, тож струм обмежує лише вона. Без R2 він сягав би (3,3 − 0,2)/16 ≈ 190&nbsp;мА, більше за 100&nbsp;мА BC547<sup class="cite" data-fact="bc547-ic-max"></sup>. З R2 струм не більший за 3,1/(47 + 16) ≈ 49&nbsp;мА. Якщо котушка вашого зумера ≈40&nbsp;Ом, R2 можна зменшити до 22&nbsp;Ом.</li>
+      <li><b>Чому 1&nbsp;кОм на базі:</b> I<sub>Б</sub> ≈ (3,3 − 0,7)/1000 = 2,6&nbsp;мА. Це I<sub>К</sub>/19, а для насичення досить I<sub>К</sub>/10…I<sub>К</sub>/20<sup class="cite" data-fact="bc547-sat-design-rule"></sup>.</li>
+      <li><b>Чому діод:</b> котушка — індуктивність. Коли ключ закривається (сотні разів на секунду), струм шукає шлях, і без діода напруга на колекторі стрибає вгору. Те саме ви бачили з мотором в уроці <a href="../3-3/">3.3</a>.</li>
+      <li><b>Модуль замість голого зумера:</b> якщо на платці вже є транзистор, ключ не потрібен: S → GPIO15. Але багато таких модулів мають PNP-ключ і вмикаються низьким рівнем. Тоді «тиша» — це HIGH на виводі, а не 0, інакше котушка гріється струмом без звуку.</li>
+    </ul>
+    <figure class="dual wide" id="dual-bz" data-nets="v33=3V3; gpio15=GPIO15 · R1; gnd=GND">
+      <div class="view" data-view="sch">
+        <svg viewBox="0 0 380 320" role="img" aria-label="Схема: 3V3 плати U1 іде на плюс пасивного зумера BZ1. Мінус зумера через R2 47 Ом на колектор транзистора Q1 BC547B, емітер на землю. GPIO15 через R1 1 кОм на базу Q1. Діод D1 1N4148 паралельно зумеру: анод на мінус зумера, катод на 3V3.">
+          <rect class="sch-w" x="6" y="28" width="62" height="270" rx="3"/>
+          <text class="sch-ref" x="6" y="18">U1 · ESP32-S3</text>
+          <use class="sch-sym net-3v3" data-net="v33" href="#mcu-pin" x="88" y="44" transform="rotate(180 88 44)"/>
+          <text class="sch-pin net-3v3" data-net="v33" x="60" y="49" text-anchor="end">3V3</text>
+          <use class="sch-sym net-sig3" data-net="gpio15" href="#mcu-pin" x="88" y="240" transform="rotate(180 88 240)"/>
+          <text class="sch-pin net-sig3" data-net="gpio15" x="60" y="245" text-anchor="end">GPIO15</text>
+          <use class="sch-sym net-gnd" data-net="gnd" href="#mcu-pin" x="88" y="282" transform="rotate(180 88 282)"/>
+          <text class="sch-pin net-gnd" data-net="gnd" x="60" y="287" text-anchor="end">GND</text>
+          <!-- 3V3 bus → buzzer +, diode cathode -->
+          <path class="sch-w net-3v3" data-net="v33" d="M88 44H250V60M250 56H310V60"/>
+          <use class="sch-sym net-3v3" data-net="v33" href="#dot" x="250" y="56"/>
+          <!-- buzzer BZ1 (hand-drawn symbol: no sprite symbol for it) -->
+          <path class="sch-w" d="M250 60V70M250 102V116"/>
+          <g id="sch-bz">
+            <path class="sch-w" d="M234 72H266V100H234Z"/>
+            <path class="sch-w" d="M240 92Q250 76 260 92"/>
+          </g>
+          <text class="sch-val" x="260" y="68" text-anchor="middle">+</text>
+          <text class="sch-ref" x="226" y="82" text-anchor="end">BZ1</text>
+          <text class="sch-val" x="226" y="98" text-anchor="end">пасивний</text>
+          <!-- D1 across the buzzer: anode at the buzzer «−» (bottom), cathode at +3V3 -->
+          <use class="sch-sym" href="#diode" x="310" y="116" transform="rotate(-90 310 116)"/>
+          <text class="sch-ref" x="330" y="82">D1</text><text class="sch-val" x="330" y="98">1N4148</text>
+          <path class="sch-w" d="M250 116H310"/>
+          <use class="sch-sym" href="#dot" x="250" y="116"/>
+          <!-- R2 in the collector path -->
+          <path class="sch-w" d="M250 116V130"/>
+          <use class="sch-sym" href="#res" x="250" y="130" transform="rotate(90 250 130)"/>
+          <text class="sch-ref" x="268" y="156">R2</text><text class="sch-val" x="268" y="172">47 Ом</text>
+          <path class="sch-w" d="M250 190V210"/>
+          <!-- Q1 -->
+          <use class="sch-sym" href="#npn" x="220" y="240"/>
+          <text class="sch-ref" x="262" y="240">Q1</text><text class="sch-val" x="262" y="256">BC547B</text>
+          <path class="sch-w net-gnd" data-net="gnd" d="M250 270V282"/>
+          <use class="sch-sym net-gnd" data-net="gnd" href="#gnd" x="250" y="282"/>
+          <!-- base -->
+          <path class="sch-w net-sig3" data-net="gpio15" d="M88 240H104"/>
+          <use class="sch-sym" href="#res" x="104" y="240"/>
+          <text class="sch-ref" x="134" y="228" text-anchor="middle">R1</text><text class="sch-val" x="134" y="260" text-anchor="middle">1 кОм</text>
+          <path class="sch-w" d="M164 240H220"/>
+          <path class="sch-w net-gnd" data-net="gnd" d="M88 282H110"/>
+          <use class="sch-sym net-gnd" data-net="gnd" href="#gnd" x="110" y="282"/>
+          <text class="sch-val" x="372" y="314" text-anchor="end">усі ⏚ — спільна GND</text>
+        </svg>
+      </div>
+      <div class="view" data-view="bb">
+        <svg id="bb-bz" class="kit-bench bb-bz" viewBox="-40 -40 1700 620" role="img" aria-label="Макетка без модуля живлення. Плата YD-ESP32-S3 у макетці, ліва гребінка в ряду i зі стовпчика 28 (3V3 у 28, GPIO15 у 35, GND у 49). Помаранчевий дріт j28 на нижню шину плюс — шина 3V3, помаранчева перемичка переносить її через розрив шини 31→33. Чорний дріт j49 на нижню шину мінус. Синій дріт GPIO15 з j35 під макеткою до стовпчика 60. Резистор бази 1 кОм через канавку f60–e60. Транзистор BC547B плоским боком до вас: C d59, B d60, E d61. Емітер чорним дротом з e61 на нижню шину мінус. Пасивний зумер угорі: плюс a52, мінус a55. Діод 1N4148 d55–d52, смужкою до стовпчика 52. Резистор 47 Ом e55–e59 з мінуса зумера до колектора. Помаранчевий дріт з e52 через канавку на нижню шину плюс живить зумер від 3V3."></svg>
+      </div>
+      <figcaption>Наведіть або торкніться дроту: той самий вузол підсвітиться на обох видах.</figcaption>
+    </figure>
+    <div class="dual-ctl">
+      <div class="seg" role="group" aria-label="Що робить LEDC" id="bb-mode">
+        <button type="button" data-m="0" aria-pressed="false">тиша (заповнення 0)</button>
+        <button type="button" data-m="1" aria-pressed="true">нота A4, меандр 50 %</button>
+      </div>
+      <span class="isr-badge" id="bb-badge" aria-live="polite">—</span>
+    </div>
+    <p class="small">Модуль живлення MB-102 тут не потрібен: зумер живиться від виводу 3V3 плати. Від GPIO26–37 на N16R8 тримайтеся подалі: там flash і PSRAM<sup class="cite" data-fact="s3-flash-pins"></sup><sup class="cite" data-fact="s3-octal-pins"></sup>. GPIO15 вільний і не є strapping-піном<sup class="cite" data-fact="s3-strapping-pins"></sup>.</p>
+  </section>
+
+  <!-- ============================================================ 09 home lab -->
+  <section class="hs" id="lab">
+    <h2><span class="n">09</span> Домашнє завдання: неблокувальний програвач і синтезатор</h2>
+    <p>Завдання LMS (на вибір одне, ми зробили обидва в одній прошивці):</p>
+    <ol>
+      <li><b>Неблокувальний аудіоплеєр на зумері:</b> ШІМ через LEDC, сталий крок часу (наприклад, 50&nbsp;мс), без окремої задачі FreeRTOS і без delay.</li>
+      <li><b>Синтезатор на 2, 3 і більше нот</b>, що грає прості мелодії: Baby Shark (C D E | C D E | C D E), Jingle Bells (E E E | E E E | E G C D E), We Will Rock You (C C D | C C D | C C D E), Twinkle (C C G G | A A G, спрощено C C D D | E E D), Old MacDonald (G G G D E E D, спрощено C C C D E E D).</li>
+    </ol>
+    <p>Код і результат — на GitHub, у назві репозиторію, гілки чи коміту — номер модуля й уроку, посилання — у LMS.</p>
+    <p>Потрібно: плата YD-ESP32-S3, макетка, пасивний зумер (не активний: у активного всередині генератор), BC547B, резистори 1&nbsp;кОм і 47&nbsp;Ом, діод 1N4148, дроти.</p>
+    <div class="note"><b>Стан коду.</b> Прошивка нижче лежить у репозиторії як проєкт <a href="https://github.com/grok-rs/platformio-projects/tree/main/esp32-s3-buzzer-synth">esp32-s3-buzzer-synth</a> (C і Rust на ESP-IDF). Обидві версії зібрано без попереджень, але на платі ще не запускали — <b>зібрано, не прошито</b>. Вивід нижче отримано, коли той самий <code>main.c</code> прогнали на ПК із заглушками LEDC і таймера. Це не запис із плати. Якщо щось не збереться або звучить дивно, напишіть в «Обговоренні».</div>
+    <p><b>Як це влаштовано:</b></p>
+    <ul>
+      <li><b>Завдання 1.</b> <code>app_main</code> налаштовує таймер і канал LEDC, створює періодичний <code>esp_timer</code> на 50&nbsp;мс і <b>виходить</b>. Далі все робить колбек <code>on_tick</code>. Він або зменшує лічильник тіків поточної ноти, або читає наступну ноту й міняє частоту LEDC (<code>ledc_set_freq</code>). Задачі немає, delay немає, навіть стартова пауза 2&nbsp;с — це просто 40 тіків тиші.</li>
+      <li><b>Завдання 2.</b> Мелодії записані рядками з літер нот. Одна доля — 6 тіків (300&nbsp;мс), останній тік кожної ноти — тиша, тож «C C» звучить як дві ноти. Сім мелодій грають по черзі, по колу, з паузою 1&nbsp;с між ними, і кожна нота друкується в монітор.</li>
+      <li><b>Формат запису</b> (той самий у редакторі нижче): <code>C D E F G A B</code> — нота на одну долю; <code>#</code> після літери — дієз; цифра 3…7 — октава (без цифри — 4-та); кожен <code>-</code> — ще одна доля; <code>_</code> — пауза; пробіли й <code>|</code> — лише для очей.</li>
+    </ul>
+    <ol>
+      <li>Зберіть схему розділу 08. Мультиметром перевірте опір котушки зумера і 3,3&nbsp;В на нижній шині «+».</li>
+      <li><b>Прогноз:</b> запишіть, яка нота вийде найгучнішою і чому (підказка: резонанс зумера).</li>
+      <li><code>cd esp32-s3-buzzer-synth/cpp &amp;&amp; pio run -t upload &amp;&amp; pio device monitor</code> (або <code>cd rust &amp;&amp; cargo run --release</code>).</li>
+      <li>Послухайте всі сім мелодій. Порівняйте з монітором: кожен рядок — нота, що грає саме зараз.</li>
+      <li>Заповніть таблицю: виміряйте частоту кількох нот тюнером на телефоні.</li>
+      <li>Опційно: запишіть свою мелодію в редакторі нижче, послухайте в браузері й вставте рядок у <code>SONGS[]</code>.</li>
+    </ol>
+    <details class="more">
+      <summary>Код: cpp/src/main.c (ESP-IDF 6.1)</summary>
+<pre class="code"><code>#include &lt;stdio.h&gt;
+#include "driver/ledc.h"
+#include "esp_err.h"
+#include "esp_timer.h"
+
+// Модуль 3, урок 3.4, ДЗ: пасивний зумер на GPIO15 (через ключ BC547).
+// Завдання 1: неблокувальний програвач. Звук — ШІМ від LEDC, крок — сталий тік 50 мс від esp_timer.
+//             Своєї задачі FreeRTOS і жодного delay немає: app_main усе налаштовує і виходить.
+// Завдання 2: синтезатор. Мелодії записані літерами нот, програвач грає їх по черзі, по колу.
+#define BUZZER_GPIO 15
+#define TICK_MS     50   // крок програвача
+#define BEAT_TICKS  6    // одна доля = 6 тіків = 300 мс; останній тік кожної ноти — тиша
+#define GAP_TICKS   20   // 1 с тиші перед кожною мелодією
+#define DEF_OCTAVE  4    // октава нот без цифри: C = C4 = 262 Гц
+#define DUTY_ON     512  // 50 % з 1024 (10 біт): меандр, найгучніше для пасивного зумера
+
+// Запис мелодії: C D E F G A B — нота на одну долю; # після літери — дієз (F#);
+// цифра 3…7 — октава (C5); кожен «-» — ще одна доля; _ — пауза; пробіли й | — лише для очей.
+static const char *const NAMES[] = {"Baby Shark", "Jingle Bells", "We Will Rock You", "Twinkle Twinkle",
+                                    "Twinkle (спрощено)", "Old MacDonald", "Old MacDonald (спрощено)"};
+static const char *const SONGS[] = {
+    "C D E- | C D E- | C D E--",
+    "E E E- | E E E- | E G C D | E---",
+    "C C D_ | C C D_ | C C D E-",
+    "C C G G | A A G- | F F E E | D D C-",
+    "C C D D | E E D-",
+    "G G G D | E E D- | B B A A | G---",
+    "C C C D | E E D-",
+};
+#define N_SONGS 7
+
+// Частоти 4-ї октави, Гц: C C# D D# E F F# G G# A A# B. Сусідні відрізняються в 2^(1/12) ≈ 1,0595 раза.
+static const int NOTE4[12] = {262, 277, 294, 311, 330, 349, 370, 392, 415, 440, 466, 494};
+static const int SEMI[7] = {9, 11, 0, 2, 4, 5, 7};  // півтонів від C для літер A B C D E F G
+
+static int song = -1;         // номер мелодії, що грає
+static const char *pos = "";  // наступний символ запису
+static int left = 40;         // тіків до наступної події; перші 2 с тиші — монітор встигає під'єднатися
+
+static void buzzer(int hz) {  // 0 — тиша
+    if (hz &gt; 0) ESP_ERROR_CHECK(ledc_set_freq(LEDC_LOW_SPEED_MODE, LEDC_TIMER_0, hz));
+    ESP_ERROR_CHECK(ledc_set_duty(LEDC_LOW_SPEED_MODE, LEDC_CHANNEL_0, hz &gt; 0 ? DUTY_ON : 0));
+    ESP_ERROR_CHECK(ledc_update_duty(LEDC_LOW_SPEED_MODE, LEDC_CHANNEL_0));
+}
+
+// Кожні TICK_MS з задачі esp_timer. Нічого не чекає: або рахує тік, або бере наступну ноту.
+static void on_tick(void *arg) {
+    if (--left &gt; 0) {
+        if (left == 1) buzzer(0);  // останній тік — тиша: «C C» звучить як дві ноти, а не одна довга
+        return;
+    }
+    while (1) {
+        char c = *pos;
+        if (c == 0) {  // мелодія скінчилась: беремо наступну і мовчимо GAP_TICKS
+            song = (song + 1) % N_SONGS;
+            pos = SONGS[song];
+            printf("\n== %d/%d %s: %s\n", song + 1, N_SONGS, NAMES[song], pos);
+            left = GAP_TICKS;
+            return;
+        }
+        pos++;
+        if (c != '_' &amp;&amp; (c &lt; 'A' || c &gt; 'G')) continue;  // пробіл, | і незнайомі символи пропускаємо
+
+        int sharp = 0, oct = DEF_OCTAVE, beats = 1;
+        if (c != '_' &amp;&amp; *pos == '#') { sharp = 1; pos++; }
+        if (c != '_' &amp;&amp; *pos &gt;= '3' &amp;&amp; *pos &lt;= '7') oct = *pos++ - '0';
+        while (*pos == '-') { beats++; pos++; }
+        left = beats * BEAT_TICKS;
+
+        if (c == '_') {
+            buzzer(0);
+            printf("  пауза         ×%d\n", beats);
+        } else {
+            int n = oct * 12 + SEMI[c - 'A'] + sharp;  // номер ноти від C0
+            int k = n / 12 - 4;                        // на скільки октав від 4-ї: кожна — ×2
+            int hz = k &gt;= 0 ? NOTE4[n % 12] &lt;&lt; k : NOTE4[n % 12] &gt;&gt; -k;
+            buzzer(hz);
+            printf("  %c%s%d %s %4d Гц  ×%d\n", c, sharp ? "#" : "", oct, sharp ? "" : " ", hz, beats);
+        }
+        return;
+    }
+}
+
+void app_main(void) {
+    // Таймер LEDC: 10 біт; частоту на кожній ноті міняє ledc_set_freq(). 80 МГц / 1024 / 1024 ≈ 76 Гц —
+    // нижче цього дільник уже не дотягне, тому октави лише 3…7 (C3 = 131 Гц).
+    ledc_timer_config_t t = {
+        .speed_mode = LEDC_LOW_SPEED_MODE,  // на S3 іншого режиму немає
+        .timer_num = LEDC_TIMER_0,
+        .duty_resolution = LEDC_TIMER_10_BIT,
+        .freq_hz = 440,
+        .clk_cfg = LEDC_AUTO_CLK,
+    };
+    ESP_ERROR_CHECK(ledc_timer_config(&amp;t));
+    ledc_channel_config_t ch = {
+        .gpio_num = BUZZER_GPIO,
+        .speed_mode = LEDC_LOW_SPEED_MODE,
+        .channel = LEDC_CHANNEL_0,
+        .timer_sel = LEDC_TIMER_0,
+        .duty = 0,  // поки тиша
+        .hpoint = 0,
+    };
+    ESP_ERROR_CHECK(ledc_channel_config(&amp;ch));
+
+    // Програвний таймер: on_tick кожні 50 мс у задачі esp_timer (не в перериванні, тож printf можна)
+    const esp_timer_create_args_t args = {.callback = on_tick, .name = "player"};
+    esp_timer_handle_t timer;
+    ESP_ERROR_CHECK(esp_timer_create(&amp;args, &amp;timer));
+    ESP_ERROR_CHECK(esp_timer_start_periodic(timer, TICK_MS * 1000));
+
+    printf("Зумер GPIO%d, LEDC 10 біт, тік %d мс, доля %d мс, мелодій: %d\n", BUZZER_GPIO, TICK_MS,
+           TICK_MS * BEAT_TICKS, N_SONGS);
+    // app_main виходить, і її задача зникає. Далі все робить таймер.
+}</code></pre>
+      <p class="small"><code>src/CMakeLists.txt</code>: <code>idf_component_register(SRCS "main.c" REQUIRES esp_driver_ledc esp_timer)</code>. <code>platformio.ini</code>, <code>CMakeLists.txt</code> і <code>sdkconfig.defaults</code> — як у <a href="https://github.com/grok-rs/platformio-projects/tree/main/esp32-s3-adc-cali">esp32-s3-adc-cali</a>: консоль у нативний USB, тік 1&nbsp;мс. Колбек esp_timer працює в задачі esp_timer, а не в перериванні, тому <code>printf</code> у ньому можна<sup class="cite" data-fact="3-4-idf-esp-timer"></sup>.</p>
+    </details>
+    <details class="more">
+      <summary>Код: rust/src/main.rs (esp-idf-svc 0.53)</summary>
+<pre class="code"><code>//! Модуль 3, урок 3.4, ДЗ — те саме, що cpp/src/main.c, але Rust поверх ESP-IDF.
+//! Пасивний зумер на GPIO15 (через ключ BC547).
+//! Завдання 1: неблокувальний програвач. Звук — ШІМ від LEDC, крок — сталий тік 50 мс від esp_timer.
+//!             Своєї задачі FreeRTOS і жодного delay немає: main усе налаштовує і виходить.
+//! Завдання 2: синтезатор. Мелодії записані літерами нот, програвач грає їх по черзі, по колу.
+
+use std::time::Duration;
+
+use esp_idf_svc::hal::{
+    ledc::{LedcDriver, LedcTimerDriver, LowSpeed, config::Resolution, config::TimerConfig},
+    peripherals::Peripherals,
+    units::Hertz,
+};
+use esp_idf_svc::sys::EspError;
+use esp_idf_svc::timer::EspTaskTimerService;
+
+const TICK_MS: u64 = 50; // крок програвача
+const BEAT_TICKS: u32 = 6; // одна доля = 6 тіків = 300 мс; останній тік кожної ноти — тиша
+const GAP_TICKS: u32 = 20; // 1 с тиші перед кожною мелодією
+const DEF_OCTAVE: u32 = 4; // октава нот без цифри: C = C4 = 262 Гц
+const DUTY_ON: u32 = 512; // 50 % з 1024 (10 біт): меандр, найгучніше для пасивного зумера
+
+// Запис мелодії: C D E F G A B — нота на одну долю; # після літери — дієз (F#);
+// цифра 3…7 — октава (C5); кожен «-» — ще одна доля; _ — пауза; пробіли й | — лише для очей.
+const SONGS: [(&amp;str, &amp;str); 7] = [
+    ("Baby Shark", "C D E- | C D E- | C D E--"),
+    ("Jingle Bells", "E E E- | E E E- | E G C D | E---"),
+    ("We Will Rock You", "C C D_ | C C D_ | C C D E-"),
+    ("Twinkle Twinkle", "C C G G | A A G- | F F E E | D D C-"),
+    ("Twinkle (спрощено)", "C C D D | E E D-"),
+    ("Old MacDonald", "G G G D | E E D- | B B A A | G---"),
+    ("Old MacDonald (спрощено)", "C C C D | E E D-"),
+];
+
+// Частоти 4-ї октави, Гц: C C# D D# E F F# G G# A A# B. Сусідні відрізняються в 2^(1/12) ≈ 1,0595 раза.
+const NOTE4: [u32; 12] = [262, 277, 294, 311, 330, 349, 370, 392, 415, 440, 466, 494];
+const SEMI: [u32; 7] = [9, 11, 0, 2, 4, 5, 7]; // півтонів від C для літер A B C D E F G
+
+fn buzzer(timer: &amp;mut LedcTimerDriver&lt;'_, LowSpeed&gt;, ch: &amp;mut LedcDriver&lt;'_&gt;, hz: u32) -&gt; Result&lt;(), EspError&gt; {
+    // 0 — тиша
+    if hz &gt; 0 {
+        timer.set_frequency(Hertz(hz))?;
+    }
+    ch.set_duty(if hz &gt; 0 { DUTY_ON } else { 0 }) // set_duty сама викликає ledc_update_duty()
+}
+
+fn main() -&gt; Result&lt;(), EspError&gt; {
+    esp_idf_svc::sys::link_patches();
+    let p = Peripherals::take()?;
+
+    // Таймер LEDC: 10 біт; частоту на кожній ноті міняє set_frequency(). 80 МГц / 1024 / 1024 ≈ 76 Гц —
+    // нижче цього дільник уже не дотягне, тому октави лише 3…7 (C3 = 131 Гц).
+    let config = TimerConfig::new().frequency(Hertz(440)).resolution(Resolution::Bits10);
+    let mut timer = LedcTimerDriver::new(p.ledc.timer0, &amp;config)?;
+    let mut ch = LedcDriver::new(p.ledc.channel0, &amp;timer, p.pins.gpio15)?;
+    ch.set_duty(0)?; // поки тиша
+
+    let mut song = SONGS.len() - 1; // номер мелодії, що грає: перша «наступна» буде 0
+    let mut notes: &amp;[u8] = b""; // запис мелодії і позиція в ньому
+    let mut pos = 0;
+    let mut left = 40; // тіків до наступної події; перші 2 с тиші — монітор встигає під'єднатися
+
+    // Кожні TICK_MS у задачі esp_timer. Нічого не чекає: або рахує тік, або бере наступну ноту.
+    let on_tick = move || {
+        left -= 1;
+        if left &gt; 0 {
+            if left == 1 {
+                buzzer(&amp;mut timer, &amp;mut ch, 0).unwrap(); // останній тік — тиша: «C C» — дві ноти, а не одна довга
+            }
+            return;
+        }
+        let at = |i: usize| notes.get(i).copied().unwrap_or(0); // 0 — кінець запису, як '\0' у C
+        loop {
+            let c = at(pos);
+            if c == 0 {
+                // мелодія скінчилась: беремо наступну і мовчимо GAP_TICKS
+                song = (song + 1) % SONGS.len();
+                let (name, text) = SONGS[song];
+                (notes, pos) = (text.as_bytes(), 0);
+                println!("\n== {}/{} {name}: {text}", song + 1, SONGS.len());
+                left = GAP_TICKS;
+                return;
+            }
+            pos += 1;
+            if c != b'_' &amp;&amp; !(b'A'..=b'G').contains(&amp;c) {
+                continue; // пробіл, | і незнайомі символи пропускаємо
+            }
+
+            let (mut sharp, mut oct, mut beats) = (false, DEF_OCTAVE, 1);
+            if c != b'_' &amp;&amp; at(pos) == b'#' {
+                sharp = true;
+                pos += 1;
+            }
+            if c != b'_' &amp;&amp; (b'3'..=b'7').contains(&amp;at(pos)) {
+                oct = u32::from(at(pos) - b'0');
+                pos += 1;
+            }
+            while at(pos) == b'-' {
+                beats += 1;
+                pos += 1;
+            }
+            left = beats * BEAT_TICKS;
+
+            if c == b'_' {
+                buzzer(&amp;mut timer, &amp;mut ch, 0).unwrap();
+                println!("  пауза         ×{beats}");
+            } else {
+                let n = oct * 12 + SEMI[usize::from(c - b'A')] + u32::from(sharp); // номер ноти від C0
+                let k = n / 12; // кожна октава вище 4-ї — ×2, нижче — ÷2
+                let hz = if k &gt;= 4 { NOTE4[(n % 12) as usize] &lt;&lt; (k - 4) } else { NOTE4[(n % 12) as usize] &gt;&gt; (4 - k) };
+                buzzer(&amp;mut timer, &amp;mut ch, hz).unwrap();
+                let name = format!("{}{}{oct}", c as char, if sharp { "#" } else { "" });
+                println!("  {name:&lt;4} {hz:4} Гц  ×{beats}");
+            }
+            return;
+        }
+    };
+
+    // Програвний таймер: колбек у задачі esp_timer (не в перериванні, тож println! можна)
+    let player = EspTaskTimerService::new()?.timer(on_tick)?;
+    player.every(Duration::from_millis(TICK_MS))?;
+
+    println!(
+        "Зумер GPIO15, LEDC 10 біт, тік {TICK_MS} мс, доля {} мс, мелодій: {}",
+        TICK_MS * u64::from(BEAT_TICKS),
+        SONGS.len()
+    );
+    // main виходить, і її задача зникає. Таймер мусить жити далі: забуваємо його, щоб Drop не зупинив.
+    std::mem::forget(player);
+    Ok(())
+}</code></pre>
+      <p class="small">Таймер LEDC і канал переїжджають у замикання колбека <code>EspTaskTimerService</code>. <code>main</code> виходить, але таймер треба «забути» (<code>std::mem::forget</code>): інакше його <code>Drop</code> зупинив би програвач. Rust-версії потрібен більший стек задачі esp_timer (<code>CONFIG_ESP_TIMER_TASK_STACK_SIZE=6144</code> у <code>sdkconfig.defaults</code>), бо <code>println!</code> виконується в ній.</p>
+    </details>
+    <details class="more">
+      <summary>Вивід у моніторі (прогін main.c на ПК, не запис із плати)</summary>
+<pre class="code"><code>Зумер GPIO15, LEDC 10 біт, тік 50 мс, доля 300 мс, мелодій: 7
+
+== 1/7 Baby Shark: C D E- | C D E- | C D E--
+  C4    262 Гц  ×1
+  D4    294 Гц  ×1
+  E4    330 Гц  ×2
+  C4    262 Гц  ×1
+  D4    294 Гц  ×1
+  E4    330 Гц  ×2
+  C4    262 Гц  ×1
+  D4    294 Гц  ×1
+  E4    330 Гц  ×3
+
+== 2/7 Jingle Bells: E E E- | E E E- | E G C D | E---
+  E4    330 Гц  ×1
+  E4    330 Гц  ×1
+  E4    330 Гц  ×2
+  E4    330 Гц  ×1
+  E4    330 Гц  ×1
+  E4    330 Гц  ×2
+  E4    330 Гц  ×1
+  G4    392 Гц  ×1
+  C4    262 Гц  ×1
+  D4    294 Гц  ×1
+  E4    330 Гц  ×4
+
+== 3/7 We Will Rock You: C C D_ | C C D_ | C C D E-
+…</code></pre>
+      <p class="small">На платі після прошивки перший рядок може не потрапити в монітор: він друкується, поки монітор під'єднується. Мелодії почнуться через 2&nbsp;с.</p>
+    </details>
+
+    <div class="panel wide" id="w-mel">
+      <div class="ph"><h3>Редактор мелодій: той самий формат, що в прошивці</h3><span class="small">меандр через Web Audio, як на зумері; звук — після ▶</span></div>
+      <div class="pb">
+        <div class="mel-presets" role="group" aria-label="Мелодії з ДЗ" id="mel-presets"></div>
+        <label for="mel-in" class="small">Запис мелодії</label>
+        <textarea id="mel-in" class="mel-in" spellcheck="false" rows="2"></textarea>
+        <div class="play-row">
+          <button type="button" class="btn" id="mel-play">▶ Грати</button>
+          <button type="button" class="btn ghost" id="mel-stop" disabled>■ Стоп</button>
+          <span class="small" id="mel-sum" aria-live="polite"></span>
+        </div>
+        <svg id="mel-svg" viewBox="0 0 680 130" role="img" aria-label="Нотна стрічка: по горизонталі час у тіках по 50 мс, по вертикалі висота ноти. Кожна нота — смужка, тиша в кінці ноти — проміжок. Вертикальна риска — що грає зараз."></svg>
+        <pre class="code mel-log" id="mel-log" aria-label="Що надрукує прошивка"></pre>
+        <div class="missions" id="mel-ms"></div>
+      </div>
+    </div>
+
+    <div class="tbl">
+    <table class="measure" data-calc="diff" data-key="3-4-notes">
+      <caption>Ваша таблиця: частоти нот на зумері (тюнер на телефоні)</caption>
+      <thead><tr><th>Нота</th><th>Прогноз, Гц</th><th>Тюнер, Гц</th><th>Різниця</th><th>Гучність: тихо / нормально / голосно</th></tr></thead>
+      <tbody>
+        <tr><th>C4 · 262 Гц у прошивці</th><td data-col="pred"></td><td data-col="meas"></td><td data-col="diff"></td><td data-col="note"></td></tr>
+        <tr><th>E4 · 330 Гц у прошивці</th><td data-col="pred"></td><td data-col="meas"></td><td data-col="diff"></td><td data-col="note"></td></tr>
+        <tr><th>A4 · 440 Гц у прошивці</th><td data-col="pred"></td><td data-col="meas"></td><td data-col="diff"></td><td data-col="note"></td></tr>
+        <tr><th>C5 · 524 Гц у прошивці</th><td data-col="pred"></td><td data-col="meas"></td><td data-col="diff"></td><td data-col="note"></td></tr>
+        <tr><th>A5 · 880 Гц у прошивці</th><td data-col="pred"></td><td data-col="meas"></td><td data-col="diff"></td><td data-col="note"></td></tr>
+        <tr><th>A6 · 1760 Гц у прошивці</th><td data-col="pred"></td><td data-col="meas"></td><td data-col="diff"></td><td data-col="note"></td></tr>
+      </tbody>
+    </table>
+    </div>
+    <p class="small">«Різницю» сайт рахує сам. Таблиця зберігається лише у вашому браузері. Щоб зіграти потрібну ноту, поставте в <code>SONGS[]</code> рядок на кшталт <code>"A5---- C4----"</code>. C5 у прошивці — 524&nbsp;Гц (262 × 2), а не 523,25: таблиця четвертої октави округлена.</p>
+    <p><b>Розширення: що якщо…</b> додати кнопку на GPIO7, яка перемикає мелодії? Робити темп змінною, а не <code>#define</code>? Замість зумера поставити RC-фільтр 10&nbsp;кОм / 100&nbsp;нФ і подивитися мультиметром середню напругу при різному заповненні?</p>
+  </section>
+
+  <!-- ============================================================ 10 self-check -->
+  <section class="hs" id="check">
+    <h2><span class="n">10</span> Самоперевірка</h2>
+    <div class="quiz" data-src="3-4" data-mode="stepper"></div>
+  </section>
+
+  <!-- ============================================================ 11 cards -->
+  <section class="hs" id="cards">
+    <h2><span class="n">11</span> Картки уроку</h2>
+    <div class="deck-mini" data-deck="3-4" data-n="8"></div>
+  </section>
+
+  <!-- ============================================================ 12 team challenge -->
+  <section class="hs" id="challenge">
+    <h2><span class="n">12</span> Командний виклик</h2>
+    <article class="challenge">
+      <span class="tag">Командний виклик</span>
+      <h3>ЦАП із ШІМ: скільки біт насправді</h3>
+      <dl>
+        <dt>Мета</dt><dd>Зробіть «ЦАП» з LEDC і RC-фільтра на GPIO15 (замість зумера) і виміряйте, скільки рівнів він справді розрізняє. Візьміть два фільтри (наприклад, 10&nbsp;кОм / 100&nbsp;нФ і 10&nbsp;кОм / 1&nbsp;мкФ) і дві частоти LEDC. Для кожної пари виміряйте середню напругу мультиметром на 8 кодах і порівняйте з U·d.</dd>
+        <dt>Здати</dt><dd>Таблицю «код × прогноз × мультиметр», оцінку пульсацій із віджета розділу 05 і висновок: скільки «чесних» біт дає кожен фільтр і як швидко він встановлюється.</dd>
+        <dt>Ролі</dt><dd><ul><li><b>Збирач</b>: фільтр і прошивка, де код ШІМ задають з монітора або кнопкою;</li><li><b>Вимірювач</b>: мультиметр на конденсаторі, по 8 кодів на кожну пару «фільтр + частота»;</li><li><b>Доповідач</b>: допис у «Командні виклики» з таблицею;</li><li><b>Скептик</b>: перевіряє, що вхідний опір мультиметра (≈10&nbsp;МОм) не навантажує фільтр, і шукає код, де прогноз розходиться з виміром найбільше.</li></ul></dd>
+        <dt>Критерії</dt><dd><details class="more"><summary>4 критерії по 0–2 бали</summary><p>Кожен 0–2 бали. <b>Пари:</b> 2 — чотири пари «фільтр + частота», 1 — дві, 0 — одна. <b>Виміри:</b> 2 — 8 кодів на пару, 1 — менше, 0 — без мультиметра. <b>Межа LEDC:</b> 2 — для кожної частоти перевірена розрядність (f × 2<sup>біт</sup> ≤ 80&nbsp;МГц), 1 — частково, 0 — ні. <b>Висновок пояснює, чому:</b> 2 — через пульсації і τ = RC, 1 — лише «який кращий», 0 — немає.</p></details></dd>
+        <dt>Ускладнення</dt><dd>Повторіть те саме на апаратному SDM (<code>driver/sdm.h</code>) з тим самим фільтром. Чий вихід рівніший?</dd>
+        <dt>Термін</dt><dd>до суботи 10:00</dd>
+        <dt>Як здати</dt><dd>GitHub Discussions → «Командні виклики», тема «3.4 ЦАП із ШІМ · команда …».</dd>
+      </dl>
+    </article>
+  </section>
+
+  <!-- ============================================================ 13 in the call -->
+  <section class="hs" id="incall">
+    <h2><span class="n">13</span> На занятті</h2>
+    <p>Підготуйте до дзвінка: схему розділу 08 на макетці, проєкт <code>esp32-s3-buzzer-synth</code>, який уже збирався, і пройдені обидва віджети розділу 05. Навушники, щоб чути віджети, не заглушаючи дзвінок.</p>
+    <h3>План дзвінка</h3>
+    <ol class="callplan">
+      <li><span class="cp-t">0–15 хв</span><span class="cp-a">Збір, розминка, найменш зрозуміле з минулих квитків, підсумок уроку 3.3 від студента</span><span class="cp-r">усі</span></li>
+      <li><span class="cp-t">15–22 хв</span><span class="cp-a">Задача до теорії: «Як отримати з ESP32-S3 рівно 1&nbsp;В, якщо ЦАП у ньому немає?» Кожен пише версію в чат</span><span class="cp-r">усі</span></li>
+      <li><span class="cp-t">22–35 хв</span><span class="cp-a">Лабораторія R-2R: формула, приклад 178, ConcepTest 1</span><span class="cp-r">усі</span></li>
+      <li><span class="cp-t">35–45 хв</span><span class="cp-a">ШІМ + RC: пульсації проти швидкості, віджет розділу 05</span><span class="cp-r">усі</span></li>
+      <li><span class="cp-t">45–55 хв</span><span class="cp-a">Ноти і крок у таблиці: ConcepTest 2, слухаємо «тишу» LMS і фазовий акумулятор</span><span class="cp-r">усі</span></li>
+      <li><span class="cp-t">55–62 хв</span><span class="cp-a">Перерва</span></li>
+      <li><span class="cp-t">62–90 хв</span><span class="cp-a">Пишемо разом <code>on_tick</code>: тік, лічильник, наступна нота; підключаємо зумер через ключ</span><span class="cp-r">Збирач</span></li>
+      <li><span class="cp-t">90–97 хв</span><span class="cp-a">«Знайди несправність» із розділу 07</span><span class="cp-r">усі</span></li>
+      <li><span class="cp-t">97–108 хв</span><span class="cp-a">Видача виклику «ЦАП із ШІМ», ролі тижня</span><span class="cp-r">команди</span></li>
+      <li><span class="cp-t">108–120 хв</span><span class="cp-a">Квиток на вихід (розділ 14) і ролі на наступне заняття</span><span class="cp-r">усі</span></li>
+    </ol>
+    <div class="tnote">
+      <p><b>Продуктивна невдача (7 хв, до теорії):</b> «Студент переписав код LMS на ESP32 (не S3), усе збирається, таймер працює, ЦАП увімкнений. Але зумер мовчить на всіх нотах Twinkle. Чому?» Очікувано: «не той пін», «замало струму». Слово «(int)» покажіть лише після обговорення.</p>
+      <p><b>ConcepTest 1:</b> «8-бітний R-2R, V<sub>ref</sub> = 5&nbsp;В, код 128. Вихід?» А — 1,25&nbsp;В; Б — 2,5&nbsp;В; В — 5&nbsp;В.</p>
+      <details class="t-spoiler"><summary>Відповідь і очікуваний розподіл</summary><p>Правильно Б: 5·128/256. Хто рахує за формулою LMS, отримає А. Покажіть лабораторію: старший біт — рівно половина.</p></details>
+      <p><b>ConcepTest 2:</b> «Таблиця 112 точок, 100&nbsp;кГц, крок обрізано до цілого. Яку найнижчу ненульову частоту можна зіграти?» А — 440&nbsp;Гц; Б — 893&nbsp;Гц; В — будь-яку.</p>
+      <details class="t-spoiler"><summary>Відповідь і очікуваний розподіл</summary><p>Правильно Б: крок 1 = 100&nbsp;000/112 ≈ 893&nbsp;Гц. Покажіть віджет «Нота, таблиця і крок».</p></details>
+      <p><b>POE (наживо, 6 хв):</b> студент міняє <code>DEF_OCTAVE</code> з 4 на 6 і прошиває. Стіна прогнозів: «гучніше чи тихіше?». Чесно: ми цього не міряли, послухаємо разом.</p>
+    </div>
+  </section>
+
+  <!-- ============================================================ 14 exit -->
+  <section class="hs" id="exit">
+    <h2><span class="n">14</span> Квиток на вихід</h2>
+    <form class="exit-ticket" data-q="Поясніть одним реченням, чому (int)0,49 у синтезаторі LMS дає тишу і що замість цього робить фазовий акумулятор."></form>
+  </section>
+
+  <!-- ============================================================ 15 materials -->
+  <section class="hs" id="more">
+    <h2><span class="n">15</span> Матеріали</h2>
+    <h3>Глибше на сайті</h3>
+    <ul class="chips materials">
+      <li><a class="chip" href="../3-3/">Урок 3.3 · ШІМ і LEDC</a></li>
+      <li><a class="chip" href="../2-2/">Урок 2.2 · транзисторний ключ</a></li>
+      <li><a class="chip deep" href="../../power-loads/">Теорія: потужне навантаження, ключ і діод</a></li>
+      <li><a class="chip" href="../3-2/">Урок 3.2 · АЦП — дзеркало ЦАП</a></li>
+    </ul>
+    <h3>З LMS</h3>
+    <ul>
+      <li><a href="https://lms.beetroot.academy/studying/cmrtipdkx2h1d0813u8g0a6le/theory/cmruq1s9uaoqm08130y9aev13">Урок 3.4 у LMS</a> (потрібен вхід).</li>
+      <li>Відео GreatScott «Electronic Basics #10: Digital to Analog Converter (DAC)». Що шукати: 8-бітна драбинка R-2R на макетці, сходинки, пилка й синус, буфер на ОП.</li>
+      <li><a href="https://www.electronics-tutorials.ws/combination/r-2r-dac.html">Electronics Tutorials: R-2R DAC</a>. Що шукати: чому опір у кожному вузлі «дивиться» як 2R.</li>
+      <li>DroneBot Workshop та DeepBlueEmbedded про ЦАП ESP32: обидва — про класичний ESP32 з GPIO25/26. На S3 цих виводів і ЦАП немає.</li>
+    </ul>
+    <h3>Документи</h3>
+    <ul>
+      <li><a href="https://docs.espressif.com/projects/esp-idf/en/stable/esp32s3/api-reference/peripherals/sdm.html">ESP-IDF: Sigma-Delta Modulation для ESP32-S3</a>. Що шукати: формула U<sub>вих</sub> і приклад <code>sdm_dac</code>.</li>
+      <li><a href="https://docs.espressif.com/projects/esp-idf/en/stable/esp32s3/api-reference/system/esp_timer.html">ESP-IDF: ESP Timer</a>. Що шукати: «Callback Dispatch Methods» і чому колбек не можна блокувати.</li>
+      <li><a href="https://www.analog.com/media/en/training-seminars/tutorials/MT-015.pdf">Analog Devices MT-015: Binary DACs</a> (R-2R) і <a href="https://www.analog.com/media/en/training-seminars/tutorials/MT-085.pdf">MT-085: Fundamentals of DDS</a> (фазовий акумулятор).</li>
+      <li><a href="https://ww1.microchip.com/downloads/en/devicedoc/22039d.pdf">Microchip MCP4725</a>: 12-бітний ЦАП на I2C.</li>
+    </ul>
+    <details class="more">
+      <summary>Джерела: усі числа з посиланнями на даташити й документацію</summary>
+      <div id="sources">
+        <h3>Джерела</h3>
+      </div>
+    </details>
+    <p><span class="checked-stamp">✓ Перевірено 06.12.2026</span></p>
+    <details class="more">
+    <summary>Що виправлено порівняно з LMS (8 пунктів)</summary>
+    <ol class="fixlist">
+      <li>Формула R-2R: U = V<sub>ref</sub>·(b7/2 + … + b0/256) = V<sub>ref</sub>·D/256, без «V<sub>ref</sub>/2» спереду. Приклад 178 при 5&nbsp;В — 3,477&nbsp;В, а не 1,738&nbsp;В<sup class="cite" data-fact="lms-err-3-4-r2r-formula"></sup>.</li>
+      <li>8-бітній драбинці потрібно 7 резисторів R і 9 резисторів 2R, а не 8 і 9<sup class="cite" data-fact="lms-err-3-4-r2r-count"></sup>.</li>
+      <li>TL072 від однополярних 5&nbsp;В (чи 3,3&nbsp;В) не дасть повного розмаху 0…V<sub>ref</sub>. Потрібен rail-to-rail ОП або двополярне живлення<sup class="cite" data-fact="lms-err-3-4-tl072"></sup>.</li>
+      <li>Сигма-дельта в ESP32-S3 — готова апаратна периферія SDM з драйвером і прикладом ЦАП, а не «складно, не для студентів»<sup class="cite" data-fact="lms-err-3-4-sdm"></sup>.</li>
+      <li>Крок для A4: 440·112/100&nbsp;000 = 0,4928, а не «≈4,93»<sup class="cite" data-fact="lms-err-3-4-int-step"></sup>.</li>
+      <li><code>sampleIndex += (int)frequencyMultiplier</code> обрізає 0,49 до 0: усі ноти нижче 893&nbsp;Гц мовчать, решта грає кратними 893&nbsp;Гц. Потрібен фазовий акумулятор<sup class="cite" data-fact="lms-err-3-4-int-step"></sup>.</li>
+      <li><code>float</code> в обробнику переривання таймера: ESP-IDF за замовчуванням не підтримує FPU в перериваннях<sup class="cite" data-fact="3-4-idf-fpu-isr"></sup>. Приріст фази рахують заздалегідь, цілим числом.</li>
+      <li>Увесь код LMS (<code>driver/dac.h</code>, GPIO25, <code>timerBegin(0, 80, true)</code>) — для класичного ESP32 і Arduino-ядра 2.x. На ESP32-S3 ЦАП немає<sup class="cite" data-fact="3-4-s3-no-dac"></sup>.</li>
+    </ol>
+    </details>
+  </section>
+
+  <!-- ============================================================ 16 discussion -->
+  <section class="hs" id="talk">
+    <h2><span class="n">16</span> Обговорення</h2>
+  </section>
+</main>
+<script src="../../assets/course.js" defer></script>
+<script src="../../assets/site-nav.js" defer></script>
+<script src="../../assets/study.js" defer></script>
+<script src="../../assets/quiz.js" defer></script>
+<script src="../../assets/flashcards.js" defer></script>
+<script src="../../assets/schem.js" defer></script>
+<script src="../../assets/kit.js" defer></script>
+<script>
+document.addEventListener('study:ready', () => {
+  'use strict';
+  const { $, $$ } = Study;
+  const setTxt = (el, s) => { if (el && el.textContent !== s) el.textContent = s; };
+  const NS = 'http://www.w3.org/2000/svg';
+  const mk = (tag, attrs, parent) => { const e = document.createElementNS(NS, tag); for (const k in attrs) e.setAttribute(k, attrs[k]); if (parent) parent.appendChild(e); return e; };
+  const comma = (x, d = 1) => x.toFixed(d).replace('.', ',').replace('-', '−');
+  const segPick = (sel, attr, fn) => $$(sel + ' button').forEach((b) => b.addEventListener('click', () => {
+    $$(sel + ' button').forEach((x) => x.setAttribute('aria-pressed', String(x === b)));
+    fn(b.dataset[attr]);
+  }));
+  const reduce = window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const fmtV = (v) => (Math.abs(v) < 1 ? `${Math.round(v * 1000)} мВ` : `${comma(v, 3)} В`);
+  const fmtHz = (f) => f >= 1000 ? `${comma(f / 1000, f % 1000 ? 2 : 0)} кГц` : `${comma(f, f < 10 ? 2 : 1)} Гц`;
+  const fmtT = (s) => s >= 1 ? `${comma(s, 2)} с` : s >= 1e-3 ? `${comma(s * 1e3, s * 1e3 < 10 ? 2 : 1)} мс` : `${comma(s * 1e6, 1)} мкс`;
+  const big = (n) => String(n).replace(/\B(?=(\d{3})+(?!\d))/g, ' ');
+
+  /* ---------- one AudioContext for the page, created on the first ▶ (a user gesture) ---------- */
+  let actx = null;
+  const audio = () => {
+    const AC = window.AudioContext || window.webkitAudioContext;
+    if (!AC) return null;
+    if (!actx) actx = new AC();
+    if (actx.state === 'suspended') actx.resume();
+    return actx;
+  };
+
+  /* =====================================================================
+     LAB R-2R (#r2r). Unloaded voltage-mode ladder, b0 at the terminated end: Thevenin node by node
+     (V = (V1/R1 + V2/R2) / (1/R1 + 1/R2)). Ideal parts give Vref·D/256 (3-4-r2r-vout).
+     ===================================================================== */
+  const r2 = { code: 100, vref: 3.3, tol: 0, seed: 1, mono: true, dnl: 0 };
+  (() => {
+    const N = 8;
+    let parts = null;
+    const rng = (s) => () => { s = (s * 1664525 + 1013904223) >>> 0; return s / 4294967296; };
+    function batch() {
+      const r = rng(r2.seed * 7919 + 13), dev = () => 1 + r2.tol / 100 * (2 * r() - 1);
+      parts = { Rs: [0], R2: [], Rt: 2 * dev() };
+      for (let k = 0; k < N; k++) { parts.R2.push(2 * dev()); if (k) parts.Rs.push(dev()); }
+    }
+    function vout(code) {
+      let V = 0, Rth = parts.Rt;
+      for (let k = 0; k < N; k++) {
+        if (k) Rth += parts.Rs[k];
+        const vb = (code >> k) & 1 ? r2.vref : 0, rb = parts.R2[k];
+        V = (V / Rth + vb / rb) / (1 / Rth + 1 / rb);
+        Rth = Rth * rb / (Rth + rb);
+      }
+      return V;
+    }
+    // bit buttons b7…b0
+    const bitsEl = $('#r2r-bits');
+    for (let k = N - 1; k >= 0; k--) {
+      const b = document.createElement('button');
+      b.type = 'button'; b.dataset.k = k; b.setAttribute('aria-pressed', 'false');
+      b.setAttribute('aria-label', `Біт b${k}, вага ${1 << k}`);
+      b.innerHTML = `<span>0</span><small>b${k}</small>`;
+      b.addEventListener('click', () => { r2.code ^= 1 << k; paint(); });
+      bitsEl.appendChild(b);
+      if (k === 4) { const s = document.createElement('span'); s.className = 'sep'; bitsEl.appendChild(s); }
+    }
+    // ladder drawing: node k at x = X(k), switches below
+    const lad = $('#lad-svg');
+    const X = (k) => 62 + k * 36, YN = 40, YS = 150;
+    mk('text', { class: 'svg-m', x: 8, y: 20 }, lad).textContent = 'R між вузлами, 2R — униз до перемикачів';
+    // termination 2R to GND left of node 0
+    mk('path', { d: `M${X(0)} ${YN}H${X(0) - 30}V${YN + 20}`, stroke: 'var(--ink)', 'stroke-width': 2, fill: 'none' }, lad);
+    mk('rect', { x: X(0) - 36, y: YN + 20, width: 12, height: 40, rx: 2, fill: 'var(--panel)', stroke: 'var(--ink)', 'stroke-width': 2 }, lad);
+    mk('path', { d: `M${X(0) - 30} ${YN + 60}V${YN + 76}M${X(0) - 40} ${YN + 76}H${X(0) - 20}M${X(0) - 36} ${YN + 81}H${X(0) - 24}`, stroke: 'var(--ink)', 'stroke-width': 2, fill: 'none' }, lad);
+    mk('text', { class: 'svg-m', x: X(0) - 40, y: YN + 46, 'text-anchor': 'end' }, lad).textContent = '2R';
+    const sw = [], lab = [];
+    for (let k = 0; k < N; k++) {
+      const x = X(k);
+      if (k) {
+        mk('path', { d: `M${X(k - 1)} ${YN}H${X(k - 1) + 8}M${x - 8} ${YN}H${x}`, stroke: 'var(--ink)', 'stroke-width': 2 }, lad);
+        mk('rect', { x: X(k - 1) + 8, y: YN - 6, width: 22, height: 12, rx: 2, fill: 'var(--panel)', stroke: 'var(--ink)', 'stroke-width': 2 }, lad);
+      }
+      mk('circle', { cx: x, cy: YN, r: 3, fill: 'var(--ink)' }, lad);
+      mk('path', { d: `M${x} ${YN}V${YN + 20}M${x} ${YN + 60}V${YS - 22}`, stroke: 'var(--ink)', 'stroke-width': 2 }, lad);
+      mk('rect', { x: x - 6, y: YN + 20, width: 12, height: 40, rx: 2, fill: 'var(--panel)', stroke: 'var(--ink)', 'stroke-width': 2 }, lad);
+      sw[k] = mk('path', { d: '', stroke: 'var(--accent)', 'stroke-width': 3, 'stroke-linecap': 'round' }, lad);
+      mk('circle', { cx: x - 9, cy: YS, r: 3, fill: 'var(--bad)' }, lad);
+      mk('circle', { cx: x + 9, cy: YS, r: 3, fill: 'var(--ink)' }, lad);
+      lab[k] = mk('text', { class: 'svg-m', x, y: YS + 34, 'text-anchor': 'middle' }, lad);
+    }
+    mk('text', { class: 'svg-m', x: X(0) - 14, y: YS + 5, 'text-anchor': 'end', style: 'fill:var(--bad)' }, lad).textContent = 'Vref';
+    mk('text', { class: 'svg-m', x: X(N - 1) + 14, y: YS + 5 }, lad).textContent = 'GND';
+    // buffer and output
+    const xo = X(N - 1);
+    mk('path', { d: `M${xo} ${YN}H${xo + 14}`, stroke: 'var(--ink)', 'stroke-width': 2 }, lad);
+    mk('path', { d: `M${xo + 14} ${YN - 16}V${YN + 16}L${xo + 40} ${YN}Z`, fill: 'var(--panel)', stroke: 'var(--ink)', 'stroke-width': 2 }, lad);
+    mk('path', { d: `M${xo + 40} ${YN}H${xo + 52}`, stroke: 'var(--ink)', 'stroke-width': 2 }, lad);
+    const vt = mk('text', { class: 'svg-b', x: 392, y: YN + 36, 'text-anchor': 'end' }, lad);
+    mk('text', { class: 'svg-m', x: 392, y: YN + 54, 'text-anchor': 'end' }, lad).textContent = 'Uвих';
+    // INL plot
+    const inl = $('#inl-svg'), L = 40, R = 290, T = 14, B = 176;
+    mk('rect', { x: L, y: T, width: R - L, height: B - T, fill: 'none', stroke: 'var(--line)' }, inl);
+    const zero = mk('path', { stroke: 'var(--muted)', 'stroke-dasharray': '4 4' }, inl);
+    const line = mk('path', { fill: 'none', stroke: 'var(--accent)', 'stroke-width': 2 }, inl);
+    const dot = mk('circle', { r: 5, fill: 'var(--teach)', stroke: 'var(--panel)', 'stroke-width': 2 }, inl);
+    const yHi = mk('text', { class: 'svg-m', x: L - 4, y: T + 10, 'text-anchor': 'end' }, inl);
+    const yLo = mk('text', { class: 'svg-m', x: L - 4, y: B, 'text-anchor': 'end' }, inl);
+    mk('text', { class: 'svg-m', x: L, y: B + 16 }, inl).textContent = '0';
+    mk('text', { class: 'svg-m', x: R, y: B + 16, 'text-anchor': 'end' }, inl).textContent = '255';
+    mk('text', { class: 'svg-m', x: (L + R) / 2, y: B + 16, 'text-anchor': 'middle' }, inl).textContent = 'код';
+    mk('text', { class: 'svg-m', x: (L + R) / 2, y: B + 32, 'text-anchor': 'middle' }, inl).textContent = 'відхилення від прямої, LSB';
+    function paint() {
+      r2.code = Math.max(0, Math.min(255, r2.code | 0));
+      const c = r2.code, lsb = r2.vref / 256;
+      $$('#r2r-bits button').forEach((b) => { const on = (c >> +b.dataset.k) & 1; b.setAttribute('aria-pressed', String(!!on)); b.firstChild.textContent = on; });
+      if (+$('#r2r-code').value !== c) $('#r2r-code').value = c;
+      for (let k = 0; k < N; k++) {
+        const on = (c >> k) & 1, x = X(k);
+        sw[k].setAttribute('d', `M${x} ${YS - 22}L${on ? x - 9 : x + 9} ${YS - 3}`);
+        sw[k].setAttribute('stroke', on ? 'var(--bad)' : 'var(--ink)');
+        lab[k].textContent = `b${k}=${on}`;
+      }
+      const vs = []; for (let d = 0; d < 256; d++) vs.push(vout(d));
+      const v = vs[c], lsbA = (vs[255] - vs[0]) / 255;
+      let worst = 0, mono = true, at = 1;
+      for (let d = 1; d < 256; d++) { const dn = (vs[d] - vs[d - 1]) / lsbA - 1; if (Math.abs(dn) > Math.abs(worst)) { worst = dn; at = d; } if (vs[d] <= vs[d - 1]) mono = false; }
+      r2.mono = mono; r2.dnl = worst;
+      const err = vs.map((x, d) => (x - (vs[0] + d * lsbA)) / lsbA), em = Math.max(0.5, ...err.map(Math.abs));
+      const Y = (e) => (T + B) / 2 - e / em * ((B - T) / 2 - 4), Xc = (d) => L + d / 255 * (R - L);
+      zero.setAttribute('d', `M${L} ${Y(0)}H${R}`);
+      line.setAttribute('d', err.map((e, d) => `${d ? 'L' : 'M'}${Xc(d).toFixed(1)} ${Y(e).toFixed(1)}`).join(''));
+      dot.setAttribute('cx', Xc(c).toFixed(1)); dot.setAttribute('cy', Y(err[c]).toFixed(1));
+      yHi.textContent = `+${comma(em, em < 2 ? 1 : 0)}`; yLo.textContent = `−${comma(em, em < 2 ? 1 : 0)}`;
+      vt.textContent = fmtV(v);
+      setTxt($('#r2r-o-code'), `${c} = ${c.toString(2).padStart(8, '0')}₂`);
+      setTxt($('#r2r-o-v'), r2.tol ? `${fmtV(v)} (ідеал ${fmtV(r2.vref * c / 256)})` : fmtV(v));
+      setTxt($('#r2r-o-lms'), fmtV(r2.vref * c / 512));
+      setTxt($('#r2r-o-lsb'), `${comma(lsb * 1000, 1)} мВ`);
+      setTxt($('#r2r-o-dnl'), r2.tol ? `${worst > 0 ? '+' : ''}${comma(worst, 2)} LSB на ${at - 1}→${at}` : '0 LSB');
+      let note;
+      if (r2.tol && !mono) note = `Немонотонно: на переході ${at - 1}→${at} напруга не росте, а падає. Для ЦАП у петлі керування це катастрофа: «більше» дає «менше». Допуск ±${comma(r2.tol, r2.tol < 1 ? 1 : 0)} % для 8 біт завеликий.`;
+      else if (r2.tol && Math.abs(worst) > 0.5) note = `Найгірша сходинка відрізняється від ідеальної на ${comma(Math.abs(worst), 2)} LSB, більше за пів кроку. Найчастіше це перехід 127→128, де перемикаються всі біти одночасно.`;
+      else if (r2.tol) note = `Усі сходинки в межах ±½ LSB: допуск ±${comma(r2.tol, r2.tol < 1 ? 1 : 0)} % для 8 біт достатній. Для 12 біт так уже не вийде.`;
+      else if (c === 255) note = `Код 255: ${fmtV(v)}, а не ${comma(r2.vref, 1)} В. До V<sub>ref</sub> бракує одного кроку, ${comma(lsb * 1000, 1)} мВ.`.replace(/<\/?sub>/g, '');
+      else if (c === 178 && r2.vref === 5) note = `Приклад LMS: 178 при 5 В дає ${fmtV(v)}. Формула LMS дала б ${fmtV(r2.vref * c / 512)} — удвічі менше. Здоровий глузд: 178 > 128, отже вихід більший за половину від 5 В.`;
+      else note = `Внесок кожного біта: b7 — ${fmtV(r2.vref / 2)}, b6 — ${fmtV(r2.vref / 4)}, … b0 — ${comma(lsb * 1000, 1)} мВ. Сума ввімкнених — ${fmtV(v)}.`;
+      setTxt($('#r2r-note'), note);
+    }
+    $('#r2r-code').addEventListener('input', (e) => { const v = parseInt(e.target.value, 10); if (Number.isFinite(v)) { r2.code = v; paint(); } });
+    segPick('#r2r-vref', 'v', (v) => { r2.vref = +v; paint(); });
+    segPick('#r2r-tol', 't', (v) => { r2.tol = +v; batch(); paint(); });
+    $('#r2r-batch').addEventListener('click', () => { r2.seed++; batch(); paint(); });
+    batch(); paint();
+    Study.missions($('#r2r-ms'), { key: 'r2r', items: [
+      { id: 'lms', text: 'Наберіть приклад LMS 10110010 при 5 В. Яка напруга насправді, а яка за формулою LMS?', hint: 'Код 178, V<sub>ref</sub> 5 В: 3,477 В. Формула LMS дає 1,738 В — удвічі менше.', check: () => r2.code === 178 && r2.vref === 5 },
+      { id: 'half', text: 'Отримайте 1,65 В від 3,3 В одним бітом.', hint: 'Лише b7: код 128, 3,3 × 128/256 = 1,65 В.', check: () => r2.code === 128 && r2.vref === 3.3 },
+      { id: 'max', text: 'Поставте найбільший код. Чи дорівнює вихід V<sub>ref</sub>?', hint: 'Код 255: V<sub>ref</sub>·255/256, на один крок менше.', check: () => r2.code === 255 },
+      { id: 'mono', text: 'Знайдіть партію резисторів, з якою ЦАП стає немонотонним.', hint: 'Допуск ±5 %, натискайте «Нова партія», поки не з’явиться «Немонотонно».', check: () => r2.tol >= 5 && !r2.mono },
+      { id: 'good', text: 'Підберіть допуск, з яким усі сходинки в межах ±½ LSB.', hint: '±0,1 %: для 8 біт потрібно приблизно 1/256 ≈ 0,4 % і краще.', check: () => r2.tol > 0 && r2.tol <= 0.1 && Math.abs(r2.dnl) <= 0.5 },
+    ] });
+  })();
+
+  /* =====================================================================
+     05 DDS (#w-dds): table synthesis. LMS: index += (int)(f·N/fs) → 0 below fs/N.
+     Phase accumulator: M = round(f·2^32/fs), f_out = M·fs/2^32 (3-4-dds-phase-acc).
+     ===================================================================== */
+  const NAMES = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
+  const etHz = (n) => 440 * Math.pow(2, (n - 69) / 12);  // MIDI number → Hz (3-4-equal-temperament)
+  const dd = { mode: 'lms', heard: new Set() };
+  (() => {
+    const sel = $('#dds-note');
+    for (let n = 60; n <= 84; n++) { const o = document.createElement('option'); o.value = n; o.textContent = `${NAMES[n % 12]}${Math.floor(n / 12) - 1} · ${comma(etHz(n), 1)} Гц`; if (n === 69) o.selected = true; sel.appendChild(o); }
+    const svg = $('#dds-svg'), L = 34, R = 334, T = 10, B = 124;
+    mk('rect', { x: L, y: T, width: R - L, height: B - T, fill: 'none', stroke: 'var(--line)' }, svg);
+    [[255, '255'], [128, '128'], [0, '0']].forEach(([v, s]) => mk('text', { class: 'svg-m', x: L - 4, y: B - v / 255 * (B - T) + 4, 'text-anchor': 'end' }, svg).textContent = s);
+    mk('text', { class: 'svg-m', x: L, y: B + 18 }, svg).textContent = '0';
+    mk('text', { class: 'svg-m', x: R, y: B + 18, 'text-anchor': 'end' }, svg).textContent = '4 мс';
+    const wave = mk('path', { fill: 'none', stroke: 'var(--accent)', 'stroke-width': 1.6 }, svg);
+    const cur = () => {
+      const n = +sel.value, N = +$('#dds-n').value, fs = +$('#dds-fs').value, f = etHz(n);
+      const step = f * N / fs, istep = Math.floor(step), M = Math.round(f * 4294967296 / fs);
+      return { n, N, fs, f, step, istep, M, fInt: istep * fs / N, fAcc: M * fs / 4294967296 };
+    };
+    const sample = (s, k) => {  // DAC code for sample k
+      let idx;
+      if (dd.mode === 'lms') idx = (k * s.istep) % s.N;
+      else idx = Math.floor(((k * s.M) % 4294967296) / 4294967296 * s.N);
+      return Math.round(128 + 127 * Math.sin(2 * Math.PI * idx / s.N));
+    };
+    function up() {
+      const s = cur();
+      const kMax = Math.min(Math.floor(0.004 * s.fs), 800);
+      let p = '';
+      for (let k = 0; k <= kMax; k++) {
+        const x0 = L + k / kMax * (R - L), x1 = L + Math.min(k + 1, kMax) / kMax * (R - L), y = B - sample(s, k) / 255 * (B - T);
+        p += `${k ? 'L' : 'M'}${x0.toFixed(1)} ${y.toFixed(1)}H${x1.toFixed(1)}`;
+      }
+      wave.setAttribute('d', p);
+      setTxt($('#dds-step'), comma(s.step, 4));
+      setTxt($('#dds-int'), s.istep ? `${s.istep} → ${fmtHz(s.fInt)}` : '0 → тиша');
+      $('#dds-intc').className = s.istep && Math.abs(s.fInt / s.f - 1) < 0.01 ? 'ok' : 'bad';
+      setTxt($('#dds-m'), big(s.M));
+      setTxt($('#dds-acc'), fmtHz(s.fAcc));
+      $('#dds-accc').className = 'ok';
+      const cents = s.istep ? 1200 * Math.log2(s.fInt / s.f) : null;
+      setTxt($('#dds-note-t'), dd.mode === 'lms'
+        ? (s.istep ? `Крок обрізано до ${s.istep}: грає ${fmtHz(s.fInt)} замість ${fmtHz(s.f)} (${cents > 0 ? '+' : '−'}${Math.abs(Math.round(cents))} центів; півтон — 100 центів). Ціле число кроку дає лише частоти, кратні f_s/N = ${fmtHz(s.fs / s.N)}.`
+          : `Крок ${comma(s.step, 4)} обрізано до 0: індекс стоїть, ЦАП видає сталі ${sample(s, 0)} — мембрана не рухається. Так мовчить кожна нота, нижча за f_s/N = ${fmtHz(s.fs / s.N)}.`)
+        : `Фазовий акумулятор: на кожній вибірці + ${big(s.M)}, індекс — старші біти. Частота ${fmtHz(s.fAcc)}, похибка ${comma(Math.abs(s.fAcc - s.f) * 1e6, 1)} мкГц. Дробова частина не губиться, а накопичується.`);
+    }
+    function play() {
+      const ctx = audio(); if (!ctx) { setTxt($('#dds-note-t'), 'Цей браузер не має Web Audio.'); return; }
+      const s = cur(), sr = ctx.sampleRate, len = Math.round(sr * 1), buf = ctx.createBuffer(1, len, sr), ch = buf.getChannelData(0);
+      for (let i = 0; i < len; i++) {
+        const k = Math.floor(i / sr * s.fs);
+        const env = Math.min(1, i / (sr * 0.01), (len - i) / (sr * 0.02));  // 10 ms fade-in, 20 ms fade-out: no clicks
+        ch[i] = (sample(s, k) - 128) / 128 * 0.18 * env;
+      }
+      const src = ctx.createBufferSource(); src.buffer = buf; src.connect(ctx.destination); src.start();
+      dd.heard.add(dd.mode + (s.istep ? '' : '0'));
+    }
+    ['#dds-note', '#dds-n', '#dds-fs'].forEach((q) => $(q).addEventListener('input', up));
+    segPick('#dds-mode', 'm', (m) => { dd.mode = m; up(); });
+    $('#dds-play').addEventListener('click', play);
+    up();
+  })();
+
+  /* =====================================================================
+     05 PWM + RC (#w-rc): exact steady state of a first-order RC driven by a 0/U square wave.
+     Vl = U·b(1−a)/(1−ab), Vh = U(1−a)/(1−ab), a = e^(−dT/τ), b = e^(−(1−d)T/τ). LEDC bits: f·2^bits ≤ 80 MHz, ≤ 14.
+     ===================================================================== */
+  const rc = { d: 50, f: 5000, r: 10000, c: 1e-6 };
+  (() => {
+    const U = 3.3, svg = $('#rc-svg'), L = 40, R = 330, T = 10, B = 140;
+    mk('rect', { x: L, y: T, width: R - L, height: B - T, fill: 'none', stroke: 'var(--line)' }, svg);
+    const pwm = mk('path', { fill: 'none', stroke: 'var(--line-strong)', 'stroke-width': 1.5 }, svg);
+    const avg = mk('path', { stroke: 'var(--teach)', 'stroke-width': 1.5, 'stroke-dasharray': '5 4' }, svg);
+    const cap = mk('path', { fill: 'none', stroke: 'var(--accent)', 'stroke-width': 2.5 }, svg);
+    const yTop = mk('text', { class: 'svg-m', x: L - 4, y: T + 10, 'text-anchor': 'end' }, svg);
+    const yBot = mk('text', { class: 'svg-m', x: L - 4, y: B, 'text-anchor': 'end' }, svg);
+    const tLab = mk('text', { class: 'svg-m', x: (L + R) / 2, y: B + 18, 'text-anchor': 'middle' }, svg);
+    function up() {
+      const d = rc.d / 100, T0 = 1 / rc.f, tau = rc.r * rc.c;
+      const a = Math.exp(-d * T0 / tau), b = Math.exp(-(1 - d) * T0 / tau);
+      const vl = U * b * (1 - a) / (1 - a * b), vh = U * (1 - a) / (1 - a * b), pp = vh - vl;
+      // zoom the y axis around the ripple so that tiny ripple is still visible
+      const mid = (vl + vh) / 2, half = Math.max(pp * 0.75, 0.01), lo = Math.max(0, mid - half * 1.6), hi = Math.min(U, mid + half * 1.6);
+      const Y = (v) => B - (v - lo) / (hi - lo) * (B - T), X = (t) => L + t / (2 * T0) * (R - L);
+      let pw = '', cp = '';
+      for (let k = 0; k < 2; k++) {
+        const t0 = k * T0, t1 = t0 + d * T0, t2 = t0 + T0;
+        pw += `M${X(t0).toFixed(1)} ${Y(Math.min(hi, U))}H${X(t1).toFixed(1)}M${X(t1).toFixed(1)} ${Y(Math.max(lo, 0))}H${X(t2).toFixed(1)}`;
+        for (let i = 0; i <= 24; i++) { const t = d * T0 * i / 24; cp += `${k || i ? 'L' : 'M'}${X(t0 + t).toFixed(1)} ${Y(U + (vl - U) * Math.exp(-t / tau)).toFixed(1)}`; }
+        for (let i = 1; i <= 24; i++) { const t = (1 - d) * T0 * i / 24; cp += `L${X(t1 + t).toFixed(1)} ${Y(vh * Math.exp(-t / tau)).toFixed(1)}`; }
+      }
+      pwm.setAttribute('d', pw); cap.setAttribute('d', cp); avg.setAttribute('d', `M${L} ${Y(U * d).toFixed(1)}H${R}`);
+      yTop.textContent = comma(hi, 2); yBot.textContent = comma(lo, 2);
+      tLab.textContent = `2 × ${fmtT(T0)}, вісь U розтягнута`;
+      const lsb8 = U / 256, bits = Math.min(14, Math.floor(Math.log2(80e6 / rc.f)));
+      setTxt($('#rc-avg'), fmtV(U * d));
+      setTxt($('#rc-pp'), pp < 1e-3 ? `${comma(pp * 1e6, 0)} мкВ` : `${comma(pp * 1000, pp < 0.01 ? 2 : 1)} мВ`);
+      $('#rc-ppc').className = pp <= lsb8 ? 'ok' : 'bad';
+      setTxt($('#rc-set'), fmtT(4.6 * tau));
+      setTxt($('#rc-bits'), `до ${bits} біт`);
+      rc.pp = pp; rc.set = 4.6 * tau; rc.bits = bits;
+      const fc = 1 / (2 * Math.PI * tau);
+      setTxt($('#rc-note'), `f_c = 1/(2πRC) ≈ ${fmtHz(fc)}, ШІМ у ${comma(rc.f / fc, 0)} разів вища. Пульсації ${pp <= lsb8 ? 'менші' : 'більші'} за крок 8-бітного ЦАП (${comma(lsb8 * 1000, 1)} мВ). ` +
+        (pp > lsb8 ? 'Збільште RC або частоту — але тоді або повільніше, або менше біт.' : rc.set > 0.05 ? 'Рівно, але повільно: для звуку чи швидкого керування такий фільтр не встигне.' : 'Рівно і досить швидко для повільної напруги.'));
+    }
+    $('#rc-d').addEventListener('input', (e) => { rc.d = +e.target.value; setTxt($('#rc-d-out'), `${rc.d} %`); up(); });
+    segPick('#rc-f', 'f', (v) => { rc.f = +v; up(); });
+    segPick('#rc-r', 'r', (v) => { rc.r = +v; up(); });
+    segPick('#rc-c', 'c', (v) => { rc.c = +v; up(); });
+    up();
+    Study.missions($('#rc-ms'), { key: 'rc', items: [
+      { id: 'lsb', text: 'Зробіть пульсації меншими за крок 8-бітного ЦАП (12,9 мВ) на 50 %.', hint: 'Наприклад, 20 кГц, 10 кОм і 1 мкФ: ≈4 мВ.', check: () => rc.d === 50 && rc.pp <= 3.3 / 256 },
+      { id: 'fast', text: 'А тепер так, щоб і пульсації були меншими за 12,9 мВ, і встановлення швидшим за 10 мс.', hint: '78 кГц, 10 кОм, 1 мкФ: τ = 10 мс — ще повільно. 78 кГц, 1 кОм, 1 мкФ: τ = 1 мс, встановлення 4,6 мс, пульсації ≈10,6 мВ.', check: () => rc.d === 50 && rc.pp <= 3.3 / 256 && rc.set < 0.01 },
+      { id: 'edge', text: 'Переконайтеся, що на 10 % пульсації менші, ніж на 50 %.', hint: 'd·(1−d): 0,09 проти 0,25.', check: () => rc.d <= 10 },
+    ] });
+  })();
+
+  /* =====================================================================
+     Melody format = the firmware (cpp/src/main.c): letters C…G A B, '#', octave digit 3…7, '-' extra beats, '_' pause.
+     ===================================================================== */
+  const NOTE4 = [262, 277, 294, 311, 330, 349, 370, 392, 415, 440, 466, 494], SEMI = [9, 11, 0, 2, 4, 5, 7];
+  const BEAT_TICKS = 6, TICK = 0.05, DEF_OCT = 4;
+  function parseMelody(s) {
+    const out = []; let i = 0;
+    while (i < s.length) {
+      const c = s[i++];
+      if (c !== '_' && (c < 'A' || c > 'G')) continue;
+      let sharp = 0, oct = DEF_OCT, beats = 1;
+      if (c !== '_' && s[i] === '#') { sharp = 1; i++; }
+      if (c !== '_' && s[i] >= '3' && s[i] <= '7') oct = +s[i++];
+      while (s[i] === '-') { beats++; i++; }
+      if (c === '_') { out.push({ hz: 0, beats, line: `  пауза         ×${beats}` }); continue; }
+      const n = oct * 12 + SEMI[c.charCodeAt(0) - 65] + sharp, k = Math.floor(n / 12) - 4;
+      const hz = k >= 0 ? NOTE4[n % 12] << k : NOTE4[n % 12] >> -k;
+      const name = `${c}${sharp ? '#' : ''}${oct}`;
+      out.push({ hz, beats, n, name, line: `  ${name.padEnd(4)} ${String(hz).padStart(4)} Гц  ×${beats}` });
+    }
+    return out;
+  }
+  const SONGS = [
+    ['Baby Shark', 'C D E- | C D E- | C D E--'],
+    ['Jingle Bells', 'E E E- | E E E- | E G C D | E---'],
+    ['We Will Rock You', 'C C D_ | C C D_ | C C D E-'],
+    ['Twinkle Twinkle', 'C C G G | A A G- | F F E E | D D C-'],
+    ['Twinkle (спрощено)', 'C C D D | E E D-'],
+    ['Old MacDonald', 'G G G D | E E D- | B B A A | G---'],
+    ['Old MacDonald (спрощено)', 'C C C D | E E D-'],
+  ];
+
+  /* 09 melody editor (#w-mel) */
+  const mel = { played: new Set(), custom: false };
+  (() => {
+    const inp = $('#mel-in'), log = $('#mel-log'), svg = $('#mel-svg'), pre = $('#mel-presets');
+    let seq = [], timers = [], osc = null, raf = 0, t0 = 0;
+    SONGS.forEach(([name, notes], i) => {
+      const b = document.createElement('button');
+      b.type = 'button'; b.textContent = name; b.setAttribute('aria-pressed', String(i === 1));
+      b.addEventListener('click', () => { $$('#mel-presets button').forEach((x) => x.setAttribute('aria-pressed', String(x === b))); inp.value = notes; stop(); draw(); });
+      pre.appendChild(b);
+    });
+    inp.value = SONGS[1][1];
+    const L = 8, R = 672, T = 8, B = 108;
+    const lane = mk('g', {}, svg), head = mk('path', { stroke: 'var(--teach)', 'stroke-width': 2 }, svg);
+    mk('rect', { x: L, y: T, width: R - L, height: B - T, fill: 'none', stroke: 'var(--line)' }, svg);
+    const xLab = mk('text', { class: 'svg-m', x: R, y: B + 16, 'text-anchor': 'end' }, svg);
+    let total = 0, scale = 1;
+    function draw() {
+      seq = parseMelody(inp.value);
+      lane.replaceChildren();
+      total = seq.reduce((s, e) => s + e.beats * BEAT_TICKS, 0);
+      const ns = seq.filter((e) => e.hz).map((e) => e.n), mid = ns.length ? (Math.min(...ns) + Math.max(...ns)) / 2 : 66, span = Math.max(10, ns.length ? Math.max(...ns) - Math.min(...ns) + 4 : 10), lo = mid - span / 2, hi = mid + span / 2;
+      scale = (R - L) / Math.max(total, 1);
+      let t = 0;
+      seq.forEach((e) => {
+        const w = e.beats * BEAT_TICKS;
+        if (e.hz) {
+          const y = B - 6 - (e.n - lo) / Math.max(1, hi - lo) * (B - T - 16);
+          mk('rect', { x: (L + t * scale).toFixed(1), y: (y - 4).toFixed(1), width: Math.max(1, (w - 1) * scale).toFixed(1), height: 8, rx: 2, fill: 'var(--accent)' }, lane);
+        }
+        t += w;
+      });
+      head.setAttribute('d', '');
+      xLab.textContent = total ? `${total} тіків × 50 мс = ${comma(total * TICK, 2)} с` : '';
+      log.textContent = seq.length ? seq.map((e) => e.line).join('\n') : '(жодної ноти: літери C D E F G A B, пауза _)';
+      setTxt($('#mel-sum'), seq.length ? `${seq.length} подій, ${comma(total * TICK, 2)} с` : '');
+      const known = SONGS.some(([, s]) => s === inp.value);
+      if (!known) $$('#mel-presets button').forEach((x) => x.setAttribute('aria-pressed', 'false'));
+      mel.custom = !known && seq.length >= 3;
+    }
+    function stop() {
+      timers.forEach(clearTimeout); timers = [];
+      if (osc) { try { osc.stop(); } catch { /* already stopped */ } osc = null; }
+      cancelAnimationFrame(raf); head.setAttribute('d', '');
+      $$('#mel-log span').forEach((s) => s.classList.remove('on'));
+      $('#mel-play').disabled = false; $('#mel-stop').disabled = true;
+    }
+    function play() {
+      stop(); draw();
+      const ctx = audio(); if (!ctx || !seq.length) return;
+      // the same timing as on_tick: a note sounds (beats·6 − 1) ticks, the last tick is silent
+      const g = ctx.createGain(); g.gain.value = 0; g.connect(ctx.destination);
+      osc = ctx.createOscillator(); osc.type = 'square'; osc.connect(g);
+      const start = ctx.currentTime + 0.05; let t = start;
+      log.innerHTML = seq.map((e, i) => `<span data-i="${i}">${e.line.replace(/&/g, '&amp;').replace(/</g, '&lt;')}</span>`).join('\n');
+      seq.forEach((e, i) => {
+        const dur = e.beats * BEAT_TICKS * TICK;
+        if (e.hz) { osc.frequency.setValueAtTime(e.hz, t); g.gain.setValueAtTime(0.06, t); g.gain.setValueAtTime(0, t + dur - TICK); }
+        timers.push(setTimeout(() => { $$('#mel-log span').forEach((s) => s.classList.toggle('on', +s.dataset.i === i)); }, (t - ctx.currentTime) * 1000));
+        t += dur;
+      });
+      osc.start(start); osc.stop(t + 0.05);
+      mel.played.add(inp.value);
+      t0 = performance.now() + 50;
+      const end = (t - start) * 1000;
+      const tick = () => {
+        const ms = performance.now() - t0;
+        if (ms > end) { stop(); return; }
+        const x = L + ms / 1000 / TICK * scale;
+        head.setAttribute('d', `M${x.toFixed(1)} ${T}V${B}`);
+        raf = requestAnimationFrame(tick);
+      };
+      raf = requestAnimationFrame(tick);
+      $('#mel-play').disabled = true; $('#mel-stop').disabled = false;
+    }
+    inp.addEventListener('input', () => { stop(); draw(); });
+    $('#mel-play').addEventListener('click', play);
+    $('#mel-stop').addEventListener('click', stop);
+    draw();
+    Study.missions($('#mel-ms'), { key: 'mel', items: [
+      { id: 'two', text: 'Послухайте дві мелодії з ДЗ.', hint: 'Виберіть мелодію і натисніть ▶ Грати, потім іншу.', check: () => mel.played.size >= 2 },
+      { id: 'own', text: 'Запишіть свою мелодію щонайменше з трьох нот і зіграйте її.', hint: 'Наприклад, «E D C D | E E E-».', check: () => mel.custom && mel.played.has(inp.value) },
+      { id: 'oct', text: 'Додайте в мелодію ноту п’ятої октави і дієз.', hint: 'Наприклад, «C5 F#4 G-».', check: () => /[A-G]#?5/.test(inp.value) && /[A-G]#/.test(inp.value) },
+    ] });
+  })();
+
+  /* =====================================================================
+     08 Kit bench. Board header at column 28 (left header in row i, right header in row b). No power module:
+     bottom «+» rail = 3V3 from j28 (bridged 31 → 33), bottom «−» rail = GND from j49. Top half, columns 52–61:
+     buzzer + a52 / − a55, 1N4148 d55 → d52 (band at 52), R2 47 Ω e55–e59, BC547B C d59 B d60 E d61,
+     base 1 kΩ f60–e60 across the trench. GPIO15 runs under the board below the rails, so no wire crosses another.
+     ===================================================================== */
+  const K = window.Kit, KP = K.P;
+  const NETCOL = { 'net-3v3': 'n33', 'net-gnd': 'ngnd', 'net-sig3': 'nsig3' };
+  const BC = { c0: 28, bp: 52, bm: 55, cC: 59 };
+  // Passive 12 mm magnetic buzzer, top view: a Kit-style part drawn here (kit.js has no buzzer).
+  function buzzer(svg, at, title) {
+    const g = mk('g', { class: 'kit-part kit-buzzer', 'data-kit': 'buzzer' }, svg);
+    mk('title', {}, g).textContent = title;
+    const cx = at.x + 1.5 * KP, cy = at.y, r = 60;
+    mk('circle', { cx, cy: cy + 3, r, fill: '#000', opacity: 0.18 }, g);
+    mk('circle', { cx, cy, r, fill: '#1d1e21', stroke: '#0b0b0c', 'stroke-width': 2 }, g);
+    mk('circle', { cx, cy, r: r - 9, fill: 'none', stroke: '#33353a', 'stroke-width': 3 }, g);
+    mk('circle', { cx, cy, r: 9, fill: '#08080a', stroke: '#45474d', 'stroke-width': 2 }, g);
+    const t = mk('text', { x: at.x + 8, y: cy + 5, 'text-anchor': 'middle', fill: '#e8e8e8', 'font-size': 18, 'font-weight': 700, 'font-family': 'Arial, sans-serif' }, g);
+    t.textContent = '+';
+    const waves = mk('g', { fill: 'none', stroke: 'var(--accent)', 'stroke-width': 5, 'stroke-linecap': 'round', opacity: 0 }, g);
+    [78, 96].forEach((rr) => mk('path', { d: `M${cx + rr * Math.cos(-0.6)} ${cy + rr * Math.sin(-0.6)}A${rr} ${rr} 0 0 1 ${cx + rr * Math.cos(0.6)} ${cy + rr * Math.sin(0.6)}`, stroke: 'var(--accent)' }, waves));
+    g.pins = { '+': { x: at.x, y: at.y }, '-': { x: at.x + 3 * KP, y: at.y } };
+    g.set = (s) => { waves.setAttribute('opacity', s.on ? 1 : 0); return g; };
+    return g;
+  }
+  function bench(svg, { nets = false, fault = null } = {}) {
+    const bb = K.part('breadboard', { parent: svg, title: 'Макетка WB-102, шини розірвані між стовпчиками 31 і 33' });
+    const H = (c, r) => bb.hole(c, r), A = (n) => bb.at(n), J = (c) => A('j' + c);
+    const out = { bb, wire: {} };
+    const strips = mk('g', { class: 'kb-strips' }, svg);
+    const p0 = H(BC.c0, 'i');
+    out.esp = K.part('esp32s3', { parent: svg, x: p0.x, y: p0.y, rot: -90, title: 'Плата YD-ESP32-S3 у макетці: 3V3 у стовпчику 28, GPIO15 у 35, GND у 49' });
+    const pinCol = (name) => BC.c0 + Math.round((out.esp.pins[name].x - p0.x) / KP);
+    const C = { v33: pinCol('3V3'), g15: pinCol('GPIO15'), gnd: pinCol('GND') };
+    const strip = (net, cls, c, half) => {
+      if (!nets) return;
+      const a = H(c, half === 'top' ? 'a' : 'f');
+      mk('rect', { class: `kb-strip ${cls}`, 'data-net': net, x: a.x - 0.42 * KP, y: a.y - 0.42 * KP, width: 0.84 * KP, height: 4.84 * KP, rx: 8 }, strips);
+    };
+    const rail = (net, cls, side, sgn, c1, c2) => {
+      if (!nets) return;
+      const a = bb.rail(side, sgn, c1), b = bb.rail(side, sgn, c2);
+      mk('rect', { class: `kb-strip ${cls}`, 'data-net': net, x: a.x - 0.42 * KP, y: a.y - 0.42 * KP, width: b.x - a.x + 0.84 * KP, height: 0.84 * KP, rx: 8 }, strips);
+    };
+    const cB = BC.cC + 1, cE = BC.cC + 2;
+    // parts
+    out.bz = buzzer(svg, H(BC.bp, 'a'), `Пасивний зумер BZ1 12 мм: плюс a${BC.bp}, мінус a${BC.bm}`);
+    out.d1 = fault === 'drev'
+      ? K.part('diode', { parent: svg, model: '1N4148', span: 3, ...H(BC.bp, 'd'), title: `Діод D1 1N4148 навпаки: смужка-катод d${BC.bm} (мінус зумера), анод d${BC.bp} (3V3)` })
+      : K.part('diode', { parent: svg, model: '1N4148', span: 3, ...H(BC.bm, 'd'), rot: 180, title: `Діод D1 1N4148: анод d${BC.bm} (мінус зумера), смужка-катод d${BC.bp} (3V3)` });
+    out.r2 = K.part('resistor', { parent: svg, ohms: 47, span: BC.cC - BC.bm, ...H(BC.bm, 'e'), title: `Резистор R2 47 Ом: e${BC.bm} → e${BC.cC}` });
+    out.q = K.part('npn', { parent: svg, model: 'BC547B', leg: 12, legLabels: false, ...H(BC.cC, 'd'), title: `Транзистор Q1 BC547B плоским боком до вас: C d${BC.cC}, B d${cB}, E d${cE}` });
+    out.rb = K.part('resistor', { parent: svg, ohms: 1000, span: 3, ...H(cB, 'f'), rot: -90, title: `Резистор бази R1 1 кОм через канавку: f${cB} → e${cB}` });
+    // net highlight strips
+    rail('v33', 'net-3v3', 'bottom', '+', 3, 31); rail('v33', 'net-3v3', 'bottom', '+', 33, 61); rail('gnd', 'net-gnd', 'bottom', '-', 33, 61);
+    strip('v33', 'net-3v3', C.v33); strip('v33', 'net-3v3', BC.bp, 'top');
+    strip('gnd', 'net-gnd', C.gnd); strip('gnd', 'net-gnd', cE, 'top');
+    strip('gpio15', 'net-sig3', C.g15); strip('gpio15', 'net-sig3', cB);
+    // wires
+    const w = (pts, col, net, cls) => {
+      const g = K.route(svg, pts, col);
+      if (nets) { g.dataset.net = net; g.style.color = `var(--${NETCOL[cls]})`; }
+      return g;
+    };
+    const yEdge = J(1).y + KP * 4.67;
+    out.wire.v33 = w([J(C.v33), A('bottom+' + C.v33)], 'orange', 'v33', 'net-3v3');
+    out.wire.br = w([A('bottom+31'), A('bottom+33')], 'orange', 'v33', 'net-3v3');
+    out.wire.gnd = w([J(C.gnd), A('bottom-' + C.gnd)], 'black', 'gnd', 'net-gnd');
+    out.wire.g15 = w([J(C.g15), { x: J(C.g15).x, y: yEdge }, { x: J(cB).x, y: yEdge }, J(cB)], 'blue', 'gpio15', 'net-sig3');
+    out.wire.bzp = w([A('e' + BC.bp), A('bottom+' + BC.bp)], 'orange', 'v33', 'net-3v3');
+    out.wire.em = w([A('e' + cE), A('bottom-' + cE)], 'black', 'gnd', 'net-gnd');
+    svg.setAttribute('viewBox', `-20 -30 ${(bb.size.w + 40).toFixed(0)} ${(bb.size.h + 50).toFixed(0)}`);
+    svg.style.overflow = 'hidden';
+    return out;
+  }
+
+  /* ================================================================ 08 dual figure */
+  {
+    const kb = bench($('#bb-bz'), { nets: true });
+    const up = (m) => {
+      const on = m === '1';
+      kb.bz.set({ on });
+      setTxt($('#bb-badge'), on ? 'GPIO15: меандр 440 Гц → ключ відкривається 440 разів/с, струм котушки ≤ 49 мА' : 'GPIO15: 0 → ключ закритий, струму немає, тиша');
+      const s = $('#sch-bz'); if (s) s.style.color = on ? 'var(--accent)' : '';
+    };
+    segPick('#bb-mode', 'm', up);
+    up('1');
+  }
+
+  /* cite links point into the collapsed source list: open it first */
+  const openTarget = () => {
+    const id = decodeURIComponent(location.hash.slice(1));
+    const el = id && document.getElementById(id);
+    const d = el && el.closest('details');
+    if (d && !d.open) { d.open = true; el.scrollIntoView(); }
+  };
+  window.addEventListener('hashchange', openTarget);
+  document.addEventListener('click', (e) => {
+    const a = e.target.closest('.cite a[href^="#src-"]');
+    if (a) { const d = document.getElementById(a.getAttribute('href').slice(1))?.closest('details'); if (d) d.open = true; }
+  });
+  openTarget();
+
+  /* =====================================================================
+     07 «Знайди несправність» (#hunt-bz): the bench of section 08 + the firmware; exactly one fault per case.
+     ===================================================================== */
+  {
+    const hkCode = (stage, file, rows) => {
+      const box = document.createElement('div');
+      box.className = 'hk-code';
+      box.innerHTML = `<div class="hk-h">${file}</div><pre>` + rows.map((r) => {
+        const [txt, k] = Array.isArray(r) ? r : [r, null];
+        return `<span class="hk-l"${k == null ? '' : ` data-hunt="${k}"`}>${txt || ' '}</span>`;
+      }).join('') + '</pre>';
+      stage.appendChild(box);
+    };
+    const hkBench = (stage, label, opts = {}) => {
+      const s = K.svg(stage, '0 0 10 10', label);
+      s.classList.add('kit-bench');
+      return bench(s, opts);
+    };
+    const hkTag = (el, i) => { if (el) el.setAttribute('data-hunt', String(i)); return el; };
+    Study.hunt($('#hunt-bz'), { key: '3-4', cases: [
+      { title: 'Мовчить на всіх нотах',
+        symptom: 'Код синтезатора з таблицею (ESP32, ЦАП на GPIO25) збирається, таймер на 100&nbsp;кГц працює, осцилограф показує на GPIO25 сталі ≈1,65&nbsp;В. Зумер мовчить на всій мелодії Twinkle.',
+        build(st) {
+          hkCode(st, 'src/main.cpp (LMS)', [['frequencyMultiplier = freq * 112.0 / 100000;   // A4: 0,4928', 1], 'void IRAM_ATTR dac_isr() {', ['  sampleIndex += (int)frequencyMultiplier;', 0], '  if (sampleIndex &gt;= NUM_SAMPLES) sampleIndex = 0;', ['  dac_output_voltage(DAC_CHANNEL_1, sineTable[sampleIndex]);', 2], '}']);
+        },
+        options: ['(int) обрізає крок 0,49 до 0 — індекс не рухається', 'Таблиця синуса записана в PROGMEM', 'ЦАП не встигає за 100&nbsp;кГц'],
+        answer: 0,
+        explain: 'Для всіх нот мелодії крок f·112/100&nbsp;000 менший за 1, а <code>(int)</code> робить із нього 0. Індекс стоїть, ЦАП видає одне значення — сталу напругу. Потрібен фазовий акумулятор: ціле M = f·2<sup>32</sup>/f<sub>s</sub>, порахуване заздалегідь<sup class="cite" data-fact="lms-err-3-4-int-step"></sup>.' },
+      { title: 'Jingle Bells без «Jingle»',
+        symptom: 'Мелодії грають, але «E E E-» звучить як одна довга нота E, а «C C D_» — як «C-- D». Ноти з різною висотою звучать нормально.',
+        build(st) {
+          hkCode(st, 'src/main.c', ['static void on_tick(void *arg) {', ['    if (--left &gt; 0) return;            // нота ще звучить', 0], '    …', ['    left = beats * BEAT_TICKS;', 1], ['    buzzer(hz);', 2]]);
+        },
+        options: ['Зник рядок «останній тік — тиша»: однакові ноти зливаються', 'BEAT_TICKS замалий', 'ledc_set_freq не встигає змінити частоту'],
+        answer: 0,
+        explain: 'Дві однакові ноти поспіль — це та сама частота LEDC. Без проміжку тиші між ними зумер просто звучить довше. У прошивці <code>if (left == 1) buzzer(0);</code> робить останній тік кожної ноти тихим, тож «E E» — це дві ноти по 250&nbsp;мс з паузою 50&nbsp;мс.' },
+      { title: 'Один тон замість мелодії',
+        symptom: 'Код ДЗ без змін. Зумер пищить, але завжди однаковим високим тоном, лише вмикається й вимикається в ритмі мелодії. На паузах тихо.',
+        build(st) {
+          hkCode(st, 'Деталі на макетці', [['BZ1: зумер 12 мм, наклейка «REMOVE SEAL AFTER WASHING», висота 9,5 мм', 0], ['Q1: BC547B, R1: 1 кОм', 1], ['R2: 47 Ом, D1: 1N4148', 2]]);
+        },
+        options: ['Це активний зумер: у нього свій генератор, частота LEDC йому байдужа', 'BC547B не встигає перемикатися на звукових частотах', 'R2 47&nbsp;Ом завеликий'],
+        answer: 0,
+        explain: 'Активний зумер звучить своїм тоном (зазвичай ≈2–3&nbsp;кГц) від сталої напруги: ШІМ лише вмикає й вимикає його генератор<sup class="cite" data-fact="3-4-buzzer-active-passive"></sup>. Активні часто вищі й із заклеєним отвором. Для мелодії потрібен пасивний, без генератора. BC547 перемикається за мікросекунди, для 2&nbsp;кГц цього з запасом.' },
+      { title: 'Струм є, звуку немає',
+        symptom: 'Зумер мовчить на всіх нотах. Монітор показує ноти, а мультиметр на R2 — ≈1,2&nbsp;В (тобто ≈25&nbsp;мА в середньому): струм іде. Код той самий, що в розділі 09.',
+        build(st) {
+          const kb2 = hkBench(st, 'Макетка як у розділі 08, але діод 1N4148 між стовпчиками 52 і 55 встромлено смужкою до стовпчика 55, тобто до мінуса зумера.', { fault: 'drev' });
+          hkTag(kb2.d1, 0); hkTag(kb2.r2, 1); hkTag(kb2.rb, 2);
+        },
+        options: ['Діод навпаки: коли ключ відкритий, він закорочує котушку зумера', 'R2 47&nbsp;Ом завеликий', 'Резистор бази 1&nbsp;кОм завеликий'],
+        answer: 0,
+        explain: 'Смужка (катод) має бути на плюсі зумера, тобто на 3V3. Встромлений навпаки, діод відкривається щоразу разом із ключем: струм іде з 3V3 через діод і R2 у колектор, повз котушку. Звуку немає, а струм ≈(3,3 − 0,7 − 0,2)/47 ≈ 50&nbsp;мА. Нічого не згоріло лише завдяки R2<sup class="cite" data-fact="d1n4148-ratings"></sup>. У правильному положенні діод закритий і проводить лише викид котушки, коли ключ закривається.' },
+    ] });
+  }
+});
+</script>
+</body>
+</html>

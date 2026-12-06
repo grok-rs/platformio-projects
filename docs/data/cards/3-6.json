@@ -1,0 +1,295 @@
+{
+  "deck": "3-6",
+  "title": "Урок 3.6 · Енкодер: оберти, напрям і позиція колеса",
+  "lesson": "3-6",
+  "version": 1,
+  "verified": "2026-12-06",
+  "cards": [
+    {
+      "id": "3-6-001",
+      "type": "term",
+      "front": "Інкрементальний енкодер",
+      "en": "incremental encoder",
+      "back": "Датчик, що на кожен крок повороту видає імпульси на двох фазах A і B. Повідомляє зміни, а не абсолютне положення.",
+      "tags": [
+        "term",
+        "encoder"
+      ],
+      "ref": "lessons/3-6/#why"
+    },
+    {
+      "id": "3-6-002",
+      "type": "term",
+      "front": "Квадратура",
+      "en": "quadrature",
+      "back": "Дві прямокутні фази A і B, зсунуті на чверть циклу (90°). Хто змінюється першим, показує напрям.",
+      "tags": [
+        "term",
+        "encoder"
+      ],
+      "ref": "lessons/3-6/#ideas"
+    },
+    {
+      "id": "3-6-003",
+      "type": "term",
+      "front": "PPR",
+      "en": "pulses per revolution",
+      "back": "Скільки повних циклів A/B дає енкодер за оберт. KY-040 — 20, оптичний — сотні чи тисячі.",
+      "tags": [
+        "term",
+        "encoder"
+      ],
+      "fact": "ky040-module",
+      "ref": "lessons/3-6/#ideas"
+    },
+    {
+      "id": "3-6-004",
+      "type": "term",
+      "front": "X4-декодування",
+      "en": "X4 decoding",
+      "back": "Рахувати всі фронти A і B: 4 відліки на цикл. X2 — обидва фронти однієї фази, X1 — один фронт.",
+      "tags": [
+        "term",
+        "encoder"
+      ],
+      "fact": "quad-x1x2x4",
+      "ref": "lessons/3-6/#ideas"
+    },
+    {
+      "id": "3-6-005",
+      "type": "term",
+      "front": "PCNT",
+      "en": "pulse counter",
+      "back": "Апаратний лічильник імпульсів ESP32-S3: 4 блоки по 2 канали, 16-бітний лічильник. Рахує без процесора.",
+      "tags": [
+        "term",
+        "pcnt"
+      ],
+      "fact": "s3-pcnt-units",
+      "ref": "lessons/3-6/#ideas"
+    },
+    {
+      "id": "3-6-006",
+      "type": "term",
+      "front": "Таблиця переходів",
+      "en": "transition table decoder",
+      "back": "Декодер: (старий стан << 2) | новий → +1, −1, 0 або «неможливо». Брязкіт на одній фазі скорочується.",
+      "tags": [
+        "term",
+        "encoder"
+      ],
+      "fact": "quad-bounce-cancel",
+      "ref": "lessons/3-6/#tt"
+    },
+    {
+      "id": "3-6-007",
+      "type": "term",
+      "front": "Фіксатор (клацання)",
+      "en": "detent",
+      "back": "Механічна «засічка» ручки. У KY-040 одне клацання = один повний цикл A/B, на фіксаторі A = B = 1.",
+      "tags": [
+        "term",
+        "ky040"
+      ],
+      "fact": "ky040-module",
+      "ref": "lessons/3-6/#quad"
+    },
+    {
+      "id": "3-6-008",
+      "type": "basic",
+      "front": "Стани AB за годинниковою (A випереджає)",
+      "back": "00 → 10 → 11 → 01 → 00. Проти — у зворотному порядку. За раз змінюється одна фаза.",
+      "tags": [
+        "encoder"
+      ],
+      "ref": "lessons/3-6/#ideas"
+    },
+    {
+      "id": "3-6-009",
+      "type": "basic",
+      "front": "Відліків на оберт: KY-040 у X1, X2, X4",
+      "back": "20, 40, 80. В X4 — 4 відліки на клацання.",
+      "tags": [
+        "calc",
+        "encoder"
+      ],
+      "fact": "quad-x1x2x4",
+      "ref": "lessons/3-6/#ideas"
+    },
+    {
+      "id": "3-6-010",
+      "type": "basic",
+      "front": "Частота зрізу RC: 10 кОм і 0,1 мкФ",
+      "back": "f = 1/(2π·10⁴·10⁻⁷) ≈ 159 Гц, τ = 1 мс. Не 1,6 кГц, як у LMS.",
+      "tags": [
+        "calc",
+        "rc"
+      ],
+      "fact": "rc-lowpass-fc",
+      "ref": "lessons/3-6/#poe"
+    },
+    {
+      "id": "3-6-011",
+      "type": "basic",
+      "front": "Оберти з відліків X4",
+      "back": "об/хв = Δ / (4·PPR) × 60 000 / Δt_мс. 102 400 за 100 мс при 1024 PPR → 15 000 об/хв.",
+      "tags": [
+        "calc",
+        "rpm"
+      ],
+      "fact": "lms-err-3-6-rpm",
+      "ref": "lessons/3-6/#poe"
+    },
+    {
+      "id": "3-6-012",
+      "type": "basic",
+      "front": "Найдовший glitch-фільтр PCNT на ESP32-S3",
+      "back": "1023 такти APB ≈ 12,8 мкс при 80 МГц. Більше — ESP_ERR_INVALID_ARG.",
+      "tags": [
+        "pcnt"
+      ],
+      "fact": "idf-pcnt-glitch-max",
+      "ref": "lessons/3-6/#ideas"
+    },
+    {
+      "id": "3-6-013",
+      "type": "basic",
+      "front": "Піни практики 3.6",
+      "back": "KY-040: CLK → GPIO5, DT → GPIO6, SW → GPIO7, «+» → 3V3, GND → GND. SW з внутрішньою підтяжкою.",
+      "tags": [
+        "pins"
+      ],
+      "ref": "lessons/3-6/#circuit"
+    },
+    {
+      "id": "3-6-014",
+      "type": "basic",
+      "front": "Що робить PCNT на межі high_limit / low_limit",
+      "back": "Скидається в 0. accum_count додає втрачене, лише якщо межі додано як watch points.",
+      "tags": [
+        "pcnt"
+      ],
+      "fact": "idf-pcnt-limits",
+      "ref": "lessons/3-6/#ideas"
+    },
+    {
+      "id": "3-6-015",
+      "type": "why",
+      "front": "Чому таблиця переходів не боїться брязкоту однієї фази?",
+      "back": "Поки друга фаза стоїть, тремтіння дає переходи +1, −1, +1, −1, і сума повертається до справжньої.",
+      "tags": [
+        "encoder"
+      ],
+      "fact": "quad-bounce-cancel",
+      "ref": "lessons/3-6/#tt"
+    },
+    {
+      "id": "3-6-016",
+      "type": "why",
+      "front": "Чому «фронт A + рівень B» плутається від брязкоту?",
+      "back": "Він рахує лише наростання A. Кожен відскок — ще одне наростання з тим самим B, тобто ще +1.",
+      "tags": [
+        "encoder"
+      ],
+      "fact": "quad-bounce-cancel",
+      "ref": "lessons/3-6/#tt"
+    },
+    {
+      "id": "3-6-017",
+      "type": "why",
+      "front": "Чому glitch-фільтр PCNT не прибирає брязкіт?",
+      "back": "На S3 він щонайбільше ≈12,8 мкс, а брязкіт триває до мілісекунд. Від брязкоту рятує X4.",
+      "tags": [
+        "pcnt"
+      ],
+      "fact": "idf-pcnt-glitch-max",
+      "ref": "lessons/3-6/#ideas"
+    },
+    {
+      "id": "3-6-018",
+      "type": "why",
+      "front": "Чому KY-040 живлять від 3V3, а не від 5 В?",
+      "back": "Підтяжки CLK і DT на модулі йдуть від «+». З 5 В на GPIO прийшло б 5 В, а S3 на це не розрахований.",
+      "tags": [
+        "pins",
+        "ky040"
+      ],
+      "fact": "s3-not-5v-tolerant",
+      "ref": "lessons/3-6/#circuit"
+    },
+    {
+      "id": "3-6-019",
+      "type": "why",
+      "front": "Навіщо PCNT, якщо є переривання?",
+      "back": "1024 PPR у X4 на 100 об/с — 409 600 фронтів за секунду. PCNT рахує сам, програма лише читає число.",
+      "tags": [
+        "pcnt"
+      ],
+      "fact": "s3-pcnt-units",
+      "ref": "lessons/3-6/#ideas"
+    },
+    {
+      "id": "3-6-020",
+      "type": "cloze",
+      "text": "PCNT в ESP32-S3: {{c1::4}} блоки по {{c2::2}} канали, лічильник {{c3::16}}-бітний.",
+      "extra": "8 блоків — у класичного ESP32.",
+      "tags": [
+        "pcnt"
+      ],
+      "fact": "s3-pcnt-units"
+    },
+    {
+      "id": "3-6-021",
+      "type": "cloze",
+      "text": "RC-фільтр нижніх частот: f_зр = {{c1::1/(2πRC)}}; він пропускає {{c2::повільне}} і гасить {{c3::швидке}}.",
+      "extra": "10 кОм + 0,1 мкФ → ≈159 Гц.",
+      "tags": [
+        "rc"
+      ],
+      "fact": "rc-lowpass-fc"
+    },
+    {
+      "id": "3-6-022",
+      "type": "cloze",
+      "text": "Для X4 на PCNT: канал 0 — фронт {{c1::A}}, рівень {{c2::B}}; канал 1 — навпаки.",
+      "extra": "Спершу pcnt_new_channel() для обох, потім дії.",
+      "tags": [
+        "pcnt"
+      ],
+      "fact": "idf-pcnt-api"
+    },
+    {
+      "id": "3-6-023",
+      "type": "debug",
+      "front": "Плата перезавантажується одразу після старту, до «PCNT … Initialized». У коді set_edge_action(pcnt_channel_1, …) стоїть перед pcnt_new_channel(…, &pcnt_channel_1).",
+      "back": "Дескриптор каналу 1 ще порожній → ESP_ERR_INVALID_ARG → ESP_ERROR_CHECK скидає плату. Спершу створити обидва канали.",
+      "tags": [
+        "debug",
+        "pcnt"
+      ],
+      "fact": "lms-err-3-6-channel"
+    },
+    {
+      "id": "3-6-024",
+      "type": "debug",
+      "front": "Тахометр з енкодером 1024 PPR у X4 показує вчетверо більше, ніж треба.",
+      "back": "Ділять на PPR, а в X4 на оберт 4·PPR відліків.",
+      "tags": [
+        "debug",
+        "rpm"
+      ],
+      "fact": "lms-err-3-6-rpm"
+    },
+    {
+      "id": "3-6-025",
+      "type": "debug",
+      "front": "KY-040 підключено, прошивка працює, але лічильник стоїть на нулі, і SW не реагує.",
+      "back": "Немає дроту GND від модуля: контакти замикають CLK, DT і SW ні на що, підтяжки тримають HIGH.",
+      "tags": [
+        "debug",
+        "ky040"
+      ],
+      "fact": "ky040-module"
+    }
+  ]
+}

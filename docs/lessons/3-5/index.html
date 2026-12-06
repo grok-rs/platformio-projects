@@ -1,0 +1,1282 @@
+<!doctype html>
+<html lang="uk">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Урок 3.5 · Точне керування положенням (серво) і ШІМ через регістри</title>
+<meta name="description" content="Серво SG90 на ESP32-S3: замкнений контур усередині серво, ширина імпульсу замість заповнення, калібрування 500–2400 мкс, LEDC 50 Гц на 14 бітах без бібліотеки, момент і плече, бюджет струму й накопичувальний конденсатор, PCA9685 і домашнє завдання: потенціометр керує валом 1:1 з обрізанням діапазону.">
+<link rel="icon" href="../../favicon.svg" type="image/svg+xml">
+<link rel="icon" href="../../favicon-32.png" sizes="32x32" type="image/png">
+<link rel="apple-touch-icon" href="../../apple-touch-icon.png">
+<link rel="manifest" href="../../manifest.webmanifest">
+<meta name="theme-color" content="#f4f0e8">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Literata:opsz,wght@7..72,600..750&family=Onest:wght@400..700&family=JetBrains+Mono:wght@400..700&display=swap">
+<link rel="stylesheet" href="../../assets/study.css">
+<link rel="stylesheet" href="../../site-nav.css">
+<script src="../../site-theme.js"></script>
+<style>
+/* Page widgets only; colours come from study.css tokens. */
+.svg-t { fill: var(--ink); font: 500 13px var(--f-body); }
+.svg-m { fill: var(--muted); font: 500 13px var(--f-mono); }
+.svg-b { fill: var(--ink); font: 600 14px var(--f-body); }
+#why figure .svg-t, #why figure .svg-m { font-size: 15px; }
+.net-in { stroke: var(--teach); color: var(--teach); }
+text.net-in { fill: currentColor; stroke: none; }
+.cnt { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin: 10px 0 0; }
+@media (min-width: 640px) { .cnt { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+.cnt div { border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; background: var(--panel); }
+.cnt span { display: block; font-size: 13px; color: var(--muted); line-height: 1.3; }
+.cnt b { font: 600 20px var(--f-mono); }
+.cnt .ok b { color: var(--ok); } .cnt .bad b { color: var(--bad); }
+pre.code { font-size: 13px; }
+.seg { display: inline-flex; flex-wrap: wrap; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+.seg button { min-height: 42px; padding: 8px 12px; border: 0; background: var(--panel); color: var(--ink); font: 600 15px var(--f-mono); cursor: pointer; }
+.seg button + button { border-left: 1px solid var(--line); }
+.seg button[aria-pressed="true"] { background: var(--accent); color: var(--accent-ink); }
+.seg-row { display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: center; margin: 0 0 10px; }
+.seg-row > span { font-size: 14px; color: var(--muted); }
+.fixlist li { margin: 6px 0; }
+.tbl-modes td, .tbl-modes th { padding: 6px 8px; border-bottom: 1px solid var(--line); text-align: left; vertical-align: top; }
+.tbl-modes { border-collapse: collapse; width: 100%; font-size: 15px; }
+.tbl-wrap { overflow-x: auto; }
+.tbl-modes code { white-space: nowrap; }
+.tbl-modes td.n { font-family: var(--f-mono); white-space: nowrap; }
+.isr-badge { display: inline-block; font: 600 14px var(--f-mono); padding: 2px 8px; border-radius: 6px; border: 1px solid var(--line); }
+.dual-ctl { display: flex; flex-wrap: wrap; gap: 10px 14px; align-items: center; margin: 12px 0 0; }
+.dual-ctl .lab-range { display: grid; grid-template-columns: auto minmax(120px, 1fr) auto; gap: 8px; align-items: center; flex: 1 1 260px; font-size: 15px; }
+.calc { display: grid; gap: 10px 14px; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); align-items: end; margin: 8px 0; }
+.calc label { display: grid; gap: 4px; font-size: 14px; color: var(--muted); }
+.calc input, .calc select { min-height: 42px; padding: 6px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); color: var(--ink); font: 500 16px var(--f-mono); width: 100%; box-sizing: border-box; }
+.calc-out { margin: 6px 0 0; font-size: 15px; }
+.calc-out b { font: 600 17px var(--f-mono); }
+.calc-out b.ok { color: var(--ok); } .calc-out b.bad { color: var(--bad); }
+
+/* ---------- lab «імпульс → кут» (#srv) ---------- */
+.srv-grid { display: grid; gap: 14px; grid-template-columns: minmax(0, 1fr); align-items: start; }
+@media (min-width: 900px) { .srv-grid { grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr); } }
+#sv-wave, #sv-top { display: block; width: 100%; height: auto; border: 1px solid var(--line); border-radius: 10px; background: var(--panel); }
+.lab-ctl .seg { flex: 0 0 auto; }
+.lim { margin: 8px 0 0; font-size: 15px; }
+.lim b.ok { color: var(--ok); } .lim b.bad { color: var(--bad); }
+
+/* ---------- widgets ---------- */
+#lp-svg, #ov-svg, #tq-svg { display: block; width: 100%; max-width: 620px; height: auto; margin: 6px auto 0; }
+.bar { height: 14px; border-radius: 7px; background: var(--sunk); border: 1px solid var(--line); overflow: hidden; margin: 6px 0 2px; }
+.bar > i { display: block; height: 100%; width: 0; background: var(--ok); transition: width .2s; }
+.bar.bad > i { background: var(--bad); }
+
+/* ---------- Kit bench ---------- */
+.bb-srv { display: block; width: 100%; height: auto; margin-inline: auto; }
+.kit-bench .kb-strip { fill: transparent; stroke-width: 7; stroke-opacity: 0; transition: stroke-opacity var(--t2, .2s); }
+.kit-bench .kb-strip.net-on { stroke-opacity: 1; fill: color-mix(in srgb, currentColor 16%, transparent); }
+
+/* ---------- «Знайди несправність» code panel ---------- */
+.hk-code { margin-top: 8px; border: 1px solid var(--line); border-radius: 8px; background: var(--sunk); overflow: hidden; }
+.hk-h { padding: 5px 12px; border-bottom: 1px solid var(--line); font: 600 13px var(--f-mono); color: var(--muted); }
+.hk-code pre { margin: 0; padding: 8px 0; border: 0; border-radius: 0; background: none; box-shadow: none; max-width: none; color: var(--ink); font: 14px/1.55 var(--f-mono); font-variant-ligatures: none; overflow-x: auto; }
+.hk-l { display: block; padding: 0 12px; border-left: 3px solid transparent; white-space: pre; }
+.hn-stage .hk-l[data-hunt] { border-left-color: var(--line-strong); }
+.hn-stage .hk-l[data-hunt]:hover, .hn-stage .hk-l[data-hunt]:focus-visible { filter: none; background: color-mix(in srgb, var(--focus, var(--accent)) 12%, transparent); }
+.hn-stage .hk-l.hn-hit { filter: none; border-left-color: var(--bad); background: color-mix(in srgb, var(--bad) 14%, transparent); }
+.hn-stage .hk-l.hn-found { filter: none; border-left-color: var(--ok); background: color-mix(in srgb, var(--ok) 16%, transparent); }
+</style>
+</head>
+<body data-lesson="3-5">
+<nav class="site-nav" aria-label="Навігація сайтом" data-page="lesson:3-5">
+  <a class="sn-home" href="../../"><img src="../../favicon.svg" alt="">← Карта курсу</a>
+</nav>
+<main class="hub">
+
+  <!-- ============================================================ 00 header -->
+  <header id="top">
+    <p class="eyebrow">Модуль 3 · Урок 3.5 · сб 21.11</p>
+    <h1>Точне керування положенням <span>(серво) і ШІМ через регістри</span></h1>
+    <p class="lead">Мотор з уроку 3.3 крутився з якоюсь швидкістю, а серво має стати на заданий кут і втримати його. Розберемо, що всередині SG90 і чому воно слухає ширину імпульсу, а не заповнення. Порахуємо імпульс і код LEDC без жодної бібліотеки, перевіримо момент і струм, а в ДЗ потенціометр крутитиме вал градус у градус.</p>
+    <ul class="chips" aria-label="Про урок">
+      <li><span class="chip"><span class="k">≈</span> 35 хв читання</span></li>
+      <li><a class="chip" href="#lab">Потрібно: SG90, потенціометр 10&nbsp;кОм, 470&nbsp;мкФ, MB-102</a></li>
+      <li><a class="chip" href="../3-3/">Спершу: урок 3.3 · LEDC</a></li>
+      <li><a class="chip" href="../3-2/">Урок 3.2 · калібрування АЦП</a></li>
+    </ul>
+    <div class="actions">
+      <a class="btn primary" href="#check">Я це знаю → до самоперевірки</a>
+    </div>
+  </header>
+
+  <!-- ============================================================ lab: pulse → angle (not a section.hs: the TOC skips it) -->
+  <section class="lab wide" id="srv" aria-labelledby="srv-h">
+    <header class="lab-head"><h2 id="srv-h">Лабораторія · мікросекунди → градуси → код LEDC</h2><p>Код просить кут, перераховує його в ширину імпульсу за своїми межами, LEDC округлює її до свого кроку, а серво повертається за <i>своїми</i> межами. Подивіться, де ці три речі розходяться.</p></header>
+    <div class="lab-stage">
+      <div class="srv-grid">
+        <svg id="sv-wave" viewBox="0 0 360 220" role="img" aria-label="Зверху один період ШІМ із вузьким імпульсом на початку. Знизу той самий імпульс у збільшенні від 0 до 3 мілісекунд: зафарбована смуга — межі серво від 0,5 до 2,4 мс, вертикальні мітки — 0,5, 1, 1,5, 2 і 2,5 мс."></svg>
+        <svg id="sv-top" viewBox="0 0 220 220" role="img" aria-label="Серво зверху: шкала від 0 до 180 градусів, біла качалка показує, куди повернувся вал, а тонка пунктирна лінія — кут, який просив код."></svg>
+      </div>
+    </div>
+    <div class="lab-ctl">
+      <label class="lab-range">Кут у коді <input type="range" id="sv-a" min="0" max="180" step="1" value="90" aria-label="Кут, який просить код, градусів"><output id="sv-a-out">90°</output></label>
+      <div class="seg" role="group" aria-label="Межі імпульсу в коді" id="sv-cal">
+        <button type="button" data-c="lms" aria-pressed="false">1000–2000 (LMS)</button>
+        <button type="button" data-c="ard" aria-pressed="false">544–2400</button>
+        <button type="button" data-c="our" aria-pressed="true">500–2400 (ДЗ)</button>
+        <button type="button" data-c="wide" aria-pressed="false">400–2600</button>
+      </div>
+      <div class="seg" role="group" aria-label="Частота ШІМ" id="sv-f">
+        <button type="button" data-f="50" aria-pressed="true">50 Гц</button>
+        <button type="button" data-f="100" aria-pressed="false">100 Гц</button>
+        <button type="button" data-f="330" aria-pressed="false">330 Гц</button>
+      </div>
+      <div class="seg" role="group" aria-label="Розрядність LEDC" id="sv-b">
+        <button type="button" data-b="10" aria-pressed="false">10 біт</button>
+        <button type="button" data-b="12" aria-pressed="false">12</button>
+        <button type="button" data-b="13" aria-pressed="false">13</button>
+        <button type="button" data-b="14" aria-pressed="true">14</button>
+      </div>
+    </div>
+    <div class="lab-read">
+      <div><b>Імпульс у коді</b><output id="sv-us">—</output></div>
+      <div><b>Код duty</b><output id="sv-duty">—</output></div>
+      <div><b>Реальний імпульс</b><output id="sv-real">—</output></div>
+      <div><b>Крок LEDC</b><output id="sv-step">—</output></div>
+      <div><b>Вал насправді</b><output id="sv-ang">—</output></div>
+    </div>
+    <p class="lab-note lim" id="sv-lim" aria-live="polite"></p>
+    <p class="lab-note" id="sv-note" aria-live="polite"></p>
+    <p class="lab-note"><b>Це модель, а не вимір.</b> «Справжнє» серво тут має межі 500–2400&nbsp;мкс на 0–180°: близько до того, що беруть бібліотеки (544–2400<sup class="cite" data-fact="arduino-servo-defaults"></sup>), але ваш екземпляр може відрізнятися на десятки мікросекунд. Мертву зону взято з даташита SG90, 10&nbsp;мкс<sup class="cite" data-fact="sg90-specs"></sup>; межа LEDC f × 2<sup>біт</sup> ≤ 80&nbsp;МГц і 14 біт — з документації Espressif<sup class="cite" data-fact="s3-ledc-timers-channels"></sup>.</p>
+    <div class="missions" id="sv-ms"></div>
+  </section>
+
+  <!-- ============================================================ 01 why -->
+  <section class="hs" id="why">
+    <h2><span class="n">01</span> Навіщо це</h2>
+    <p>Звичайному мотору можна сказати лише «швидше» чи «повільніше», а де зупиниться вал, він не знає. Щоб повернути заслінку, кермо машинки або камеру точно на 37°, потрібні датчик положення і хтось, хто порівнює «є» з «треба». У хобі-серво все це вже є в коробці за долар: мотор, редуктор, потенціометр на вихідному валу і плата керування. Мікроконтролеру лишається одне: раз на 20&nbsp;мс надіслати імпульс потрібної ширини.</p>
+    <figure>
+      <svg viewBox="0 0 340 130" role="img" aria-label="Ліворуч імпульс шириною від 0,5 до 2,4 мілісекунди раз на 20 мілісекунд. Стрілка до коробки серво: плата порівнює ширину імпульсу з потенціометром на валу і крутить мотор, доки вони не збіжаться. Праворуч вал на заданому куті.">
+        <defs><marker id="w-arr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="var(--muted)"/></marker></defs>
+        <path d="M8 70H22V34H34V70H120" fill="none" stroke="var(--ink)" stroke-width="2.5"/>
+        <text class="svg-m" x="64" y="96" text-anchor="middle">імпульс 0,5–2,4 мс</text>
+        <text class="svg-m" x="64" y="114" text-anchor="middle">раз на 20 мс</text>
+        <path d="M126 52H160" stroke="var(--muted)" stroke-width="2" marker-end="url(#w-arr)"/>
+        <rect x="166" y="22" width="96" height="60" rx="8" fill="var(--panel)" stroke="var(--line-strong)"/>
+        <text class="svg-t" x="214" y="46" text-anchor="middle">порівняти</text>
+        <text class="svg-t" x="214" y="66" text-anchor="middle">з валом</text>
+        <path d="M268 52H290" stroke="var(--muted)" stroke-width="2" marker-end="url(#w-arr)"/>
+        <circle cx="314" cy="52" r="8" fill="var(--ink)"/>
+        <path d="M314 52L332 30" stroke="var(--ink)" stroke-width="5" stroke-linecap="round"/>
+        <text class="svg-m" x="300" y="96" text-anchor="middle">кут</text>
+      </svg>
+      <figcaption>Кут задає ширина імпульсу. Порівнювати й доводити вал до цього кута серво буде саме, у власному замкненому контурі.</figcaption>
+    </figure>
+  </section>
+
+  <!-- ============================================================ 02 goals -->
+  <section class="hs" id="goals">
+    <h2><span class="n">02</span> Після уроку ви зможете</h2>
+    <ul>
+      <li><b>пояснити</b>, як працює замкнений контур серво і звідки в нього мертва зона;</li>
+      <li><b>перерахувати</b> кут у ширину імпульсу, а ширину імпульсу — в код заповнення LEDC для будь-якої частоти й розрядності;</li>
+      <li><b>відкалібрувати</b> межі імпульсу конкретного серво замість «1–2&nbsp;мс з інтернету»;</li>
+      <li><b>оцінити</b> момент на плечі качалки і струм кількох серво, <b>вибрати</b> джерело й конденсатор;</li>
+      <li><b>налаштувати</b> LEDC без бібліотеки ESP32Servo, викликами ESP-IDF, і розуміти, що вони пишуть у регістри;</li>
+      <li><b>зібрати</b> й прошити ДЗ: потенціометр керує валом SG90 градус у градус.</li>
+    </ul>
+  </section>
+
+  <!-- ============================================================ «Коротко» -->
+  <aside class="tldr" aria-labelledby="tldr-h">
+    <h2 class="tldr-h" id="tldr-h">Коротко</h2>
+    <p class="tldr-time">≈ 12 хв основне · віджети й практика — ще ≈ 40 хв</p>
+    <ol>
+      <li>Серво = мотор + редуктор + потенціометр на валу + плата, що порівнює. Імпульс задає, <i>куди</i>, а не «як швидко». <a href="#ideas">→ 04</a></li>
+      <li>Важить ширина імпульсу, а не заповнення. SG90 на 1–2&nbsp;мс проходить лише близько половини ходу; повні ≈180° — приблизно на 0,5–2,4&nbsp;мс, і межі кожного екземпляра калібрують. <a href="#ideas">→ 04</a></li>
+      <li>Код LEDC: duty = t<sub>імп</sub> × 2<sup>біт</sup> / T. На 50&nbsp;Гц і 14 бітах крок ≈1,22&nbsp;мкс ≈ 0,12°. <a href="#ideas">→ 04</a></li>
+      <li>Серво живлять від окремих 5&nbsp;В (у нас — MB-102), GND спільна, біля серво 470&nbsp;мкФ. Загальмоване SG90 бере сотні міліампер. <a href="#poe">→ 05</a></li>
+      <li>Момент у кг·см ділимо на плече: 1,8&nbsp;кгс·см на 2&nbsp;см — це 0,9&nbsp;кг на межі, тож розраховуйте вдвічі менше. <a href="#ideas">→ 04</a></li>
+      <li>На S3 немає GPIO22 і немає АЦП на GPIO36: беремо GPIO14 для серво і GPIO4 для потенціометра. <a href="#mistakes">→ 07</a></li>
+    </ol>
+  </aside>
+
+  <!-- ============================================================ 03 warm-up -->
+  <section class="hs" id="warmup">
+    <h2><span class="n">03</span> Розминка: згадаймо</h2>
+    <div class="quiz" data-mode="warmup" data-from="auto" data-n="3"></div>
+  </section>
+
+  <!-- ============================================================ 04 ideas -->
+  <section class="hs" id="ideas">
+    <h2><span class="n">04</span> Головні ідеї</h2>
+
+    <article class="idea">
+      <h3>Усередині серво: замкнений контур</h3>
+      <p>У корпусі SG90 п'ять речей: маленький колекторний мотор, редуктор з кількох пластикових шестерень, потенціометр, з'єднаний з вихідним валом, плата керування і шліцований вал під качалку. Плата щоразу, як приходить імпульс, перетворює його ширину на «бажане положення», порівнює з напругою потенціометра і крутить мотор у бік меншої різниці. Коли різниця менша за мертву зону, мотор стоїть. Це і є <b>замкнений контур</b> (closed loop): датчик на виході повертає результат на вхід.</p>
+      <figure>
+        <svg id="lp-svg" viewBox="0 0 360 240" role="img" aria-label="Модель контуру серво. Ліворуч шкала з двома стрілками: тонка — задане положення, товста — вал. Праворуч графік за останні три секунди: пунктир — задане, суцільна — положення вала. Сіра смуга навколо заданого — мертва зона."></svg>
+        <div class="seg-row">
+          <label class="lab-range" style="flex:1 1 240px">Задане <input type="range" id="lp-sp" min="0" max="180" step="1" value="45" aria-label="Задане положення, градусів"><output id="lp-sp-out">45°</output></label>
+        </div>
+        <div class="seg-row">
+          <span>Мертва зона</span>
+          <div class="seg" role="group" aria-label="Мертва зона" id="lp-db">
+            <button type="button" data-d="1" aria-pressed="true">≈1° (10 мкс)</button>
+            <button type="button" data-d="5" aria-pressed="false">5°</button>
+            <button type="button" data-d="15" aria-pressed="false">15°</button>
+          </div>
+          <span>Навантаження</span>
+          <div class="seg" role="group" aria-label="Навантаження на валу" id="lp-ld">
+            <button type="button" data-l="0" aria-pressed="true">немає</button>
+            <button type="button" data-l="1" aria-pressed="false">важке плече</button>
+          </div>
+        </div>
+        <p class="idea-out" id="lp-txt" aria-live="polite"></p>
+      </figure>
+      <p>Швидкість SG90 за даташитом — 0,1&nbsp;с на 60° при 4,8&nbsp;В, мертва зона — 10&nbsp;мкс<sup class="cite" data-fact="sg90-specs"></sup>. При 500–2400&nbsp;мкс на 180° один градус — це ≈10,6&nbsp;мкс, тож 10&nbsp;мкс ≈ 1°. LMS пише «5–10&nbsp;мкс ≈ 2–5°», а це завищено вдвічі-вп'ятеро<sup class="cite" data-fact="lms-err-3-5-deadband"></sup>.</p>
+      <p class="key"><b>Головне</b>Серво саме тримає кут: якщо вал відхилити рукою, контур почне його повертати. Тому під навантаженням серво бере струм навіть «стоячи».</p>
+    </article>
+
+    <article class="idea">
+      <h3>Ширина імпульсу, а не заповнення</h3>
+      <p>Серво не усереднює сигнал, як LED чи мотор з уроку 3.3. Воно міряє, скільки триває кожен імпульс. Період майже не важливий: традиційно 20&nbsp;мс (50&nbsp;Гц), більшість серво витримує й частіші імпульси<sup class="cite" data-fact="servo-pulse-width"></sup>, але аналогове SG90 розраховане саме на 20&nbsp;мс<sup class="cite" data-fact="sg90-specs"></sup>. А от межі імпульсу — головне джерело плутанини:</p>
+      <div class="tbl-wrap"><table class="tbl-modes">
+        <thead><tr><th>Хто каже</th><th>0° (край)</th><th>Середина</th><th>180° (край)</th></tr></thead>
+        <tbody>
+          <tr><td>LMS, текст</td><td class="n">0,5 мс «−90° або 0°» і 1,0 мс «0°»</td><td class="n">1,5 мс</td><td class="n">2,0 мс</td></tr>
+          <tr><td>Даташит TowerPro SG90</td><td class="n">≈1 мс «−90°»</td><td class="n">1,5 мс</td><td class="n">≈2 мс «+90°»</td></tr>
+          <tr><td>Arduino Servo, ESP32Servo</td><td class="n">544 мкс</td><td class="n">1500 мкс</td><td class="n">2400 мкс</td></tr>
+          <tr><td>Наше ДЗ (стартові межі)</td><td class="n">500 мкс</td><td class="n">1450 мкс</td><td class="n">2400 мкс</td></tr>
+        </tbody>
+      </table></div>
+      <p>У рядку LMS один і той самий «0°» має два різні імпульси<sup class="cite" data-fact="lms-err-3-5-zero-deg"></sup>. Даташит обіцяє ±90° на 1–2&nbsp;мс<sup class="cite" data-fact="sg90-specs"></sup>, але автори бібліотек ставлять за замовчуванням 544–2400&nbsp;мкс<sup class="cite" data-fact="arduino-servo-defaults"></sup>: на 1–2&nbsp;мс реальні SG90 і їхні копії проходять приблизно половину ходу. Тому формула LMS «кут = (мкс − 1000) × 0,18» повних 180° не дасть<sup class="cite" data-fact="lms-err-3-5-range"></sup>. Беріть 500–2400 як старт, а потім калібруйте свій екземпляр (розділ <a href="#lab">09</a>).</p>
+      <p class="formula">t<sub>імп</sub> = t<sub>min</sub> + кут × (t<sub>max</sub> − t<sub>min</sub>) / 180</p>
+      <p class="key"><b>Головне</b>Межі імпульсу — це калібрування конкретного серво, а не стандарт. Виносьте їх у <code>#define</code>.</p>
+    </article>
+
+    <article class="idea">
+      <h3>LEDC для серво: 50&nbsp;Гц, 14 біт, жодної бібліотеки</h3>
+      <p>Таймер LEDC з уроку 3.3 рахує від 0 до 2<sup>біт</sup> за період. На 50&nbsp;Гц період — 20&nbsp;000&nbsp;мкс, тож код заповнення для імпульсу t:</p>
+      <p class="formula">duty = t<sub>імп</sub> × 2<sup>біт</sup> / 20&nbsp;000 мкс</p>
+      <div class="tbl-wrap"><table class="tbl-modes">
+        <thead><tr><th>Розрядність</th><th>Крок на 50 Гц</th><th>Крок у градусах (500–2400)</th><th>1500 мкс →</th></tr></thead>
+        <tbody>
+          <tr><td class="n">10 біт</td><td class="n">19,5 мкс</td><td class="n">1,85° — грубіше за мертву зону</td><td class="n">77</td></tr>
+          <tr><td class="n">12 біт (і PCA9685)</td><td class="n">4,88 мкс</td><td class="n">0,46°</td><td class="n">307</td></tr>
+          <tr><td class="n">13 біт (код LMS)</td><td class="n">2,44 мкс</td><td class="n">0,23°</td><td class="n">614</td></tr>
+          <tr><td class="n">14 біт (ДЗ, межа S3)</td><td class="n">1,22 мкс</td><td class="n">0,12°</td><td class="n">1229</td></tr>
+        </tbody>
+      </table></div>
+      <p>14 біт на 50&nbsp;Гц S3 дозволяє з величезним запасом: 50 × 16&nbsp;384 ≈ 0,82&nbsp;МГц, дільник 80&nbsp;МГц / 0,82&nbsp;МГц ≈ 97,7<sup class="cite" data-fact="s3-ledc-timers-channels"></sup><sup class="cite" data-fact="idf-ledc-freq-res"></sup>. Код LMS на 13 бітах (8192, 90° → 614) теж правильний, просто вдвічі грубіший.</p>
+      <pre class="code"><code>ledc_timer_config_t timer = {.speed_mode = LEDC_LOW_SPEED_MODE, .duty_resolution = LEDC_TIMER_14_BIT,
+                             .timer_num = LEDC_TIMER_0, .freq_hz = 50, .clk_cfg = LEDC_AUTO_CLK};
+ledc_channel_config_t ch = {.gpio_num = 14, .speed_mode = LEDC_LOW_SPEED_MODE, .channel = LEDC_CHANNEL_0,
+                            .timer_sel = LEDC_TIMER_0, .duty = 0};
+int duty = (us * 16384 + 10000) / 20000;   // мкс → тіки, з округленням
+ledc_set_duty(LEDC_LOW_SPEED_MODE, LEDC_CHANNEL_0, duty);
+ledc_update_duty(LEDC_LOW_SPEED_MODE, LEDC_CHANNEL_0);</code></pre>
+      <p><b>«Обійти бібліотеку»</b> тут означає не писати в регістри вручну, а викликати драйвер ESP-IDF напряму, без ESP32Servo (її, до речі, написали Kevin Harrington і John K. Bennett<sup class="cite" data-fact="esp32servo-authors"></sup>, а не Paul Stoffregen, як у LMS<sup class="cite" data-fact="lms-err-3-5-lib-author"></sup>). <code>ledc_set_duty()</code> і <code>ledc_update_duty()</code> — це вже тонкий шар над регістрами: перша пише <code>duty &lt;&lt; 4</code> у LEDC_CH<i>n</i>_DUTY (4 молодші біти — дробова частина), друга ставить біти <code>duty_start</code> і <code>low_speed_update</code>, щоб канал узяв нове значення з наступного періоду<sup class="cite" data-fact="idf-ledc-ll-duty-shift"></sup>.</p>
+      <details class="more">
+        <summary>Для допитливих: те саме прямим записом у регістри</summary>
+        <pre class="code"><code>#include "soc/ledc_struct.h"   // LEDC — структура регістрів ESP32-S3
+// після ledc_timer_config() і ledc_channel_config():
+LEDC.channel_group[0].channel[0].duty.duty = duty &lt;&lt; 4;   // 4 дробові біти
+LEDC.channel_group[0].channel[0].conf1.duty_start = 1;
+LEDC.channel_group[0].channel[0].conf0.low_speed_update = 1;</code></pre>
+        <p>Це рівно те, що роблять функції <code>ledc_ll_*</code> у <code>components/esp_hal_ledc/esp32s3/include/hal/ledc_ll.h</code> ESP-IDF 6.1<sup class="cite" data-fact="idf-ledc-ll-duty-shift"></sup>. Працює, але без перевірок і прив'язано до однієї ревізії чипа: на іншому SoC поле називається інакше. У ДЗ — драйвер.</p>
+      </details>
+      <p class="key"><b>Головне</b>Для серво важить крок у мікросекундах. 14 біт на 50&nbsp;Гц дають ≈1,22&nbsp;мкс — у вісім разів дрібніше за мертву зону SG90.</p>
+    </article>
+
+    <article class="idea">
+      <h3>Момент і плече: що означають «кг·см»</h3>
+      <p>Момент у кг·см (точніше, кгс·см) — сила, помножена на плече. 1,8&nbsp;кгс·см SG90<sup class="cite" data-fact="sg90-specs"></sup> на плечі 1&nbsp;см тримають 1,8&nbsp;кг, на 2&nbsp;см — 0,9&nbsp;кг, на 5&nbsp;см — 0,36&nbsp;кг. До того ж це момент <i>утримання</i> на межі (stall), коли мотор уже не крутиться і гріється. Для руху беріть запас у 2–3 рази.</p>
+      <div class="panel">
+        <div class="ph"><h3>Чи втримає серво?</h3><span class="small">статика, без прискорення й тертя</span></div>
+        <div class="pb">
+          <div class="calc">
+            <label>Момент серво, кгс·см <input type="number" id="tq-t" value="1.8" min="0.1" step="0.1" inputmode="decimal"></label>
+            <label>Плече, см <input type="number" id="tq-r" value="2" min="0.2" step="0.1" inputmode="decimal"></label>
+            <label>Вантаж на кінці, г <input type="number" id="tq-m" value="300" min="0" step="10" inputmode="numeric"></label>
+          </div>
+          <svg id="tq-svg" viewBox="0 0 360 120" role="img" aria-label="Серво з горизонтальною качалкою; на її кінці висить вантаж. Довжина качалки — плече."></svg>
+          <div class="bar" id="tq-bar"><i></i></div>
+          <p class="calc-out" id="tq-out" aria-live="polite"></p>
+        </div>
+      </div>
+      <p>Числа редуктора в LMS варто перевірити калькулятором: «1&nbsp;г·см × 125 = 125&nbsp;г·см ≈ 1,25&nbsp;кг·см» — насправді 125&nbsp;г·см = 0,125&nbsp;кг·см<sup class="cite" data-fact="lms-err-3-5-gcm"></sup>. Щоб після 1:125 вийшли 1,8&nbsp;кгс·см, мотор має давати щонайменше ≈14&nbsp;г·см, і це без втрат у шестернях.</p>
+      <p class="key"><b>Головне</b>Довше плече — більший хід кінця, але менша сила. Подвоїли плече — вдвічі зменшили вантаж.</p>
+    </article>
+
+    <article class="idea">
+      <h3>Живлення: окреме джерело, спільна GND, накопичувальний конденсатор</h3>
+      <p>Вивід GPIO дає ≈20&nbsp;мА<sup class="cite" data-fact="s3-gpio-drive-default"></sup> — це лише сигнал. Мотор серво живиться від 5&nbsp;В: даташит SG90 дає 4,8&nbsp;В<sup class="cite" data-fact="sg90-specs"></sup>, а струму не вказує зовсім. LMS наводить оцінки: стоїть — 5–10&nbsp;мА, рухається — 50–100&nbsp;мА і більше, загальмоване — 500–900&nbsp;мА. Ці числа — не з даташита, перевіряйте мультиметром. Але порядок зрозумілий: кожен старт — кидок у сотні міліампер.</p>
+      <ul>
+        <li><b>Окреме джерело.</b> У нас серво живиться від верхньої шини +5&nbsp;В модуля MB-102, а не від виводу 5V плати. Продавці пишуть про MB-102 «до ≈700&nbsp;мА», і це оптимістично<sup class="cite" data-fact="mb102-module"></sup>.</li>
+        <li><b>Спільна GND.</b> Імпульс на GPIO14 відраховується від GND плати. Без спільної землі серво не бачить сигналу або смикається.</li>
+        <li><b>470&nbsp;мкФ біля серво</b> між +5&nbsp;В і GND, на 16&nbsp;В або більше: конденсатор віддає кидок струму на старті, і шина не просідає. Правило LMS: 1–2 серво — 470–1000&nbsp;мкФ, 4–6 — 2200–4700&nbsp;мкФ.</li>
+      </ul>
+      <p class="key"><b>Головне</b>Плата ESP32 і серво можуть мати різні джерела, але одну землю.</p>
+    </article>
+
+    <details class="more">
+      <summary>Детальніше: PCA9685, коли серво багато</summary>
+      <p>PCA9685 — мікросхема NXP: 16 каналів ШІМ по 12 біт через I²C, частота від ≈24 до 1526&nbsp;Гц, до 62 мікросхем на одній шині<sup class="cite" data-fact="pca9685-specs"></sup>. LMS пише «до 1600&nbsp;Гц»<sup class="cite" data-fact="lms-err-3-5-pca-freq"></sup> — дрібниця, а от далі важливіше:</p>
+      <ul>
+        <li>На 50&nbsp;Гц один крок PCA9685 — 20&nbsp;000 / 4096 ≈ 4,9&nbsp;мкс, грубіше за LEDC на 14 бітах (1,22&nbsp;мкс). ≈2,4&nbsp;мкс — це крок 13-бітного LEDC, не PCA9685<sup class="cite" data-fact="lms-err-3-5-pca-step"></sup>.</li>
+        <li>Підвищувального перетворювача на платі немає: живлення серво подають на клеми V+ окремо (Adafruit радить 5–6&nbsp;В), VCC — лише логіка 3–5&nbsp;В<sup class="cite" data-fact="adafruit-pca9685-power"></sup><sup class="cite" data-fact="lms-err-3-5-pca-boost"></sup>.</li>
+        <li>«SDA GPIO21, SCL GPIO22» на S3 не вийде: GPIO22 у S3 не існує<sup class="cite" data-fact="s3-gpio-numbering"></sup><sup class="cite" data-fact="lms-err-3-5-gpio22"></sup>. В Arduino-ядрі для S3 типові SDA&nbsp;=&nbsp;8, SCL&nbsp;=&nbsp;9<sup class="cite" data-fact="core-s3-i2c-default-pins"></sup>, а через матрицю GPIO можна взяти й інші вільні виводи.</li>
+        <li>У коді LMS дві функції <code>setup()</code>: це не збереться, а виклик <code>setup()</code> зсередини <code>setup()</code> був би нескінченною рекурсією<sup class="cite" data-fact="lms-err-3-5-setup-dup"></sup>.</li>
+      </ul>
+      <p>Для двох–шести серво PCA9685 не потрібна: у LEDC S3 вісім каналів<sup class="cite" data-fact="s3-ledc-timers-channels"></sup>, а всі серво на 50&nbsp;Гц можуть ділити один таймер.</p>
+    </details>
+  </section>
+
+  <!-- ============================================================ 05 POE -->
+  <section class="hs" id="poe">
+    <h2><span class="n">05</span> Спрогнозуйте → перевірте → поясніть</h2>
+
+    <div class="predict" data-ok="1" data-gate="w-ov"
+         data-why="Ручка повертається на ≈270°, а серво лише на 180°. Щоб зберегти 1:1, працює середина ручки: 45…225°. На 30° ручка ще не дійшла до вікна, тож серво стоїть на лівому краю, 0°. Запас 45° з кожного боку — частина діапазону, яка «не збігається», і її обрізаємо.">
+      <span class="tag">Спрогнозуйте</span>
+      <p>Ручка потенціометра ходить на 270°, серво на 180°, зв'язок 1:1, вікно — середина ручки. Ручку повернули на 30° від лівого упору. Де вал?</p>
+      <div class="opts">
+        <button class="opt">На 30°</button>
+        <button class="opt">На 0°, на лівому краю</button>
+        <button class="opt">На 20°: 30 × 180 / 270</button>
+      </div>
+      <div class="fb" aria-live="polite"></div>
+    </div>
+    <div class="gated panel wide" id="w-ov">
+      <div class="ph"><h3>Ручка проти вала: де діапазони збігаються</h3><span class="small">та сама арифметика, що в ДЗ</span></div>
+      <div class="pb">
+        <div class="seg-row">
+          <span>Як зв'язати</span>
+          <div class="seg" role="group" aria-label="Спосіб зв'язку ручки й вала" id="ov-mode">
+            <button type="button" data-m="mid" aria-pressed="true">1:1, середина (ДЗ)</button>
+            <button type="button" data-m="left" aria-pressed="false">1:1 від лівого упору</button>
+            <button type="button" data-m="map" aria-pressed="false">map() з LMS</button>
+          </div>
+        </div>
+        <div class="calc">
+          <label>Хід ручки, ° <select id="ov-pt"><option value="240">240</option><option value="270" selected>270</option><option value="300">300</option></select></label>
+          <label>Хід серво, ° <select id="ov-st"><option value="120">120</option><option value="180" selected>180</option></select></label>
+        </div>
+        <label class="lab-range">Ручка <input type="range" id="ov-k" min="0" max="270" step="1" value="135" aria-label="Кут ручки від лівого упору, градусів"><output id="ov-k-out">135°</output></label>
+        <svg id="ov-svg" viewBox="0 0 360 190" role="img" aria-label="Ліворуч шкала ручки: увесь хід сірою дугою, робоче вікно зеленою. Праворуч шкала серво з качалкою. Числа під шкалами — кут ручки і кут вала."></svg>
+        <div class="cnt" aria-live="polite">
+          <div><span>Ручка від лівого упору</span><b id="ov-pot">–</b></div>
+          <div><span>Вал від лівого краю</span><b id="ov-srv">–</b></div>
+          <div><span>Градусів вала на градус ручки</span><b id="ov-k1">–</b></div>
+          <div id="ov-stc"><span>Стан</span><b id="ov-st-out">–</b></div>
+        </div>
+        <p class="small" id="ov-note"></p>
+      </div>
+    </div>
+
+    <div class="predict" data-ok="2" data-gate="w-pb"
+         data-why="Чотири загальмовані SG90 — це 4 × 0,5–0,9 А, тобто до 2–3,6 А. MB-102 від USB-порту комп'ютера має лише ≈0,5 А, а від адаптера 9 В його AMS1117 гарантує близько 1,2 Вт, тобто ≈0,3 А. Шина 5 В просяде, серво смикатимуться, а якщо ESP32 живиться від тієї самої шини — вона перезавантажиться.">
+      <span class="tag">Спрогнозуйте</span>
+      <p>Чотири SG90 одночасно вперлися в упори. Живлення — MB-102 від USB-порту ноутбука. Що буде?</p>
+      <div class="opts">
+        <button class="opt">Нічого: кожне серво бере кілька міліампер</button>
+        <button class="opt">Серво стануть повільнішими, але точними</button>
+        <button class="opt">5&nbsp;В просяде, серво смикатимуться, можливе перезавантаження</button>
+      </div>
+      <div class="fb" aria-live="polite"></div>
+    </div>
+    <div class="gated panel wide" id="w-pb">
+      <div class="ph"><h3>Бюджет струму серво</h3><span class="small">оцінки струму — з LMS, не з даташита</span></div>
+      <div class="pb">
+        <div class="calc">
+          <label>Скільки серво <input type="number" id="pb-n" value="4" min="1" max="16" inputmode="numeric"></label>
+          <label>Що роблять <select id="pb-s"><option value="idle">стоять без навантаження</option><option value="move">рухаються</option><option value="stall" selected>загальмовані (упор)</option></select></label>
+          <label>Загальмоване, мА на серво <input type="number" id="pb-i" value="700" min="100" max="2000" step="50" inputmode="numeric"></label>
+          <label>Джерело <select id="pb-src"><option value="usb" selected>MB-102 від USB ПК (≈0,5 А)</option><option value="mb9">MB-102 від адаптера 9 В (≈0,3 А)</option><option value="mb65">MB-102 від 6,5 В (≈0,8 А)</option><option value="ext">окремий блок 5 В 3 А</option></select></label>
+        </div>
+        <div class="bar" id="pb-bar"><i></i></div>
+        <div class="cnt" aria-live="polite">
+          <div><span>Струм серво</span><b id="pb-tot">–</b></div>
+          <div><span>Джерело дає</span><b id="pb-max">–</b></div>
+          <div id="pb-okc"><span>Висновок</span><b id="pb-ok">–</b></div>
+          <div><span>Конденсатор (правило LMS)</span><b id="pb-cap">–</b></div>
+        </div>
+        <p class="small" id="pb-note"></p>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============================================================ 06 worked → faded → independent -->
+  <section class="hs" id="example">
+    <h2><span class="n">06</span> Розбираємо приклад: від мілівольтів до коду LEDC</h2>
+    <p>Повна прошивка ДЗ — у розділі <a href="#lab">09</a>. Ось її серце: чотири перерахунки підряд.</p>
+    <pre class="code"><code>float pot = (float)mv * POT_DEG / POT_VCC_MV;    // мВ → кут ручки
+float deg = pot - (POT_DEG - SERVO_DEG) / 2.0f;  // 1:1, середина ручки
+// обрізаємо до 0…180, округлюємо до градуса
+int us   = SERVO_MIN_US + last * (SERVO_MAX_US - SERVO_MIN_US) / SERVO_DEG;
+int duty = (us * DUTY_FULL + PERIOD_US / 2) / PERIOD_US;</code></pre>
+
+    <span class="tag ex-label">Розібраний приклад</span>
+    <ol class="worked">
+      <li><b>Калібрований АЦП дав 1650&nbsp;мВ:</b> <span class="formula">1650 × 270 / 3300 = 135,0°</span><span class="why">чому так: потенціометр — подільник, напруга пропорційна куту повороту в межах доріжки.</span></li>
+      <li><b>Кут вала:</b> <span class="formula">135 − (270 − 180) / 2 = 90°</span><span class="why">чому віднімаємо 45: вікно 1:1 починається на 45° ручки; нижче — серво стоїть на 0°.</span></li>
+      <li><b>Імпульс:</b> <span class="formula">500 + 90 × 1900 / 180 = 1450 мкс</span><span class="why">чому не 1500: середина між 500 і 2400 — 1450. «1,5&nbsp;мс = 90°» — правда лише для симетричних меж.</span></li>
+      <li><b>Код LEDC:</b> <span class="formula">(1450 × 16 384 + 10 000) / 20 000 ≈ 1188</span><span class="why">чому +10 000: половина дільника перетворює цілочисельне відкидання на округлення.</span></li>
+    </ol>
+    <span class="tag ex-label">Доробіть самі</span>
+    <ol class="faded">
+      <li><b>Задача:</b> калібрований АЦП дав 2200&nbsp;мВ, решта як вище.</li>
+      <li>
+        <div class="try" data-ans="135" data-tol="0.001" data-unit="°" data-dec="0">
+          <span class="tag">Ваша черга</span>
+          <p>На скільки градусів від лівого краю стане вал?</p>
+          <details><summary>Підказка</summary>Кут ручки 2200 × 270 / 3300, потім мінус 45.</details>
+        </div>
+      </li>
+      <li>
+        <div class="try" data-ans="1577" data-tol="0.001" data-unit="" data-dec="0">
+          <span class="tag">Ваша черга</span>
+          <p>Який код duty піде в LEDC (14 біт, 50&nbsp;Гц, межі 500–2400&nbsp;мкс)?</p>
+          <details><summary>Підказка</summary>Імпульс 500 + 135 × 1900 / 180 = 1925&nbsp;мкс. Далі (1925 × 16 384 + 10 000) / 20 000, дробову частину відкинути.</details>
+        </div>
+      </li>
+    </ol>
+    <div class="try" data-ans="10.56" data-tol="0.01" data-unit="мкс" data-dec="2">
+      <span class="tag">Самостійно</span>
+      <h4>Скільки мікросекунд імпульсу припадає на один градус при межах 500–2400&nbsp;мкс на 180°?</h4>
+      <details><summary>Підказка</summary>Увесь хід у мікросекундах поділіть на 180.</details>
+    </div>
+    <p class="note tip">Висновок: крок 14-бітного LEDC (1,22&nbsp;мкс) — це ≈0,12°, мертва зона SG90 (10&nbsp;мкс) — ≈1°. Округлення до цілого градуса в ДЗ точності не губить, зате прибирає зайвий друк.</p>
+  </section>
+
+  <!-- ============================================================ 07 misconceptions -->
+  <section class="hs" id="mistakes">
+    <h2><span class="n">07</span> Типові помилки</h2>
+    <div class="myths">
+      <div class="myth">
+        <p class="seems">1–2&nbsp;мс — це повні 0–180° для будь-якого серво.</p>
+        <p class="truth">Стандарту немає. SG90 на 1–2&nbsp;мс проходить близько половини ходу; бібліотеки беруть 544–2400&nbsp;мкс<sup class="cite" data-fact="arduino-servo-defaults"></sup><sup class="cite" data-fact="lms-err-3-5-range"></sup>. Межі калібрують.</p>
+        <p class="test">Лабораторія вгорі: межі «1000–2000», кут 0°.</p>
+      </div>
+      <div class="myth">
+        <p class="seems">Ширше межі — більший хід, тож можна 400–2600.</p>
+        <p class="truth">За механічним упором мотор тисне в упор: серво гуде, гріється й бере струм загальмованого. Розширюйте межі кроками, поки вал рухається, а як загуло — назад на 20–50&nbsp;мкс.</p>
+        <p class="test">Лабораторія: межі «400–2600», кут 0°.</p>
+      </div>
+      <div class="myth">
+        <p class="seems">Потенціометр на <code>A0 (GPIO36)</code>, як у прикладі LMS.</p>
+        <p class="truth">Це класичний ESP32. На S3 АЦП1 — GPIO1–10<sup class="cite" data-fact="s3-adc1-pins"></sup>, а GPIO36 на N16R8 зайнятий octal PSRAM<sup class="cite" data-fact="s3-octal-pins"></sup><sup class="cite" data-fact="lms-err-3-5-gpio36"></sup>. У ДЗ — GPIO4 (ADC1_CH3).</p>
+        <p class="test">Розпіновка в <a href="../1-4/">уроці 1.4</a>.</p>
+      </div>
+      <div class="myth">
+        <p class="seems">Серво можна живити від виводу 3V3 чи 5V плати.</p>
+        <p class="truth">Кидок струму на старті просаджує шину, і ESP32 перезавантажується від brownout<sup class="cite" data-fact="s3-brownout-default"></sup>. Окремі 5&nbsp;В від MB-102, спільна GND, 470&nbsp;мкФ.</p>
+        <p class="test">Бюджет струму в розділі 05.</p>
+      </div>
+      <div class="myth">
+        <p class="seems">У PCA9685 є підвищувальний перетворювач, тож серво живляться від неї.</p>
+        <p class="truth">Немає. V+ — окремий вхід живлення серво, VCC — лише логіка<sup class="cite" data-fact="adafruit-pca9685-power"></sup><sup class="cite" data-fact="lms-err-3-5-pca-boost"></sup>.</p>
+        <p class="test">«Детальніше: PCA9685» в кінці розділу 04.</p>
+      </div>
+    </div>
+    <!-- «Знайди несправність»: the section 08 bench + the firmware, exactly one fault per case (Study.hunt, script below) -->
+    <div class="hunt" id="hunt-srv"></div>
+  </section>
+
+  <!-- ============================================================ 08 circuit -->
+  <section class="hs" id="circuit">
+    <h2><span class="n">08</span> Схема і макетка</h2>
+    <p>Потенціометр 10&nbsp;кОм — подільник від 3V3, повзунок на GPIO4 (ADC1_CH3)<sup class="cite" data-fact="s3-adc1-pins"></sup>. Сигнальний (оранжевий) дріт SG90 — на GPIO14: на N16R8 це звичайний вивід, не пов'язаний з PSRAM<sup class="cite" data-fact="wroom-gpio13-14-free"></sup>. Червоний дріт серво — на +5&nbsp;В верхньої шини MB-102, коричневий — на GND. Між +5&nbsp;В і GND — електролітичний конденсатор 470&nbsp;мкФ 16&nbsp;В, смужкою «−» до GND. GND плати з'єднана з GND модуля.</p>
+    <figure class="dual wide" id="dual-srv" data-nets="v33=3V3; gpio4=GPIO4 · RP1; gpio14=GPIO14 · сигнал серво; v5=+5 В MB-102; gnd=GND">
+      <div class="view" data-view="sch">
+        <svg viewBox="0 0 440 300" role="img" aria-label="Схема: 3V3 плати U1 живить потенціометр RP1 10 кОм, нижній вивід на землю, повзунок на GPIO4. GPIO14 іде на сигнальний вивід S серво M1 SG90. Вивід плюс серво — на +5 В модуля MB-102, мінус — на землю. Між +5 В і землею конденсатор C1 470 мкФ. GND плати і модуля спільна.">
+          <rect class="sch-w" x="6" y="28" width="62" height="252" rx="3"/>
+          <text class="sch-ref" x="6" y="18">U1 · ESP32-S3</text>
+          <use class="sch-sym net-3v3" data-net="v33" href="#mcu-pin" x="88" y="50" transform="rotate(180 88 50)"/>
+          <text class="sch-pin net-3v3" data-net="v33" x="60" y="55" text-anchor="end">3V3</text>
+          <use class="sch-sym net-sig" data-net="gpio4" href="#mcu-pin" x="88" y="110" transform="rotate(180 88 110)"/>
+          <text class="sch-pin net-sig" data-net="gpio4" x="60" y="115" text-anchor="end">GPIO4</text>
+          <use class="sch-sym net-sig2" data-net="gpio14" href="#mcu-pin" x="88" y="200" transform="rotate(180 88 200)"/>
+          <text class="sch-pin net-sig2" data-net="gpio14" x="60" y="205" text-anchor="end">GPIO14</text>
+          <use class="sch-sym net-gnd" data-net="gnd" href="#mcu-pin" x="88" y="262" transform="rotate(180 88 262)"/>
+          <text class="sch-pin net-gnd" data-net="gnd" x="60" y="267" text-anchor="end">GND</text>
+          <!-- pot -->
+          <path class="sch-w net-3v3" data-net="v33" d="M88 50H160V70"/>
+          <use class="sch-sym" href="#pot" x="160" y="130" transform="rotate(-90 160 130)"/>
+          <text class="sch-ref" x="172" y="92">RP1</text><text class="sch-val" x="172" y="108">10 кОм</text>
+          <path class="sch-w net-sig" data-net="gpio4" d="M88 110H140"/>
+          <use class="sch-sym net-gnd" data-net="gnd" href="#gnd" x="160" y="130"/>
+          <!-- servo -->
+          <path class="sch-w net-sig2" data-net="gpio14" d="M88 200H262"/>
+          <rect class="sch-w" x="262" y="176" width="88" height="72" rx="6"/>
+          <text class="sch-ref" x="306" y="196" text-anchor="middle">M1 · SG90</text>
+          <text class="sch-pin" x="270" y="216">S</text>
+          <circle cx="314" cy="224" r="12" fill="none" stroke="var(--ink)" stroke-width="2"/>
+          <text class="sch-val" x="314" y="229" text-anchor="middle">M</text>
+          <text class="sch-pin" x="282" y="170" text-anchor="end">+</text>
+          <text class="sch-pin" x="338" y="262">−</text>
+          <text class="sch-pin net-5v" data-net="v5" x="300" y="116" text-anchor="middle">+5 В MB-102</text>
+          <use class="sch-sym net-5v" data-net="v5" href="#vcc" x="290" y="140"/>
+          <path class="sch-w net-5v" data-net="v5" d="M290 140V176"/>
+          <path class="sch-w net-5v" data-net="v5" d="M290 150H390V170"/>
+          <use class="sch-sym net-5v" data-net="v5" href="#dot" x="290" y="150"/>
+          <use class="sch-sym" href="#cap-pol" x="390" y="170" transform="rotate(90 390 170)"/>
+          <text class="sch-ref" x="404" y="196">C1</text>
+          <text class="sch-val" x="390" y="272" text-anchor="middle">470 мкФ</text>
+          <path class="sch-w net-gnd" data-net="gnd" d="M320 248V262"/>
+          <use class="sch-sym net-gnd" data-net="gnd" href="#gnd" x="320" y="262"/>
+          <use class="sch-sym net-gnd" data-net="gnd" href="#gnd" x="390" y="230"/>
+          <path class="sch-w net-gnd" data-net="gnd" d="M88 262H110"/>
+          <use class="sch-sym net-gnd" data-net="gnd" href="#gnd" x="110" y="262"/>
+          <text class="sch-val" x="230" y="294" text-anchor="middle">усі ⏚ — спільна GND</text>
+        </svg>
+      </div>
+      <div class="view" data-view="bb">
+        <svg id="bb-srv" class="kit-bench bb-srv" viewBox="-140 -420 1800 1040" role="img" aria-label="Макетка: модуль MB-102 на лівому краї, верхня перемичка 5 В, нижня OFF. Плата YD-ESP32-S3 у макетці, ліва гребінка в ряду i зі стовпчика 28 (3V3 у 28, GPIO4 у 31, GPIO14 у 47, GND у 49). Помаранчевий дріт j28 на нижню шину плюс — вона стає шиною 3V3. Ліворуч потенціометр RP1 у стовпчиках 19, 21 і 23: крайні виводи на шину 3V3 і на нижню шину мінус, жовтий дріт від GPIO4 до повзунка. Синій дріт від GPIO14 уздовж ряду j до стовпчика 60. Серво SG90 над макеткою праворуч, його роз'єм на трьох дротах: коричневий на верхню шину мінус у стовпчику 57, червоний на верхню шину плюс у 58, оранжевий сигнальний через канавку до f60. Червона перемичка переносить 5 В через розрив верхньої шини, GND плати з a28 і a49 на верхню шину мінус. Конденсатор 470 мкФ стоїть між верхніми шинами в стовпчику 38."></svg>
+      </div>
+      <figcaption>Наведіть або торкніться дроту: той самий вузол підсвітиться на обох видах.</figcaption>
+    </figure>
+    <div class="dual-ctl">
+      <label class="lab-range">Ручка RP1 <input type="range" id="bb-p" min="0" max="270" step="1" value="135" aria-label="Кут ручки RP1, градусів"><output id="bb-p-out">135°</output></label>
+      <span class="isr-badge" id="bb-badge" aria-live="polite">вал 90°</span>
+    </div>
+    <p class="small"><b>Нижню перемичку MB-102 — в OFF</b>: нижня шина «+» тут стає шиною 3V3 від плати, і 5&nbsp;В на ній спалили б вхід АЦП. Верхня шина — +5&nbsp;В для серво. Шини макетки розірвані посередині, тому червона перемичка 31 → 33 переносить 5&nbsp;В на праву половину, а GND правої половини приходить з виводів GND плати. Довгу ніжку конденсатора — у «+». Від GPIO26–37 на N16R8 тримайтеся подалі: це flash і PSRAM<sup class="cite" data-fact="s3-flash-pins"></sup><sup class="cite" data-fact="s3-octal-pins"></sup>.</p>
+  </section>
+
+  <!-- ============================================================ 09 home lab -->
+  <section class="hs" id="lab">
+    <h2><span class="n">09</span> Домашнє завдання: ручка і вал, градус у градус</h2>
+    <p>Завдання LMS: потенціометр керує положенням вала сервоприводу в пропорції 1:1. Розбіжність кутів повороту серво й потенціометра обрізається, і використовується тільки та частина діапазону, яка збігається. Кут відхилення від крайнього лівого положення логується в консолі. Код і результат — на GitHub, у назві репозиторію, гілки чи коміту — номер модуля й уроку, посилання — у LMS.</p>
+    <p>Потрібно: плата YD-ESP32-S3, макетка, модуль MB-102 і його живлення, потенціометр 10&nbsp;кОм, серво SG90, конденсатор 470&nbsp;мкФ на 16&nbsp;В або більше, дроти. Бажано транспортир (паперовий, з принтера) і мультиметр.</p>
+    <div class="note"><b>Стан коду.</b> Прошивка нижче лежить у репозиторії як проєкт <a href="https://github.com/grok-rs/platformio-projects/tree/main/esp32-s3-servo-pot">esp32-s3-servo-pot</a> (C і Rust на ESP-IDF, однаковий текст у консолі). Обидві версії зібрано без жодного попередження, але <b>не прошито</b>: на платі ми їх ще не запускали, і жодного числа на цій сторінці на платі не виміряно. Якщо щось не збереться або поведеться дивно, напишіть в «Обговоренні».</div>
+    <p><b>Як ми розуміємо «1:1 з обрізанням»:</b></p>
+    <ul>
+      <li>Градус ручки = градус вала. Ручка ходить на ≈270° (<code>POT_DEG</code>; у багатьох 16-мм потенціометрів механічний хід близько 300°, а напруга змінюється на трохи меншому куті — поміряйте свій), серво — на 180°.</li>
+      <li>Збігається лише 180° з 270°. Беремо середину ручки, 45…225°: тоді з кожного боку лишається однаковий запас, а напруга на повзунку — 0,55…2,75&nbsp;В, у лінійній частині АЦП, далеко від насичення біля 3,1&nbsp;В<sup class="cite" data-fact="s3-adc-atten-ranges"></sup>.</li>
+      <li>Поза вікном вал стоїть на краю (0° або 180°), у консолі — позначка «упор».</li>
+      <li>У консоль іде кут вала від крайнього лівого положення (0° = <code>SERVO_MIN_US</code>), лише коли він змінився щонайменше на градус.</li>
+    </ul>
+    <ol>
+      <li>Зберіть схему розділу 08. <b>Спершу без серво</b>: мультиметром перевірте 3,3&nbsp;В на нижній шині «+» і ≈5&nbsp;В на верхній, по обидва боки розриву.</li>
+      <li><b>Прогноз:</b> запишіть, на якому куті ручки серво почне рухатися з лівого краю і на якому дійде до правого.</li>
+      <li>Прошийте C або Rust: <code>pio run -t upload &amp;&amp; pio device monitor</code> у <code>cpp/</code> або <code>cargo run --release</code> у <code>rust/</code>.</li>
+      <li><b>Калібрування.</b> Поставте <code>SERVO_MIN_US 1000</code> і <code>SERVO_MAX_US 2000</code>, покрутіть ручку до упорів і порівняйте з транспортиром. Потім розширюйте межі кроками по 50&nbsp;мкс, поки вал ще доходить далі. Загуло на краю — поверніться на 20–50&nbsp;мкс.</li>
+      <li>Заповніть таблицю нижче: кут ручки за транспортиром, кут вала з консолі, кут вала за транспортиром.</li>
+      <li>Опційно: поміряйте струм серво мультиметром у розриві червоного дроту — стоячи, у русі і коли вал притримати пальцем.</li>
+    </ol>
+    <details class="more">
+      <summary>Код: cpp/src/main.c (ESP-IDF 6.1)</summary>
+<pre class="code"><code>#include &lt;math.h&gt;
+#include &lt;stdio.h&gt;
+#include "driver/ledc.h"
+#include "esp_adc/adc_cali.h"
+#include "esp_adc/adc_cali_scheme.h"
+#include "esp_adc/adc_oneshot.h"
+#include "esp_err.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/task.h"
+
+// Модуль 3, урок 3.5, ДЗ: потенціометр керує валом сервоприводу 1:1 (градус ручки = градус валу).
+// Ручка обертається на ≈270°, серво — на 180°, тож працює лише середина ручки: 45…225° → 0…180°.
+// За її межами серво стоїть на краю. Кут валу від крайнього лівого положення друкуємо, коли він змінився.
+#define POT_CH     ADC_CHANNEL_3    // GPIO4 = ADC1_CH3
+#define ATTEN      ADC_ATTEN_DB_12  // вхід до ≈3,1 В; середина ручки дає 0,55…2,75 В — у лінійній зоні
+#define POT_VCC_MV 3300             // напруга на крайніх виводах потенціометра, мВ (поміряйте мультиметром)
+#define POT_DEG    270              // повний хід ручки, ° (у багатьох 10 кОм — 300: перевірте свій)
+#define SERVO_DEG  180              // хід валу SG90, °
+#define SAMPLES    8                // середнє з 8 замірів АЦП проти шуму
+
+#define SERVO_PIN  14
+#define PERIOD_US  20000            // 50 Гц
+#define DUTY_FULL  16384            // 14 біт: 2^14 тіків на період, крок 20000 / 16384 ≈ 1,22 мкс
+// Калібрування: SG90 доходить до упорів приблизно на 500 і 2400 мкс, а не на 1000 і 2000, як в уроці.
+// Почніть з 1000/2000, потім крок за кроком розширюйте, поки вал не перестане рухатися або не почне гудіти
+// на упорі (гудіння = мотор тисне в упор і гріється: поверніть на 20–50 мкс назад).
+#define SERVO_MIN_US 500            // імпульс для 0° (крайнє ліве положення)
+#define SERVO_MAX_US 2400           // імпульс для 180°
+
+void app_main(void) {
+    adc_oneshot_unit_handle_t adc;
+    adc_oneshot_unit_init_cfg_t unit = {.unit_id = ADC_UNIT_1};
+    ESP_ERROR_CHECK(adc_oneshot_new_unit(&amp;unit, &amp;adc));
+    adc_oneshot_chan_cfg_t chan = {.atten = ATTEN, .bitwidth = ADC_BITWIDTH_12};
+    ESP_ERROR_CHECK(adc_oneshot_config_channel(adc, POT_CH, &amp;chan));
+    adc_cali_handle_t cali = NULL;
+    adc_cali_curve_fitting_config_t cfg = {
+        .unit_id = ADC_UNIT_1, .chan = POT_CH, .atten = ATTEN, .bitwidth = ADC_BITWIDTH_12};
+    if (adc_cali_create_scheme_curve_fitting(&amp;cfg, &amp;cali) != ESP_OK) {
+        printf("Калібрування недоступне: на чипі немає даних eFuse\n");
+        cali = NULL;
+    }
+
+    // LEDC: таймер 50 Гц, 14 біт; канал на GPIO14 стартує з duty 0 (імпульсів немає, вал не смикається).
+    ledc_timer_config_t timer = {.speed_mode = LEDC_LOW_SPEED_MODE, .duty_resolution = LEDC_TIMER_14_BIT,
+                                 .timer_num = LEDC_TIMER_0, .freq_hz = 50, .clk_cfg = LEDC_AUTO_CLK};
+    ESP_ERROR_CHECK(ledc_timer_config(&amp;timer));
+    ledc_channel_config_t ch = {.gpio_num = SERVO_PIN, .speed_mode = LEDC_LOW_SPEED_MODE,
+                                .channel = LEDC_CHANNEL_0, .timer_sel = LEDC_TIMER_0, .duty = 0, .hpoint = 0};
+    ESP_ERROR_CHECK(ledc_channel_config(&amp;ch));
+
+    vTaskDelay(pdMS_TO_TICKS(2000));  // монітор порту встигає під'єднатися після прошивки
+    printf("LEDC 50 Гц, 14 біт, крок %.2f мкс; імпульс %d…%d мкс = 0…%d°\n",
+           (float)PERIOD_US / DUTY_FULL, SERVO_MIN_US, SERVO_MAX_US, SERVO_DEG);
+    printf("Ручка %d°, у роботі %d…%d° → кут валу від лівого краю 0…%d°\n", POT_DEG,
+           (POT_DEG - SERVO_DEG) / 2, (POT_DEG + SERVO_DEG) / 2, SERVO_DEG);
+    printf("ручка(°)  вал(°)  імпульс(мкс)  duty\n");
+    int last = -100;  // кут, який зараз тримає серво; -100 = ще жодного
+    while (1) {
+        int sum = 0;
+        for (int i = 0; i &lt; SAMPLES; i++) {
+            int raw = 0;
+            ESP_ERROR_CHECK(adc_oneshot_read(adc, POT_CH, &amp;raw));
+            sum += raw;
+        }
+        int raw = sum / SAMPLES, mv = 0;
+        if (!cali || adc_cali_raw_to_voltage(cali, raw, &amp;mv) != ESP_OK) mv = raw * POT_VCC_MV / 4095;
+
+        float pot = (float)mv * POT_DEG / POT_VCC_MV;    // кут ручки від її лівого упору
+        float deg = pot - (POT_DEG - SERVO_DEG) / 2.0f;  // 1:1, зсунуто на середину ручки
+        if (deg &lt; 0) deg = 0;                            // обрізаємо те, що серво не може повторити
+        if (deg &gt; SERVO_DEG) deg = SERVO_DEG;
+        // Новий кут лише коли зміна більша за 0,7°: шум АЦП не перемикає 90 ↔ 91 туди-сюди.
+        if (fabsf(deg - last) &gt; 0.7f) {
+            last = (int)lroundf(deg);
+            int us = SERVO_MIN_US + last * (SERVO_MAX_US - SERVO_MIN_US) / SERVO_DEG;
+            int duty = (us * DUTY_FULL + PERIOD_US / 2) / PERIOD_US;  // мкс → тіки, з округленням
+            ESP_ERROR_CHECK(ledc_set_duty(LEDC_LOW_SPEED_MODE, LEDC_CHANNEL_0, duty));
+            ESP_ERROR_CHECK(ledc_update_duty(LEDC_LOW_SPEED_MODE, LEDC_CHANNEL_0));
+            printf("%8.1f  %6d  %12d  %4d%s\n", pot, last, us, duty,
+                   (last == 0 || last == SERVO_DEG) ? "  упор" : "");
+        }
+        vTaskDelay(pdMS_TO_TICKS(20));  // раз на кадр серво (20 мс)
+    }
+}</code></pre>
+      <p class="small"><code>src/CMakeLists.txt</code>: <code>idf_component_register(SRCS "main.c" REQUIRES esp_adc esp_driver_ledc)</code>. Rust-версія (<code>rust/src/main.rs</code>, esp-idf-svc 0.53) робить те саме через <code>AdcChannelDriver</code> з <code>Calibration::Curve</code>, <code>LedcTimerDriver</code> (50&nbsp;Гц, <code>Resolution::Bits14</code>) і <code>LedcDriver::set_duty()</code>. Читати АЦП в обробнику переривання не можна<sup class="cite" data-fact="idf-adc-not-in-isr"></sup>, тож усе в циклі <code>app_main</code> раз на кадр серво, 20&nbsp;мс.</p>
+    </details>
+    <details class="more">
+      <summary>Очікуваний вигляд виводу (не запис із плати)</summary>
+<pre class="code"><code>LEDC 50 Гц, 14 біт, крок 1.22 мкс; імпульс 500…2400 мкс = 0…180°
+Ручка 270°, у роботі 45…225° → кут валу від лівого краю 0…180°
+ручка(°)  вал(°)  імпульс(мкс)  duty
+   135.0      90          1450  1188
+    20.0       0           500   410  упор</code></pre>
+      <p class="small">Числа в рядках пораховано з формул прошивки для 1650&nbsp;мВ і 244&nbsp;мВ, а не взято з плати. Перевірте, що рядок з'являється лише тоді, коли ви крутите ручку, і що «упор» є на обох краях.</p>
+    </details>
+    <div class="tbl">
+    <table class="measure" data-calc="diff" data-key="3-5-servo">
+      <caption>Ваша таблиця: ручка, консоль і транспортир</caption>
+      <thead><tr><th>Положення ручки</th><th>Ручка за транспортиром, °</th><th>Вал у консолі, °</th><th>Вал за транспортиром, °</th><th>Різниця</th><th>Що чути / видно</th></tr></thead>
+      <tbody>
+        <tr><th>Лівий упор</th><td data-col="raw"></td><td data-col="pred"></td><td data-col="meas"></td><td data-col="diff"></td><td data-col="note"></td></tr>
+        <tr><th>Початок вікна (≈45°)</th><td data-col="raw"></td><td data-col="pred"></td><td data-col="meas"></td><td data-col="diff"></td><td data-col="note"></td></tr>
+        <tr><th>≈ 90°</th><td data-col="raw"></td><td data-col="pred"></td><td data-col="meas"></td><td data-col="diff"></td><td data-col="note"></td></tr>
+        <tr><th>Середина (≈135°)</th><td data-col="raw"></td><td data-col="pred"></td><td data-col="meas"></td><td data-col="diff"></td><td data-col="note"></td></tr>
+        <tr><th>≈ 180°</th><td data-col="raw"></td><td data-col="pred"></td><td data-col="meas"></td><td data-col="diff"></td><td data-col="note"></td></tr>
+        <tr><th>Кінець вікна (≈225°)</th><td data-col="raw"></td><td data-col="pred"></td><td data-col="meas"></td><td data-col="diff"></td><td data-col="note"></td></tr>
+        <tr><th>Правий упор</th><td data-col="raw"></td><td data-col="pred"></td><td data-col="meas"></td><td data-col="diff"></td><td data-col="note"></td></tr>
+      </tbody>
+    </table>
+    </div>
+    <p class="small">«Різницю» сайт рахує сам: транспортир мінус консоль. Таблиця зберігається лише у вашому браузері. Велика різниця біля країв — ознака, що межі <code>SERVO_MIN_US</code>/<code>SERVO_MAX_US</code> ще не відкалібровані; однаковий зсув по всій таблиці — що качалку насаджено на шліци під кутом.</p>
+    <p><b>Розширення: що якщо…</b> замість обрізання «розтягнути» ручку на весь хід серво, як <code>map()</code> у LMS? Зменшити поріг друку з 0,7° до 0,2° і подивитися, як шум АЦП заповнює консоль? Плавно доводити вал до цілі по 1° за кадр?</p>
+  </section>
+
+  <!-- ============================================================ 10 self-check -->
+  <section class="hs" id="check">
+    <h2><span class="n">10</span> Самоперевірка</h2>
+    <div class="quiz" data-src="3-5" data-mode="stepper"></div>
+  </section>
+
+  <!-- ============================================================ 11 cards -->
+  <section class="hs" id="cards">
+    <h2><span class="n">11</span> Картки уроку</h2>
+    <div class="deck-mini" data-deck="3-5" data-n="8"></div>
+  </section>
+
+  <!-- ============================================================ 12 team challenge -->
+  <section class="hs" id="challenge">
+    <h2><span class="n">12</span> Командний виклик</h2>
+    <article class="challenge">
+      <span class="tag">Командний виклик</span>
+      <h3>Чесні 180 градусів</h3>
+      <dl>
+        <dt>Мета</dt><dd>Відкалібруйте свій SG90: знайдіть імпульси, на яких вал доходить до кожного краю без гудіння, і перевірте транспортиром кути 0°, 45°, 90°, 135° і 180° з межами LMS (1000–2000&nbsp;мкс), з межами бібліотек (544–2400) і зі своїми.</dd>
+        <dt>Здати</dt><dd>Таблиця «межі × кут у коді × кут за транспортиром», свої <code>SERVO_MIN_US</code>/<code>SERVO_MAX_US</code>, фото качалки на транспортирі в крайніх положеннях і висновок одним абзацом.</dd>
+        <dt>Ролі</dt><dd><ul><li><b>Збирач</b>: схема ДЗ і прошивка, де межі міняють два <code>#define</code>;</li><li><b>Вимірювач</b>: транспортир, по три заміри на кожну точку, струм на упорі мультиметром;</li><li><b>Доповідач</b>: допис у «Командні виклики» з таблицею і фото;</li><li><b>Скептик</b>: перевіряє, що на знайдених межах серво не гуде, і шукає, чи не насаджено качалку зі зсувом на один шліц.</li></ul></dd>
+        <dt>Критерії</dt><dd><details class="more"><summary>4 критерії по 0–2 бали</summary><p>Кожен 0–2 бали. <b>Три набори меж:</b> 2 — усі три, 1 — два, 0 — один. <b>Заміри:</b> 2 — по три на точку, 1 — по одному, 0 — на око. <b>Без гудіння:</b> 2 — перевірено на обох краях і поміряно струм, 1 — лише на слух, 0 — ні. <b>Висновок пояснює, чому:</b> 2 — з посиланням на механічний упор і мертву зону, 1 — лише «які межі кращі», 0 — немає.</p></details></dd>
+        <dt>Ускладнення</dt><dd>Повторіть з іншим SG90 з вашого набору. Наскільки різняться межі двох екземплярів одного виробника?</dd>
+        <dt>Термін</dt><dd>до понеділка 10:00</dd>
+        <dt>Як здати</dt><dd>GitHub Discussions → «Командні виклики», тема «3.5 Чесні 180 градусів · команда …».</dd>
+      </dl>
+    </article>
+  </section>
+
+  <!-- ============================================================ 13 in the call -->
+  <section class="hs" id="incall">
+    <h2><span class="n">13</span> На занятті</h2>
+    <p>Підготуйте до дзвінка: схему розділу 08 без серво (потенціометр і обидві шини перевірені мультиметром), SG90 з качалкою, конденсатор 470&nbsp;мкФ, проєкт ESP-IDF, який уже збирався, обидва віджети розділу 05 пройдені.</p>
+    <h3>План дзвінка</h3>
+    <ol class="callplan">
+      <li><span class="cp-t">0–15 хв</span><span class="cp-a">Збір, розминка, найменш зрозуміле з минулих квитків, підсумок уроку 3.3 від студента</span><span class="cp-r">усі</span></li>
+      <li><span class="cp-t">15–22 хв</span><span class="cp-a">Задача до теорії: «Звідки серво знає, де його вал?» Кожен пише версію в чат</span><span class="cp-r">усі</span></li>
+      <li><span class="cp-t">22–35 хв</span><span class="cp-a">Модель контуру й мертва зона, ConcepTest 1 про ширину імпульсу</span><span class="cp-r">усі</span></li>
+      <li><span class="cp-t">35–45 хв</span><span class="cp-a">Лабораторія «мікросекунди → градуси», ConcepTest 2 про крок LEDC</span><span class="cp-r">усі</span></li>
+      <li><span class="cp-t">45–55 хв</span><span class="cp-a">POE наживо: межі 1000–2000 проти 500–2400 на камері з транспортиром</span><span class="cp-r">Збирач</span></li>
+      <li><span class="cp-t">55–62 хв</span><span class="cp-a">Перерва; охочі лишають камеру на макетці</span></li>
+      <li><span class="cp-t">62–90 хв</span><span class="cp-a">Пишемо разом <code>main.c</code>: АЦП з калібруванням, вікно 1:1, LEDC 50&nbsp;Гц / 14 біт; серво підключаємо після перевірки шин</span><span class="cp-r">Збирач</span></li>
+      <li><span class="cp-t">90–97 хв</span><span class="cp-a">«Знайди несправність» із розділу 07</span><span class="cp-r">усі</span></li>
+      <li><span class="cp-t">97–108 хв</span><span class="cp-a">Видача виклику «Чесні 180 градусів», ролі тижня</span><span class="cp-r">команди</span></li>
+      <li><span class="cp-t">108–120 хв</span><span class="cp-a">Квиток на вихід (розділ 14) і ролі на наступне заняття</span><span class="cp-r">усі</span></li>
+    </ol>
+    <div class="tnote">
+      <p><b>Продуктивна невдача (7 хв, до теорії):</b> «Студент написав <code>write(0)</code> і <code>write(180)</code> з межами 1000–2000, а вал повертається лише на чверть кола з чимось. Інший поставив 400–2600, і серво гуде на краях. Що не так в обох?» Очікувано: «серво браковане», «мало живлення». Слова «калібрування» і «механічний упор» дайте лише після обговорення.</p>
+      <p><b>ConcepTest 1:</b> «Серво на 50&nbsp;Гц отримує імпульс 1,5&nbsp;мс. Ви змінили частоту на 100&nbsp;Гц, імпульс той самий. Куди стане вал?» А — туди ж; Б — удвічі далі; В — на середину між старим і краєм.</p>
+      <details class="t-spoiler"><summary>Відповідь і очікуваний розподіл</summary><p>Правильно А: положення задає ширина, а не заповнення. Очікувано багато Б: «заповнення ж подвоїлось». Покажіть лабораторію: перемкніть 50 → 100&nbsp;Гц, кут не зміниться, зміниться код duty.</p></details>
+      <p><b>ConcepTest 2:</b> «LEDC на 50&nbsp;Гц і 10 бітах. Чи зможе серво стати на 90° і на 91° окремо?» А — так; Б — ні, крок ≈1,85°; В — залежить від серво.</p>
+      <details class="t-spoiler"><summary>Відповідь і очікуваний розподіл</summary><p>Правильно Б: 20&nbsp;000 / 1024 ≈ 19,5&nbsp;мкс, а градус — ≈10,6&nbsp;мкс. Тому в ДЗ 14 біт.</p></details>
+      <p><b>POE (наживо, 8 хв):</b> студент ставить <code>SERVO_MIN_US</code> 1000, потім 500, і показує транспортир на камеру. Стіна прогнозів: «на скільки градусів зсунеться лівий край?». Чесно: ми цього не міряли, побачимо разом.</p>
+    </div>
+  </section>
+
+  <!-- ============================================================ 14 exit -->
+  <section class="hs" id="exit">
+    <h2><span class="n">14</span> Квиток на вихід</h2>
+    <form class="exit-ticket" data-q="Поясніть одним реченням, чому в ДЗ працює лише середина ходу потенціометра, а не весь хід."></form>
+  </section>
+
+  <!-- ============================================================ 15 materials -->
+  <section class="hs" id="more">
+    <h2><span class="n">15</span> Матеріали</h2>
+    <h3>Глибше на сайті</h3>
+    <ul class="chips materials">
+      <li><a class="chip" href="../3-3/">Урок 3.3 · LEDC, таймери й канали</a></li>
+      <li><a class="chip" href="../3-2/">Урок 3.2 · калібрування АЦП</a></li>
+      <li><a class="chip deep" href="../../power-loads/">Теорія: потужне навантаження</a></li>
+      <li><a class="chip" href="../1-4/">Урок 1.4 · розпіновка S3</a></li>
+    </ul>
+    <h3>З LMS</h3>
+    <ul>
+      <li><a href="https://lms.beetroot.academy/studying/cmrtipdkx2h1d0813u8g0a6le/theory/cmruq1s9yaoqq08131jw28btg">Урок 3.5 у LMS</a> (потрібен вхід).</li>
+      <li>Відео «Mastering DC Servo Motors With ESP32 and Arduino» (DroneBot Workshop). Що шукати: калібрування меж і PCA9685. Майте на увазі: там класичний ESP32, інші піни.</li>
+      <li>Відео «Servo Motors, how do they work?» (The Engineering Mindset). Що шукати: потенціометр на валу і порівняння в платі.</li>
+      <li>Стаття hwlibre про серво і відео Ruby Robot про SG90 — з добірки LMS.</li>
+    </ul>
+    <h3>Документи</h3>
+    <ul>
+      <li><a href="http://www.ee.ic.ac.uk/pcheung/teaching/DE1_EE/stores/sg90_datasheet.pdf">Даташит TowerPro SG90</a>. Що шукати: dead band, stall torque, PWM period. Межі «1–2&nbsp;мс = ±90°» перевіряйте на столі.</li>
+      <li><a href="https://docs.espressif.com/projects/esp-idf/en/stable/esp32s3/api-reference/peripherals/ledc.html">ESP-IDF: LED Control (LEDC) для ESP32-S3</a>. Що шукати: «Change PWM Duty Cycle».</li>
+      <li><a href="https://www.pololu.com/blog/17/servo-control-interface-in-detail">Pololu: Servo control interface in detail</a> — ширина імпульсу проти частоти.</li>
+      <li><a href="https://www.nxp.com/docs/en/data-sheet/PCA9685.pdf">NXP PCA9685</a>, §7.3.5 — частота і PRE_SCALE.</li>
+    </ul>
+    <details class="more">
+      <summary>Джерела: усі числа з посиланнями на даташити й документацію</summary>
+      <div id="sources">
+        <h3>Джерела</h3>
+      </div>
+    </details>
+    <p><span class="checked-stamp">✓ Перевірено 06.12.2026</span></p>
+    <details class="more">
+    <summary>Що виправлено порівняно з LMS (11 пунктів)</summary>
+    <ol class="fixlist">
+      <li>Таблиця імпульсів: 0,5&nbsp;мс «−90° або 0°» і 1,0&nbsp;мс «0°» — один кут не може мати двох імпульсів<sup class="cite" data-fact="lms-err-3-5-zero-deg"></sup>.</li>
+      <li>1000–2000&nbsp;мкс і «кут = (мкс − 1000) × 0,18» не дають SG90 повних 180°; бібліотеки беруть 544–2400<sup class="cite" data-fact="lms-err-3-5-range"></sup>.</li>
+      <li>Мертва зона 10&nbsp;мкс — це ≈1–2°, а не 2–5°<sup class="cite" data-fact="lms-err-3-5-deadband"></sup>.</li>
+      <li>Редуктор: 125&nbsp;г·см = 0,125&nbsp;кг·см, а не 1,25<sup class="cite" data-fact="lms-err-3-5-gcm"></sup>.</li>
+      <li>ESP32Servo — бібліотека Kevin Harrington і John K. Bennett, а не Paul Stoffregen<sup class="cite" data-fact="lms-err-3-5-lib-author"></sup>.</li>
+      <li><code>A0 (GPIO36)</code> для потенціометра — класичний ESP32; на S3 у GPIO36 немає АЦП<sup class="cite" data-fact="lms-err-3-5-gpio36"></sup>.</li>
+      <li>PCA9685 на «SDA GPIO21, SCL GPIO22»: GPIO22 у S3 не існує<sup class="cite" data-fact="lms-err-3-5-gpio22"></sup>.</li>
+      <li>Вбудованого підвищувального перетворювача в PCA9685 немає<sup class="cite" data-fact="lms-err-3-5-pca-boost"></sup>.</li>
+      <li>Частота PCA9685 — до 1526&nbsp;Гц, а не 1600<sup class="cite" data-fact="lms-err-3-5-pca-freq"></sup>.</li>
+      <li>Крок PCA9685 на 50&nbsp;Гц — ≈4,9&nbsp;мкс; 2,44&nbsp;мкс — це 13-бітний LEDC<sup class="cite" data-fact="lms-err-3-5-pca-step"></sup>.</li>
+      <li>Дві функції <code>setup()</code> у коді PCA9685 — не збереться<sup class="cite" data-fact="lms-err-3-5-setup-dup"></sup>.</li>
+    </ol>
+    </details>
+  </section>
+
+  <!-- ============================================================ 16 discussion -->
+  <section class="hs" id="talk">
+    <h2><span class="n">16</span> Обговорення</h2>
+  </section>
+</main>
+<script src="../../assets/course.js" defer></script>
+<script src="../../assets/site-nav.js" defer></script>
+<script src="../../assets/study.js" defer></script>
+<script src="../../assets/quiz.js" defer></script>
+<script src="../../assets/flashcards.js" defer></script>
+<script src="../../assets/schem.js" defer></script>
+<script src="../../assets/kit.js" defer></script>
+<script>
+document.addEventListener('study:ready', () => {
+  'use strict';
+  const { $, $$ } = Study;
+  const setTxt = (el, s) => { if (el && el.textContent !== s) el.textContent = s; };
+  const NS = 'http://www.w3.org/2000/svg';
+  const mk = (tag, attrs, parent) => { const e = document.createElementNS(NS, tag); for (const k in attrs) e.setAttribute(k, attrs[k]); if (parent) parent.appendChild(e); return e; };
+  const comma = (x, d = 1) => x.toFixed(d).replace('.', ',').replace('-', '−');
+  const segPick = (sel, attr, fn) => $$(sel + ' button').forEach((b) => b.addEventListener('click', () => {
+    $$(sel + ' button').forEach((x) => x.setAttribute('aria-pressed', String(x === b)));
+    fn(b.dataset[attr]);
+  }));
+  const reduce = window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
+  const rad = (d) => d * Math.PI / 180;
+
+  /* =====================================================================
+     Numbers. Servo model: 0…180° = 500…2400 µs (close to the 544…2400 library defaults, arduino-servo-defaults),
+     dead band 10 µs and 0,1 s/60° (sg90-specs). LEDC: f × 2^bits ≤ 80 MHz, ≤ 14 bits (s3-ledc-timers-channels).
+     The firmware: POT_DEG 270, SERVO_DEG 180, POT_VCC_MV 3300, duty = (us·2^b + T/2) / T.
+     ===================================================================== */
+  const REAL = { min: 500, max: 2400 };
+  const CAL = { lms: [1000, 2000], ard: [544, 2400], our: [500, 2400], wide: [400, 2600] };
+  const realAngle = (us) => clamp((us - REAL.min) / (REAL.max - REAL.min) * 180, 0, 180);
+  // a servo dial: centre (cx, cy), radius r; angle 0 = left end, 180 = right end, drawn over the top
+  const dialXY = (cx, cy, r, a) => [cx - r * Math.cos(rad(a)), cy - r * Math.sin(rad(a))];
+  function dial(svg, cx, cy, r, ticks = [0, 45, 90, 135, 180]) {
+    mk('path', { d: `M${cx - r} ${cy}A${r} ${r} 0 0 1 ${cx + r} ${cy}`, fill: 'none', stroke: 'var(--line-strong)', 'stroke-width': 2 }, svg);
+    ticks.forEach((a) => {
+      const [x1, y1] = dialXY(cx, cy, r, a), [x2, y2] = dialXY(cx, cy, r + 7, a), [xt, yt] = dialXY(cx, cy, r + 20, a);
+      mk('path', { d: `M${x1.toFixed(1)} ${y1.toFixed(1)}L${x2.toFixed(1)} ${y2.toFixed(1)}`, stroke: 'var(--muted)', 'stroke-width': 1.5 }, svg);
+      mk('text', { class: 'svg-m', x: xt.toFixed(1), y: (yt + 4).toFixed(1), 'text-anchor': 'middle' }, svg).textContent = a + '°';
+    });
+  }
+
+  /* =====================================================================
+     LAB «мікросекунди → градуси» (#srv)
+     ===================================================================== */
+  const sv = { a: 90, cal: 'our', f: 50, b: 14 };
+  (() => {
+    const W = $('#sv-wave'), TOP = $('#sv-top');
+    // top: one full period; bottom: zoom 0…3 ms
+    const L = 30, R = 350, y1 = 26, y1b = 76, y2 = 120, y2b = 186;
+    mk('text', { class: 'svg-m', x: L, y: 16 }, W).textContent = 'один період';
+    const perT = mk('text', { class: 'svg-m', x: R, y: 16, 'text-anchor': 'end' }, W);
+    mk('path', { d: `M${L} ${y1b}H${R}`, stroke: 'var(--line)', 'stroke-width': 1 }, W);
+    const w1 = mk('path', { fill: 'none', stroke: 'var(--ink)', 'stroke-width': 2.5, 'stroke-linejoin': 'round' }, W);
+    mk('text', { class: 'svg-m', x: L, y: y2 - 8 }, W).textContent = 'збільшено: 0…3 мс';
+    const X2 = (ms) => L + ms / 3 * (R - L);
+    const band = mk('rect', { y: y2, height: y2b - y2, fill: 'var(--ok)', opacity: '.14' }, W);
+    [0.5, 1, 1.5, 2, 2.5].forEach((ms) => {
+      mk('path', { d: `M${X2(ms)} ${y2b}V${y2b + 5}`, stroke: 'var(--muted)', 'stroke-width': 1.5 }, W);
+      mk('text', { class: 'svg-m', x: X2(ms), y: y2b + 20, 'text-anchor': 'middle' }, W).textContent = comma(ms, ms % 1 ? 1 : 0);
+    });
+    mk('path', { d: `M${L} ${y2b}H${R}`, stroke: 'var(--line)', 'stroke-width': 1 }, W);
+    const w2 = mk('path', { fill: 'none', stroke: 'var(--ink)', 'stroke-width': 2.5, 'stroke-linejoin': 'round' }, W);
+    const w2t = mk('text', { class: 'svg-m', x: R, y: y2 + 14, 'text-anchor': 'end' }, W);
+    // servo dial
+    const cx = 110, cy = 140, r = 78;
+    dial(TOP, cx, cy, r);
+    mk('rect', { x: cx - 42, y: cy - 8, width: 84, height: 50, rx: 6, fill: '#2a5aa8', opacity: '.85' }, TOP);
+    const want = mk('path', { stroke: 'var(--accent)', 'stroke-width': 2, 'stroke-dasharray': '5 4' }, TOP);
+    const horn = mk('path', { stroke: '#f4f1ea', 'stroke-width': 10, 'stroke-linecap': 'round' }, TOP);
+    const hornE = mk('path', { stroke: 'var(--ink)', 'stroke-width': 1.2, fill: 'none', 'stroke-linecap': 'round' }, TOP);
+    mk('circle', { cx, cy, r: 7, fill: '#d8d2c4', stroke: 'var(--ink)', 'stroke-width': 1.2 }, TOP);
+    const capT = mk('text', { class: 'svg-t', x: cx, y: 208, 'text-anchor': 'middle' }, TOP);
+    function paint() {
+      const [mn, mx] = CAL[sv.cal], T = 1e6 / sv.f, n = Math.pow(2, sv.b);
+      const us = mn + sv.a * (mx - mn) / 180;
+      const duty = Math.floor((us * n + T / 2) / T);
+      const real = duty * T / n, step = T / n, ang = realAngle(real);
+      const stop = real < REAL.min - 5 || real > REAL.max + 5;
+      perT.textContent = `T = ${comma(T / 1000, T < 10000 ? 2 : 0)} мс`;
+      // full period: pulse from x=L
+      const px = L + real / T * (R - L);
+      w1.setAttribute('d', `M${L} ${y1b}V${y1}H${Math.max(px, L + 1.5).toFixed(1)}V${y1b}H${R}`);
+      const zx = X2(Math.min(real / 1000, 3));
+      w2.setAttribute('d', `M${L} ${y2b}V${y2 + 20}H${zx.toFixed(1)}V${y2b}H${R}`);
+      w2t.textContent = `${Math.round(real)} мкс`;
+      band.setAttribute('x', X2(REAL.min / 1000)); band.setAttribute('width', X2(REAL.max / 1000) - X2(REAL.min / 1000));
+      const [hx, hy] = dialXY(cx, cy, r - 14, ang), [wx, wy] = dialXY(cx, cy, r - 4, sv.a);
+      horn.setAttribute('d', `M${cx} ${cy}L${hx.toFixed(1)} ${hy.toFixed(1)}`);
+      hornE.setAttribute('d', `M${cx} ${cy}L${hx.toFixed(1)} ${hy.toFixed(1)}`);
+      want.setAttribute('d', `M${cx} ${cy}L${wx.toFixed(1)} ${wy.toFixed(1)}`);
+      capT.textContent = stop ? 'на упорі, гуде' : `вал ${comma(ang, 1)}°`;
+      setTxt($('#sv-a-out'), `${sv.a}°`);
+      setTxt($('#sv-us'), `${comma(us, us % 1 ? 1 : 0)} мкс`);
+      setTxt($('#sv-duty'), `${duty} / ${n}`);
+      setTxt($('#sv-real'), `${comma(real, 1)} мкс`);
+      setTxt($('#sv-step'), `${comma(step, 2)} мкс ≈ ${comma(step / ((REAL.max - REAL.min) / 180), 2)}°`);
+      setTxt($('#sv-ang'), stop ? `${comma(ang, 0)}° (упор)` : `${comma(ang, 1)}°`);
+      const prod = sv.f * n;
+      $('#sv-lim').innerHTML = `<b class="ok">LEDC погодиться:</b> ${sv.f} Гц × 2<sup>${sv.b}</sup> = ${comma(prod / 1e6, 2)} МГц ≤ 80 МГц, дільник ≈ ${comma(80e6 / prod, 1)}.`;
+      let note;
+      if (stop) note = `Код просить ${Math.round(real)} мкс — за механічним упором (модель: ${REAL.min}–${REAL.max} мкс). Мотор тисне в упор: гуде, гріється й бере струм загальмованого. Звужуйте межі.`;
+      else if (sv.cal === 'lms' && (sv.a <= 10 || sv.a >= 170)) note = `Код вважає, що вал на ${sv.a}°, а він на ≈${Math.round(ang)}°: межі 1000–2000 мкс покривають лише ≈${Math.round(realAngle(2000) - realAngle(1000))}° ходу цього серво.`;
+      else if (step > 10) note = `Крок ${comma(step, 1)} мкс більший за мертву зону SG90 (10 мкс): сусідні градуси зливаються, вал стрибає сходинками по ≈${comma(step / ((REAL.max - REAL.min) / 180), 1)}°.`;
+      else if (sv.f > 50) note = `Імпульс той самий — кут той самий: серво міряє ширину, а не заповнення. Змінився лише код duty. Але SG90 аналогове й розраховане на 20 мс; на ${sv.f} Гц воно може тремтіти й грітися — ми цього не перевіряли.`;
+      else note = `Код ${duty} з ${n}: стільки тіків таймера з кожного періоду вивід у HIGH. Округлення до кроку LEDC зсуває кут не більше ніж на ${comma(step / 2 / ((REAL.max - REAL.min) / 180), 2)}°.`;
+      setTxt($('#sv-note'), note);
+      sv.duty = duty; sv.stop = stop; sv.ang = ang;
+    }
+    $('#sv-a').addEventListener('input', (e) => { sv.a = +e.target.value; paint(); });
+    segPick('#sv-cal', 'c', (v) => { sv.cal = v; paint(); });
+    segPick('#sv-f', 'f', (v) => { sv.f = +v; paint(); });
+    segPick('#sv-b', 'b', (v) => { sv.b = +v; paint(); });
+    paint();
+    Study.missions($('#sv-ms'), { key: 'servo', items: [
+      { id: 'lms0', text: 'Межі LMS 1000–2000, кут 0°. Де вал насправді?', hint: 'Межі «1000–2000», повзунок на 0°: вал ≈47°, а не на краю.', check: () => sv.cal === 'lms' && sv.a === 0 },
+      { id: 'v13', text: 'Відтворіть код LMS: 13 біт, 90° → duty 614.', hint: '50 Гц, 13 біт, межі 1000–2000, кут 90°: 1500 / 20 000 × 8192 = 614,4.', check: () => sv.cal === 'lms' && sv.b === 13 && sv.a === 90 && sv.f === 50 },
+      { id: 'coarse', text: 'Знайдіть розрядність, на якій крок LEDC грубіший за мертву зону SG90.', hint: '10 біт: 20 000 / 1024 ≈ 19,5 мкс > 10 мкс.', check: () => sv.b === 10 && sv.f === 50 },
+      { id: 'stop', text: 'Зробіть так, щоб серво вперлося в упор і гуло.', hint: 'Межі «400–2600» і кут біля 0° або 180°.', check: () => sv.stop },
+      { id: 'freq', text: 'Перемкніть частоту, не змінюючи кута. Що змінилося, а що ні?', hint: '100 або 330 Гц: duty інший, імпульс і кут ті самі.', check: () => sv.f !== 50 },
+    ] });
+  })();
+
+  /* =====================================================================
+     04 closed-loop model (#lp-svg): speed 600°/s = 0,1 s/60° (sg90-specs), half with load; dead band selectable
+     ===================================================================== */
+  (() => {
+    const svg = $('#lp-svg');
+    const cx = 78, cy = 150, r = 56;
+    dial(svg, cx, cy, r, [0, 90, 180]);
+    const dbArc = mk('path', { fill: 'none', stroke: 'var(--muted)', 'stroke-width': 10, opacity: '.25' }, svg);
+    const spL = mk('path', { stroke: 'var(--accent)', 'stroke-width': 2, 'stroke-dasharray': '5 4' }, svg);
+    const shaft = mk('path', { stroke: 'var(--ink)', 'stroke-width': 6, 'stroke-linecap': 'round' }, svg);
+    mk('circle', { cx, cy, r: 6, fill: 'var(--ink)' }, svg);
+    const st = mk('text', { class: 'svg-t', x: cx, y: 190, 'text-anchor': 'middle' }, svg);
+    const st2 = mk('text', { class: 'svg-m', x: cx, y: 210, 'text-anchor': 'middle' }, svg);
+    // chart
+    const L = 200, R = 352, T = 30, B = 200;
+    mk('rect', { x: L, y: T, width: R - L, height: B - T, fill: 'none', stroke: 'var(--line)' }, svg);
+    mk('text', { class: 'svg-m', x: L, y: T - 10 }, svg).textContent = 'останні 3 с';
+    mk('text', { class: 'svg-m', x: L - 4, y: T + 5, 'text-anchor': 'end' }, svg).textContent = '180';
+    mk('text', { class: 'svg-m', x: L - 4, y: B + 4, 'text-anchor': 'end' }, svg).textContent = '0';
+    const Y = (a) => B - a / 180 * (B - T);
+    const pSp = mk('path', { fill: 'none', stroke: 'var(--accent)', 'stroke-width': 2, 'stroke-dasharray': '5 4' }, svg);
+    const pPos = mk('path', { fill: 'none', stroke: 'var(--ink)', 'stroke-width': 2.5 }, svg);
+    const m = { sp: 45, pos: 45, db: 1, load: 0, hist: [], drive: 0 };
+    const N = 150; // 3 s at 50 samples/s
+    for (let i = 0; i < N; i++) m.hist.push([m.sp, m.pos]);
+    function draw() {
+      const [x, y] = dialXY(cx, cy, r - 8, m.pos), [sx, sy] = dialXY(cx, cy, r + 2, m.sp);
+      shaft.setAttribute('d', `M${cx} ${cy}L${x.toFixed(1)} ${y.toFixed(1)}`);
+      spL.setAttribute('d', `M${cx} ${cy}L${sx.toFixed(1)} ${sy.toFixed(1)}`);
+      const a0 = clamp(m.sp - m.db / 2, 0, 180), a1 = clamp(m.sp + m.db / 2, 0, 180);
+      const [x0, y0] = dialXY(cx, cy, r, a0), [x1, y1] = dialXY(cx, cy, r, a1);
+      dbArc.setAttribute('d', `M${x0.toFixed(1)} ${y0.toFixed(1)}A${r} ${r} 0 0 1 ${x1.toFixed(1)} ${y1.toFixed(1)}`);
+      const err = m.sp - m.pos;
+      st.textContent = Math.abs(err) <= m.db / 2 ? 'мотор стоїть' : (err > 0 ? 'мотор крутить праворуч' : 'мотор крутить ліворуч');
+      st2.textContent = `похибка ${comma(err, 1)}°`;
+      let a = '', b = '';
+      m.hist.forEach(([s, p], i) => { const xx = (L + i / (N - 1) * (R - L)).toFixed(1); a += `${i ? 'L' : 'M'}${xx} ${Y(s).toFixed(1)}`; b += `${i ? 'L' : 'M'}${xx} ${Y(p).toFixed(1)}`; });
+      pSp.setAttribute('d', a); pPos.setAttribute('d', b);
+      const t = Math.abs(err) <= m.db / 2
+        ? `Вал у мертвій зоні (±${comma(m.db / 2, 1)}°): плата не бачить різниці, мотор не живиться. ${m.db >= 5 ? 'Чим ширша зона, тим більша може лишитися похибка — вал зупиняється, щойно потрапив у смугу.' : ''}`
+        : `Різниця ${comma(Math.abs(err), 1)}° — плата живить мотор${m.load ? ' (під навантаженням удвічі повільніше)' : ''}. Що ближче до цілі, то менша напруга на моторі: так вал не проскакує.`;
+      setTxt($('#lp-txt'), t);
+    }
+    let last = 0, acc = 0;
+    function step(dt) {
+      const err = m.sp - m.pos, vmax = 600 * (m.load ? 0.5 : 1);
+      if (Math.abs(err) > m.db / 2) { const drive = clamp(err / 12, -1, 1); m.pos += clamp(drive * vmax * dt, -Math.abs(err), Math.abs(err)); }
+    }
+    function tick(t) {
+      const dt = Math.min(0.1, (t - last) / 1000); last = t; acc += dt;
+      while (acc >= 0.02) { step(0.02); m.hist.push([m.sp, m.pos]); m.hist.shift(); acc -= 0.02; }
+      draw(); requestAnimationFrame(tick);
+    }
+    $('#lp-sp').addEventListener('input', (e) => {
+      m.sp = +e.target.value; setTxt($('#lp-sp-out'), `${m.sp}°`);
+      if (reduce) { for (let i = 0; i < 200; i++) step(0.02); m.hist.push([m.sp, m.pos]); m.hist.shift(); draw(); }
+    });
+    segPick('#lp-db', 'd', (v) => { m.db = +v; if (reduce) draw(); });
+    segPick('#lp-ld', 'l', (v) => { m.load = +v; if (reduce) draw(); });
+    draw();
+    if (!reduce) requestAnimationFrame((t) => { last = t; requestAnimationFrame(tick); });
+  })();
+
+  /* 04 torque (#tq-*): F = τ / r, margin ×2 */
+  (() => {
+    const svg = $('#tq-svg');
+    mk('rect', { x: 30, y: 40, width: 70, height: 46, rx: 6, fill: '#2a5aa8', opacity: '.85' }, svg);
+    mk('circle', { cx: 80, cy: 52, r: 7, fill: '#d8d2c4', stroke: 'var(--ink)', 'stroke-width': 1.2 }, svg);
+    const arm = mk('path', { stroke: 'var(--ink)', 'stroke-width': 6, 'stroke-linecap': 'round' }, svg);
+    const str = mk('path', { stroke: 'var(--muted)', 'stroke-width': 1.5 }, svg);
+    const wt = mk('rect', { width: 34, height: 26, rx: 4, fill: 'var(--panel)', stroke: 'var(--line-strong)', 'stroke-width': 2 }, svg);
+    const lab = mk('text', { class: 'svg-m', y: 34, 'text-anchor': 'middle' }, svg);
+    function up() {
+      const t = parseFloat($('#tq-t').value), rr = parseFloat($('#tq-r').value), mg = parseFloat($('#tq-m').value);
+      const out = $('#tq-out');
+      if (!(t > 0) || !(rr > 0) || !(mg >= 0)) { out.textContent = 'Введіть додатні момент і плече.'; return; }
+      const maxKg = t / rr, safe = maxKg / 2, need = mg / 1000;
+      const xe = 80 + clamp(rr, 0.5, 10) * 26;
+      arm.setAttribute('d', `M80 52H${xe.toFixed(1)}`);
+      str.setAttribute('d', `M${xe.toFixed(1)} 52V78`);
+      wt.setAttribute('x', (xe - 17).toFixed(1)); wt.setAttribute('y', 78);
+      lab.setAttribute('x', ((80 + xe) / 2).toFixed(1)); lab.textContent = `${comma(rr, 1)} см`;
+      const frac = need / maxKg, bar = $('#tq-bar');
+      bar.querySelector('i').style.width = `${Math.min(100, frac * 100).toFixed(0)}%`;
+      bar.classList.toggle('bad', need > safe);
+      out.innerHTML = `Межа: ${comma(t, 1)} / ${comma(rr, 1)} = <b>${comma(maxKg, 2)} кг</b>, з запасом ×2 — ${comma(safe, 2)} кг. Вантаж ${comma(need, 2)} кг — ` +
+        (need > maxKg ? '<b class="bad">не втримає</b>: вал провисне, серво гудітиме на загальмованому струмі.' : need > safe ? '<b class="bad">на межі</b>: стоятиме, але гріючись і повільно. Коротше плече або сильніше серво.' : '<b class="ok">з запасом</b>.');
+    }
+    ['#tq-t', '#tq-r', '#tq-m'].forEach((s) => $(s).addEventListener('input', up));
+    up();
+  })();
+
+  /* 05 overlap (#w-ov): the homework's window = the middle of the knob; LMS map() = stretch */
+  (() => {
+    const svg = $('#ov-svg');
+    const ov = { mode: 'mid', pt: 270, st: 180, k: 135 };
+    const pcx = 90, pcy = 120, pr = 62, scx = 270, scy = 120, sr = 62;
+    // knob dial: travel pt° centred at the top; angle k from its left stop
+    const kXY = (k, rr) => { const a = rad(-90 - ov.pt / 2 + k); return [pcx + rr * Math.cos(a), pcy + rr * Math.sin(a)]; };
+    const gK = mk('g', {}, svg), gS = mk('g', {}, svg);
+    const knobFull = mk('path', { fill: 'none', stroke: 'var(--line-strong)', 'stroke-width': 8, 'stroke-linecap': 'round' }, gK);
+    const knobWin = mk('path', { fill: 'none', stroke: 'var(--ok)', 'stroke-width': 8 }, gK);
+    const knobPtr = mk('path', { stroke: 'var(--ink)', 'stroke-width': 5, 'stroke-linecap': 'round' }, gK);
+    mk('circle', { cx: pcx, cy: pcy, r: 18, fill: 'var(--panel)', stroke: 'var(--line-strong)', 'stroke-width': 2 }, gK);
+    mk('text', { class: 'svg-m', x: pcx, y: 182, 'text-anchor': 'middle' }, gK).textContent = 'ручка';
+    const srvFull = mk('path', { fill: 'none', stroke: 'var(--line-strong)', 'stroke-width': 8 }, gS);
+    const srvPtr = mk('path', { stroke: '#2a5aa8', 'stroke-width': 7, 'stroke-linecap': 'round' }, gS);
+    mk('circle', { cx: scx, cy: scy, r: 8, fill: '#d8d2c4', stroke: 'var(--ink)', 'stroke-width': 1.2 }, gS);
+    mk('text', { class: 'svg-m', x: scx, y: 182, 'text-anchor': 'middle' }, gS).textContent = 'вал серво';
+    const sXY = (a, rr) => { const t = rad(180 + (180 - ov.st) / 2 + a); return [scx + rr * Math.cos(t), scy + rr * Math.sin(t)]; };
+    const arc = (fn, a0, a1, rr) => { const [x0, y0] = fn(a0, rr), [x1, y1] = fn(a1, rr); return `M${x0.toFixed(1)} ${y0.toFixed(1)}A${rr} ${rr} 0 ${a1 - a0 > 180 ? 1 : 0} 1 ${x1.toFixed(1)} ${y1.toFixed(1)}`; };
+    function srvAngle() {
+      const off = (ov.pt - ov.st) / 2;
+      if (ov.mode === 'map') return ov.k * ov.st / ov.pt;
+      if (ov.mode === 'left') return clamp(ov.k, 0, ov.st);
+      return clamp(ov.k - off, 0, ov.st);
+    }
+    function up() {
+      const k = clamp(ov.k, 0, ov.pt); ov.k = k;
+      const inp = $('#ov-k'); inp.max = ov.pt; if (+inp.value !== k) inp.value = k;
+      knobFull.setAttribute('d', arc(kXY, 0, ov.pt, pr));
+      const w0 = ov.mode === 'mid' ? (ov.pt - ov.st) / 2 : 0, w1 = ov.mode === 'map' ? ov.pt : w0 + ov.st;
+      knobWin.setAttribute('d', arc(kXY, w0, w1, pr));
+      const [kx, ky] = kXY(k, pr - 14);
+      knobPtr.setAttribute('d', `M${pcx} ${pcy}L${kx.toFixed(1)} ${ky.toFixed(1)}`);
+      srvFull.setAttribute('d', arc(sXY, 0, ov.st, sr));
+      const a = srvAngle(), [sx, sy] = sXY(a, sr - 12);
+      srvPtr.setAttribute('d', `M${scx} ${scy}L${sx.toFixed(1)} ${sy.toFixed(1)}`);
+      setTxt($('#ov-k-out'), `${k}°`);
+      setTxt($('#ov-pot'), `${k}°`);
+      setTxt($('#ov-srv'), `${comma(a, a % 1 ? 1 : 0)}°`);
+      setTxt($('#ov-k1'), ov.mode === 'map' ? comma(ov.st / ov.pt, 2) : '1');
+      const atStop = ov.mode !== 'map' && (a <= 0 || a >= ov.st) && (k < w0 || k > w1 || (ov.mode === 'left' && k > ov.st));
+      setTxt($('#ov-st-out'), atStop ? 'упор' : 'у вікні');
+      $('#ov-stc').className = atStop ? 'bad' : 'ok';
+      let note;
+      if (ov.mode === 'map') note = `map() розтягує ${ov.pt}° ручки на ${ov.st}° вала: градус ручки — це ${comma(ov.st / ov.pt, 2)}° вала. Упорів немає, але й 1:1 немає. Ще й верхні ≈6 % ходу ручки дадуть 4095 (насичення АЦП біля 3,1 В), тож останні градуси «мертві».`;
+      else if (ov.mode === 'left') note = `Вікно від лівого упору: 0…${ov.st}° ручки працюють, а останні ${ov.pt - ov.st}° — упор. Працює, але запас лише з одного боку, і верхній край вікна ближче до насичення АЦП.`;
+      else note = `Середина: робоче вікно ${w0}…${w1}° ручки, з кожного боку по ${w0}° запасу. Напруга на повзунку в вікні — ${comma(3.3 * w0 / ov.pt, 2)}…${comma(3.3 * w1 / ov.pt, 2)} В, у лінійній зоні АЦП. Так зроблено в ДЗ.`;
+      setTxt($('#ov-note'), note);
+    }
+    segPick('#ov-mode', 'm', (v) => { ov.mode = v; up(); });
+    $('#ov-pt').addEventListener('input', (e) => { ov.pt = +e.target.value; up(); });
+    $('#ov-st').addEventListener('input', (e) => { ov.st = +e.target.value; up(); });
+    $('#ov-k').addEventListener('input', (e) => { ov.k = +e.target.value; up(); });
+    up();
+  })();
+
+  /* 05 power budget (#w-pb): LMS current estimates; MB-102 limits (mb102-module, ams1117-dissipation ≈1,2 W) */
+  (() => {
+    const SRC = { usb: [500, 'USB 2.0 дає порту 500 мА; MB-102 пропускає їх на шину майже напряму.'],
+      mb9: [300, 'AMS1117-5.0 на MB-102 гарантує близько 1,2 Вт: (9 − 5) В × 0,3 А ≈ 1,2 Вт. Далі — тепловий захист.'],
+      mb65: [800, '(6,5 − 5) В × 0,8 А ≈ 1,2 Вт. Нижче 6,5 В стабілізатор уже не тримає 5 В.'],
+      ext: [3000, 'Окремий блок 5 В 3 А — на верхню шину напряму, повз стабілізатор MB-102. GND — спільна з платою.'] };
+    function up() {
+      const n = Math.round(parseFloat($('#pb-n').value)), s = $('#pb-s').value, istall = parseFloat($('#pb-i').value), src = $('#pb-src').value;
+      if (!(n >= 1) || !(istall > 0)) { setTxt($('#pb-note'), 'Введіть кількість серво й струм.'); return; }
+      const per = s === 'idle' ? 10 : s === 'move' ? Math.max(100, istall * 0.3) : istall;
+      const tot = n * per, [max, why] = SRC[src], ok = tot <= max * 0.8;
+      setTxt($('#pb-tot'), tot >= 1000 ? `${comma(tot / 1000, 2)} А` : `${Math.round(tot)} мА`);
+      setTxt($('#pb-max'), max >= 1000 ? `${comma(max / 1000, 1)} А` : `${max} мА`);
+      setTxt($('#pb-ok'), ok ? 'вистачить' : tot <= max ? 'на межі' : 'просяде');
+      $('#pb-okc').className = ok ? 'ok' : 'bad';
+      setTxt($('#pb-cap'), n <= 2 ? '470–1000 мкФ' : n <= 6 ? '2200–4700 мкФ' : '≈10 000 мкФ');
+      const bar = $('#pb-bar'); bar.querySelector('i').style.width = `${Math.min(100, tot / max * 100).toFixed(0)}%`; bar.classList.toggle('bad', !ok);
+      setTxt($('#pb-note'), `${why} ${s === 'move' ? 'Струм у русі тут — умовні 30 % від загальмованого, не менше 100 мА; на старті кожен рух на мить бере майже струм загальмованого, тому й потрібен конденсатор.' : s === 'idle' ? 'Без навантаження серво стоїть майже без струму; з плечем під вагою воно тримає позицію і бере більше.' : 'Загальмоване серво — найгірший випадок: вал уперся або тримає завеликий вантаж.'} Напруга конденсатора — з запасом, 16 В і вище для 5 В.`);
+    }
+    ['#pb-n', '#pb-s', '#pb-i', '#pb-src'].forEach((sel) => $(sel).addEventListener('input', up));
+    up();
+  })();
+
+  /* =====================================================================
+     08 Kit bench. Board header at column 28 (left header in row i, right header in row b). MB-102 on the left end:
+     top jumper 5 В, bottom jumper OFF (the bottom «+» rail is the 3V3 rail fed from j28). Pot RP1 on the left
+     (19/21/23). SG90 above the right end of the board, its connector on three jumpers: brown → top− 57, red → top+ 58,
+     orange → f60, and GPIO14 (j47) → j60 along the lane under row j. 5 V crosses the top rail break by a red bridge
+     31 → 33; the right top− half gets GND from a49 (board GND); 470 µF across the top rails at column 38.
+     The SG90 is drawn here (kit.js has no servo): body 22,8 × 12,2 mm, ears to 32 mm, at real scale (0,1 mm units).
+     ===================================================================== */
+  const K = window.Kit, KP = K.P;
+  const NETCOL = { 'net-3v3': 'n33', 'net-gnd': 'ngnd', 'net-sig': 'nsig', 'net-sig2': 'nsig2', 'net-5v': 'n5' };
+  const BC = { c0: 28, rp1: 19, sg: 57, cap: 38 };
+  function sg90(parent, x, y) {
+    // origin = output shaft centre, body vertical (cable leaves at the bottom)
+    const g = mk('g', { transform: `translate(${x} ${y})` }, parent);
+    mk('title', {}, g).textContent = 'Серво SG90 зверху: вихідний вал угорі, кабель (коричневий, червоний, оранжевий) іде вниз до роз\'єму';
+    mk('rect', { x: -61, y: -60, width: 122, height: 228, rx: 10, fill: '#2b63c4', stroke: '#173c7d', 'stroke-width': 3, opacity: '.92' }, g);
+    mk('rect', { x: -61, y: -4, width: 122, height: 34, fill: '#1f4f9f', opacity: '.9' }, g); // the ears seen edge-on
+    mk('rect', { x: -95, y: 2, width: 190, height: 22, rx: 6, fill: '#2b63c4', stroke: '#173c7d', 'stroke-width': 2 }, g);
+    mk('circle', { cx: -80, cy: 13, r: 6, fill: '#173c7d' }, g); mk('circle', { cx: 80, cy: 13, r: 6, fill: '#173c7d' }, g);
+    mk('circle', { cx: 0, cy: 0, r: 30, fill: '#2b63c4', stroke: '#173c7d', 'stroke-width': 2 }, g);
+    mk('text', { x: 0, y: 110, fill: '#e8eefb', 'font-size': 22, 'font-weight': 700, 'font-family': 'Arial, sans-serif', 'text-anchor': 'middle' }, g).textContent = 'SG90';
+    const horn = mk('g', {}, g);
+    mk('path', { d: 'M-14 0L-7 -150A8 8 0 0 1 7 -150L14 0A14 14 0 0 1 -14 0Z', fill: '#f5f3ee', stroke: '#b9b2a4', 'stroke-width': 2 }, horn);
+    for (let k = 1; k <= 5; k++) mk('circle', { cx: 0, cy: -20 - k * 24, r: 3.2, fill: '#c9c2b4' }, horn);
+    mk('circle', { cx: 0, cy: 0, r: 11, fill: '#e9e5dc', stroke: '#9c9486', 'stroke-width': 2 }, horn);
+    mk('circle', { cx: 0, cy: 0, r: 4, fill: '#7a7366' }, horn);
+    return { g, horn, set(a) { horn.setAttribute('transform', `rotate(${(a - 90).toFixed(1)})`); } };
+  }
+  function bench(svg, { nets = false, fault = null } = {}) {
+    const bb = K.part('breadboard', { parent: svg, title: 'Макетка WB-102, шини розірвані між стовпчиками 31 і 33' });
+    const H = (c, r) => bb.hole(c, r), A = (n) => bb.at(n), J = (c) => A('j' + c);
+    const out = { bb, wire: {} };
+    out.mb = K.part('power-module', { parent: svg, ...bb.rail('top', '+', 1), title: 'Модуль живлення MB-102 на лівому краї: верхня перемичка 5 В, нижня OFF' }).set({ top: '5V', bottom: 'OFF' });
+    const strips = mk('g', { class: 'kb-strips' }, svg);
+    const p0 = H(BC.c0, 'i');
+    out.esp = K.part('esp32s3', { parent: svg, x: p0.x, y: p0.y, rot: -90, title: 'Плата YD-ESP32-S3 у макетці: 3V3 у стовпчику 28, GPIO4 у 31, GPIO14 у 47, GND у 49' });
+    const pinCol = (name) => BC.c0 + Math.round((out.esp.pins[name].x - p0.x) / KP);
+    const C = { v33: pinCol('3V3'), g4: pinCol('GPIO4'), g14: pinCol('GPIO14'), gnd: pinCol('GND') };
+    const cSig = BC.sg + 3;
+    const strip = (net, cls, c, half) => {
+      if (!nets) return;
+      const a = H(c, half === 'top' ? 'a' : 'f');
+      mk('rect', { class: `kb-strip ${cls}`, 'data-net': net, x: a.x - 0.42 * KP, y: a.y - 0.42 * KP, width: 0.84 * KP, height: 4.84 * KP, rx: 8 }, strips);
+    };
+    const rail = (net, cls, side, sgn, c1, c2) => {
+      if (!nets) return;
+      const a = bb.rail(side, sgn, c1), b = bb.rail(side, sgn, c2);
+      mk('rect', { class: `kb-strip ${cls}`, 'data-net': net, x: a.x - 0.42 * KP, y: a.y - 0.42 * KP, width: b.x - a.x + 0.84 * KP, height: 0.84 * KP, rx: 8 }, strips);
+    };
+    // parts
+    out.rp1 = K.part('pot', { parent: svg, value: 'B10K', ...H(BC.rp1, 'f'), title: `Потенціометр RP1 10 кОм: виводи f${BC.rp1} (GND), f${BC.rp1 + 2} (повзунок, GPIO4), f${BC.rp1 + 4} (3V3)` });
+    const cp = bb.rail('top', '+', BC.cap);
+    out.cap = K.part('cap-electrolytic', { parent: svg, uf: 470, volts: 16, x: cp.x, y: cp.y, rot: 90, title: `Конденсатор C1 470 мкФ 16 В між верхніми шинами в стовпчику ${BC.cap}: «+» на шині плюс 5 В, «−» на шині мінус` });
+    // the servo above the board, its connector on three jumpers
+    const pin = (c) => ({ x: H(c, 'a').x, y: bb.rail('top', '+', c).y - KP * 3.2 });
+    const conn = mk('g', {}, svg);
+    const pB = pin(BC.sg), pR = pin(BC.sg + 1), pO = pin(cSig);
+    const xs = [pB.x, pR.x, pO.x], yC = pB.y - 150;
+    out.servo = sg90(svg, pR.x, yC - 330);
+    ['#6b3d1f', '#d0262b', '#f08a1c'].forEach((col, i) => mk('path', { d: `M${pR.x + (i - 1) * 9} ${yC - 330 + 168}V${yC - 40}L${xs[i]} ${yC}`, stroke: col, 'stroke-width': 8, fill: 'none', 'stroke-linejoin': 'round' }, conn));
+    mk('rect', { x: pB.x - KP / 2, y: yC, width: KP * 3, height: 140, rx: 4, fill: '#1c1c1e' }, conn);
+    mk('title', {}, conn).textContent = 'Роз\'єм серво: коричневий (GND), червоний (+5 В), оранжевий (сигнал)';
+    // net highlight strips
+    rail('v33', 'net-3v3', 'bottom', '+', 3, 31); rail('gnd', 'net-gnd', 'bottom', '-', 3, 31);
+    rail('gnd', 'net-gnd', 'top', '-', 3, 31); rail('gnd', 'net-gnd', 'top', '-', 33, 61); rail('v5', 'net-5v', 'top', '+', 3, 31);
+    if (fault !== 'br5') rail('v5', 'net-5v', 'top', '+', 33, 61);
+    strip('v33', 'net-3v3', C.v33); strip('gnd', 'net-gnd', C.gnd); strip('gnd', 'net-gnd', C.v33, 'top'); strip('gnd', 'net-gnd', C.gnd, 'top');
+    strip('gnd', 'net-gnd', BC.rp1); strip('gpio4', 'net-sig', BC.rp1 + 2); strip('v33', 'net-3v3', BC.rp1 + 4);
+    strip('gpio4', 'net-sig', C.g4); strip('gpio14', 'net-sig2', C.g14); strip('gpio14', 'net-sig2', cSig);
+    // wires
+    const w = (pts, col, net, cls) => {
+      const g = K.route(svg, pts, col);
+      if (nets) { g.dataset.net = net; g.style.color = `var(--${NETCOL[cls]})`; }
+      return g;
+    };
+    const yLane = J(1).y + KP * 1.15;
+    const yMid = (bb.rail('bottom', '+', 3).y + bb.rail('bottom', '-', 3).y) / 2;
+    const U = (from, to, y) => { const a = J(from), b = J(to); return [a, { x: a.x, y }, { x: b.x, y }, b]; };
+    out.wire.v33 = w([J(C.v33), A('bottom+' + C.v33)], 'orange', 'v33', 'net-3v3');
+    out.wire.rpv = w([J(BC.rp1 + 4), A('bottom+' + (BC.rp1 + 4))], 'orange', 'v33', 'net-3v3');
+    out.wire.rpg = w([J(BC.rp1), A('bottom-' + BC.rp1)], 'black', 'gnd', 'net-gnd');
+    out.wire.g4 = w(U(C.g4, BC.rp1 + 2, yMid), 'yellow', 'gpio4', 'net-sig');
+    out.wire.g14 = w(U(C.g14, cSig, yLane), 'blue', 'gpio14', 'net-sig2');
+    out.wire.gndL = w([A('a' + C.v33), A('top-' + C.v33)], 'black', 'gnd', 'net-gnd');
+    out.wire.gndR = w([A('a' + C.gnd), A('top-' + C.gnd)], 'black', 'gnd', 'net-gnd');
+    if (fault !== 'br5') out.wire.br5 = w([A('top+31'), A('top+33')], 'red', 'v5', 'net-5v');
+    out.wire.sb = w([pB, A('top-' + BC.sg)], 'brown', 'gnd', 'net-gnd');
+    out.wire.sr = w([pR, A('top+' + (BC.sg + 1))], 'red', 'v5', 'net-5v');
+    out.wire.so = w([pO, A('f' + cSig)], 'orange', 'gpio14', 'net-sig2');
+    const x0 = bb.rail('top', '+', 1).x - 230, x1 = bb.size.w + 10, yTop = yC - 330 - 200;
+    svg.setAttribute('viewBox', `${x0.toFixed(0)} ${(yTop - 20).toFixed(0)} ${(x1 - x0).toFixed(0)} ${(bb.size.h + 40 - yTop + 20).toFixed(0)}`);
+    svg.style.overflow = 'hidden';
+    return out;
+  }
+
+  /* ================================================================ 08 dual figure */
+  {
+    const kb = bench($('#bb-srv'), { nets: true });
+    function up() {
+      const k = +$('#bb-p').value, a = clamp(Math.round(k - 45), 0, 180);
+      kb.rp1.set({ pos: k / 270 });
+      kb.servo.set(a);
+      setTxt($('#bb-p-out'), `${k}°`);
+      const us = 500 + Math.trunc(a * 1900 / 180);
+      setTxt($('#bb-badge'), `вал ${a}° · ${us} мкс${a === 0 || a === 180 ? ' · упор' : ''}`);
+    }
+    $('#bb-p').addEventListener('input', up);
+    up();
+  }
+
+  /* cite links point into the collapsed source list: open it first */
+  const openTarget = () => {
+    const id = decodeURIComponent(location.hash.slice(1));
+    const el = id && document.getElementById(id);
+    const d = el && el.closest('details');
+    if (d && !d.open) { d.open = true; el.scrollIntoView(); }
+  };
+  window.addEventListener('hashchange', openTarget);
+  document.addEventListener('click', (e) => {
+    const a = e.target.closest('.cite a[href^="#src-"]');
+    if (a) { const d = document.getElementById(a.getAttribute('href').slice(1))?.closest('details'); if (d) d.open = true; }
+  });
+  openTarget();
+
+  /* =====================================================================
+     07 «Знайди несправність» (#hunt-srv): the bench of section 08 + the firmware; exactly one fault per case.
+     ===================================================================== */
+  {
+    const hkCode = (stage, file, rows) => {
+      const box = document.createElement('div');
+      box.className = 'hk-code';
+      box.innerHTML = `<div class="hk-h">${file}</div><pre>` + rows.map((r) => {
+        const [txt, k] = Array.isArray(r) ? r : [r, null];
+        return `<span class="hk-l"${k == null ? '' : ` data-hunt="${k}"`}>${txt || ' '}</span>`;
+      }).join('') + '</pre>';
+      stage.appendChild(box);
+    };
+    const hkBench = (stage, label, opts = {}) => {
+      const s = K.svg(stage, '0 0 10 10', label);
+      s.classList.add('kit-bench');
+      return bench(s, opts);
+    };
+    const hkTag = (el, i) => { if (el) el.setAttribute('data-hunt', String(i)); return el; };
+    Study.hunt($('#hunt-srv'), { key: '3-5', cases: [
+      { title: 'Лише півкола',
+        symptom: 'Ручку крутять від упору до упору, у консолі вал від 0° до 180°, а качалка за транспортиром проходить лише ≈90–100°. Не гуде, не гріється.',
+        build(st) {
+          hkCode(st, 'src/main.c', [['#define SERVO_DEG  180', 2], ['#define SERVO_MIN_US 1000           // як в уроці LMS', 0], '#define SERVO_MAX_US 2000', ['#define DUTY_FULL  16384', 1]]);
+        },
+        options: ['Межі 1000–2000 мкс — це лише частина ходу SG90; потрібне калібрування, ≈500–2400', 'Мало розрядів LEDC: 14 біт замало', 'SERVO_DEG має бути 90'],
+        answer: 0,
+        explain: 'Серво повертається туди, куди каже ширина імпульсу, а 1000–2000&nbsp;мкс для SG90 — близько половини ходу. Бібліотеки беруть 544–2400<sup class="cite" data-fact="arduino-servo-defaults"></sup>. Розширюйте межі кроками по 50&nbsp;мкс, поки вал доходить далі.' },
+      { title: 'Лог живий, серво мертве',
+        symptom: 'Консоль показує правильні кути, рядки з\'являються, коли крутять ручку. Серво не рухається взагалі і не тримає вал, якщо його повернути рукою.',
+        build(st) {
+          const kb2 = hkBench(st, 'Макетка як у розділі 08, але немає червоної перемички між стовпчиками 31 і 33 верхньої шини плюс.', { fault: 'br5' });
+          hkTag(kb2.wire.sr, 0); hkTag(kb2.cap, 1); hkTag(kb2.wire.so, 2);
+        },
+        options: ['На правій половині верхньої шини немає 5 В: бракує перемички через розрив', 'Конденсатор закорочує шину', 'Сигнальний дріт не на тій стороні канавки'],
+        answer: 0,
+        explain: 'Шини WB-102 розірвані посередині. MB-102 дає 5&nbsp;В лише лівій половині, а серво на правій. Без перемички 31 → 33 серво без живлення, хоч імпульси на GPIO14 є. Мультиметр на шині біля серво показав би 0&nbsp;В.' },
+      { title: 'Вал смикається сам',
+        symptom: 'Ручку не чіпають, а в консолі кути стрибають на десятки градусів, і серво смикається. Потенціометр справний: мультиметр на GPIO4 показує сталу напругу.',
+        build(st) {
+          hkCode(st, 'src/main.c', [['#define POT_CH     ADC_CHANNEL_0    // повзунок на GPIO4', 0], ['#define ATTEN      ADC_ATTEN_DB_12', 1], ['#define SAMPLES    8', 2]]);
+        },
+        options: ['ADC_CHANNEL_0 — це GPIO1, а не GPIO4: читається вільний вивід', 'Ослаблення 12 дБ замале', 'Треба більше замірів у середньому'],
+        answer: 0,
+        explain: 'На S3 канали ADC1_CH0…CH9 — це GPIO1…GPIO10<sup class="cite" data-fact="s3-adc1-pins"></sup>, тож GPIO4 — <code>ADC_CHANNEL_3</code>. Непідключений GPIO1 «плаває» і ловить завади, звідси стрибки. Усереднення тут не допоможе: середнє шуму — теж шум.' },
+      { title: 'Гуде на краю',
+        symptom: 'На лівому упорі ручки серво гуде, корпус теплий, а мультиметр у розриві червоного дроту показує сотні міліампер. Посередині все тихо.',
+        build(st) {
+          hkCode(st, 'src/main.c', [['#define SERVO_MIN_US 400            // «щоб точно дійшло до краю»', 0], ['#define SERVO_MAX_US 2400', 1], ['#define PERIOD_US  20000', 2]]);
+        },
+        options: ['400 мкс — за механічним упором: мотор тисне в упор', 'Період 20 мс задовгий', 'Правий край 2400 замалий'],
+        answer: 0,
+        explain: 'Контур серво хоче дістатися положення, якого вал механічно не досягне, і мотор безперервно тисне в упор — це струм загальмованого. Збільшуйте <code>SERVO_MIN_US</code>, поки гудіння не зникне, і додайте 20–50&nbsp;мкс запасу.' },
+      { title: 'duty завжди 0',
+        symptom: 'У консолі імпульс правильний (500…2400 мкс), а duty в кожному рядку 0. Серво не тримає положення.',
+        build(st) {
+          hkCode(st, 'src/main.c', [['int us = SERVO_MIN_US + last * (SERVO_MAX_US - SERVO_MIN_US) / SERVO_DEG;', 1], ['int duty = us / PERIOD_US * DUTY_FULL;      // частка періоду × 2^14', 0], ['ledc_set_duty(LEDC_LOW_SPEED_MODE, LEDC_CHANNEL_0, duty);', 2]]);
+        },
+        options: ['Цілочисельне ділення: us / 20000 = 0 для будь-якого імпульсу до 20 мс', 'Формула імпульсу неправильна', 'ledc_set_duty() не приймає int'],
+        answer: 0,
+        explain: 'У C <code>1450 / 20000</code> для цілих — 0, і множення на 16&nbsp;384 нічого не врятує. Спершу множте, потім діліть: <code>(us * DUTY_FULL + PERIOD_US / 2) / PERIOD_US</code>. 2400 × 16&nbsp;384 ≈ 39&nbsp;млн — у 32-бітний <code>int</code> вміщається.' },
+    ] });
+  }
+});
+</script>
+</body>
+</html>
