@@ -1,0 +1,1319 @@
+<!doctype html>
+<html lang="uk">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Урок 4.2 · I²C: синхронний послідовний інтерфейс з адресацією</title>
+<meta name="description" content="I²C на ESP32-S3: два дроти SDA і SCL, відкритий стік і підтяжки, START, 7-бітна адреса з R/W, ACK і NACK, повторний START, STOP, час наростання фронту і номінал підтяжок, сканер шини з OLED SSD1306 і модулем Tiny RTC (DS1307 + AT24C32), і домашнє завдання: план ініціалізації SSD1306.">
+<link rel="icon" href="../../favicon.svg" type="image/svg+xml">
+<link rel="icon" href="../../favicon-32.png" sizes="32x32" type="image/png">
+<link rel="apple-touch-icon" href="../../apple-touch-icon.png">
+<link rel="manifest" href="../../manifest.webmanifest">
+<meta name="theme-color" content="#f4f0e8">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Literata:opsz,wght@7..72,600..750&family=Onest:wght@400..700&family=JetBrains+Mono:wght@400..700&display=swap">
+<link rel="stylesheet" href="../../assets/study.css">
+<link rel="stylesheet" href="../../site-nav.css">
+<script src="../../site-theme.js"></script>
+<style>
+/* Page widgets only; colours come from study.css tokens. */
+.svg-t { fill: var(--ink); font: 500 13px var(--f-body); }
+.svg-m { fill: var(--muted); font: 500 13px var(--f-mono); }
+.svg-b { fill: var(--ink); font: 600 14px var(--f-body); }
+#why figure .svg-t, #why figure .svg-m { font-size: 15px; }
+.cnt { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin: 10px 0 0; }
+@media (min-width: 640px) { .cnt { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+.cnt div { border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; background: var(--panel); }
+.cnt span { display: block; font-size: 13px; color: var(--muted); line-height: 1.3; }
+.cnt b { font: 600 18px var(--f-mono); overflow-wrap: anywhere; }
+.cnt .ok b { color: var(--ok); } .cnt .bad b { color: var(--bad); } .cnt .warn b { color: var(--warn); }
+pre.code { font-size: 13px; }
+.seg { display: inline-flex; flex-wrap: wrap; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+.seg button { min-height: 42px; padding: 8px 12px; border: 0; background: var(--panel); color: var(--ink); font: 600 15px var(--f-mono); cursor: pointer; }
+.seg button + button { border-left: 1px solid var(--line); }
+.seg button[aria-pressed="true"] { background: var(--accent); color: var(--accent-ink); }
+.seg-row { display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: center; margin: 0 0 10px; }
+.seg-row > span { font-size: 14px; color: var(--muted); }
+.fixlist li { margin: 6px 0; }
+.tbl-modes td, .tbl-modes th { padding: 6px 8px; border-bottom: 1px solid var(--line); text-align: left; vertical-align: top; }
+.tbl-modes { border-collapse: collapse; width: 100%; font-size: 15px; }
+.tbl-wrap { overflow-x: auto; }
+.tbl-modes code { white-space: nowrap; }
+.tbl-modes td.n { font-family: var(--f-mono); white-space: nowrap; }
+.calc { display: grid; gap: 10px 14px; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); align-items: end; margin: 8px 0; }
+.calc label { display: grid; gap: 4px; font-size: 14px; color: var(--muted); }
+.calc input, .calc select { min-height: 42px; padding: 6px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); color: var(--ink); font: 500 16px var(--f-mono); width: 100%; box-sizing: border-box; }
+.calc-out { margin: 6px 0 0; font-size: 15px; }
+.calc-out b.ok, .ok-t { color: var(--ok); } .calc-out b.bad, .bad-t { color: var(--bad); } .warn-t { color: var(--warn); }
+.wsvg { display: block; width: 100%; height: auto; border: 1px solid var(--line); border-radius: 10px; background: var(--panel); }
+.bitrow { display: flex; flex-wrap: wrap; gap: 4px; margin: 8px 0 0; font: 600 14px var(--f-mono); }
+.bitrow span { display: inline-grid; place-items: center; min-width: 34px; padding: 4px 6px; border: 1px solid var(--line); border-radius: 6px; background: var(--panel); }
+.bitrow span small { display: block; font: 500 11px var(--f-mono); color: var(--muted); }
+.bitrow .st { border-color: var(--teach); } .bitrow .ad { border-color: var(--nsig2); } .bitrow .rg { border-color: var(--accent); }
+.bitrow .dt { border-color: var(--nsig3); } .bitrow .ak { border-color: var(--ok); }
+.bitrow .err { background: color-mix(in srgb, var(--bad) 16%, var(--panel)); border-color: var(--bad); }
+.hexin { min-height: 42px; width: 5.2em; padding: 4px 8px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); color: var(--ink); font: 600 17px var(--f-mono); text-align: center; }
+.hexin[aria-invalid="true"] { border-color: var(--bad); }
+
+/* ---------- wired-AND toggles ---------- */
+.wa-btns { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 10px; }
+.wa-btns button { min-height: 42px; padding: 8px 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); color: var(--ink); font: 600 14px var(--f-body); cursor: pointer; }
+.wa-btns button[aria-pressed="true"] { background: var(--ink); color: var(--panel); }
+#wa-svg { max-width: 560px; margin-inline: auto; }
+
+/* ---------- scanner grid ---------- */
+.scan-grid { display: grid; grid-template-columns: 2.4em repeat(16, minmax(0, 1fr)); gap: 2px; margin: 10px 0 0; font: 500 11px/1 var(--f-mono); }
+.scan-grid span { display: grid; place-items: center; min-height: 22px; border-radius: 4px; background: var(--panel); border: 1px solid var(--line); color: var(--muted); }
+.scan-grid .hd { border: 0; background: none; }
+.scan-grid .rsv { background: var(--sunk); color: transparent; border-style: dashed; }
+.scan-grid .fnd { background: color-mix(in srgb, var(--ok) 26%, var(--panel)); border-color: var(--ok); color: var(--ink); font-weight: 700; }
+.scan-grid .may { background: color-mix(in srgb, var(--warn) 22%, var(--panel)); border-color: var(--warn); color: var(--ink); font-weight: 700; }
+.scan-grid .tmo { background: color-mix(in srgb, var(--bad) 12%, var(--panel)); }
+.slog { margin: 10px 0 0; min-height: 90px; max-height: 190px; overflow: auto; padding: 8px 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--sunk); color: var(--ink); font: 13px/1.5 var(--f-mono); white-space: pre-wrap; }
+
+/* ---------- SSD1306 plan checker ---------- */
+.pb-in { display: block; width: 100%; box-sizing: border-box; min-height: 150px; padding: 8px 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--sunk); color: var(--ink); font: 14px/1.5 var(--f-mono); resize: vertical; }
+.pb-grid { display: grid; gap: 12px; grid-template-columns: minmax(0, 1fr); margin: 10px 0 0; }
+@media (min-width: 820px) { .pb-grid { grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); } }
+.pb-checks { margin: 0; padding: 0; list-style: none; font-size: 15px; }
+.pb-checks li { margin: 4px 0; padding: 4px 0 4px 26px; position: relative; }
+.pb-checks li::before { position: absolute; left: 4px; top: 4px; font-weight: 800; }
+.pb-checks li.ok::before { content: "✓"; color: var(--ok); }
+.pb-checks li.bad::before { content: "✗"; color: var(--bad); }
+.pb-checks li.warn::before { content: "!"; color: var(--warn); }
+.pb-table td, .pb-table th { padding: 4px 6px; border-bottom: 1px solid var(--line); text-align: left; vertical-align: top; font-size: 14px; }
+.pb-table { border-collapse: collapse; width: 100%; }
+.pb-table td:first-child { font-family: var(--f-mono); white-space: nowrap; }
+#pb-oled { display: block; width: 100%; max-width: 360px; height: auto; margin: 0 auto; border-radius: 8px; }
+.btn-row { display: flex; flex-wrap: wrap; gap: 8px; margin: 8px 0; }
+
+/* ---------- «Знайди несправність» code panel ---------- */
+.hk-code { margin-top: 8px; border: 1px solid var(--line); border-radius: 8px; background: var(--sunk); overflow: hidden; }
+.hk-h { padding: 5px 12px; border-bottom: 1px solid var(--line); font: 600 13px var(--f-mono); color: var(--muted); }
+.hk-code pre { margin: 0; padding: 8px 0; border: 0; border-radius: 0; background: none; box-shadow: none; max-width: none; color: var(--ink); font: 14px/1.55 var(--f-mono); font-variant-ligatures: none; overflow-x: auto; }
+.hk-l { display: block; padding: 0 12px; border-left: 3px solid transparent; white-space: pre; }
+.hn-stage .hk-l[data-hunt] { border-left-color: var(--line-strong); }
+.hn-stage .hk-l[data-hunt]:hover, .hn-stage .hk-l[data-hunt]:focus-visible { filter: none; background: color-mix(in srgb, var(--focus, var(--accent)) 12%, transparent); }
+.hn-stage .hk-l.hn-hit { filter: none; border-left-color: var(--bad); background: color-mix(in srgb, var(--bad) 14%, transparent); }
+.hn-stage .hk-l.hn-found { filter: none; border-left-color: var(--ok); background: color-mix(in srgb, var(--ok) 16%, transparent); }
+</style>
+</head>
+<body data-lesson="4-2">
+<nav class="site-nav" aria-label="Навігація сайтом" data-page="lesson:4-2">
+  <a class="sn-home" href="../../"><img src="../../favicon.svg" alt="">← Карта курсу</a>
+</nav>
+<main class="hub">
+
+  <!-- ============================================================ 00 header -->
+  <header id="top">
+    <p class="eyebrow">Модуль 4 · Урок 4.2 · ср 09.12</p>
+    <h1>I²C: два дроти <span>і адреса для кожного пристрою</span></h1>
+    <p class="lead">Дисплей, годинник і пам'ять на одній парі дротів. Розберемося, чому лінії I²C тільки тягнуть до нуля, а одиницю дають резистори, як майстер починає обмін, називає адресу й отримує ACK або NACK, чому від номіналу підтяжки залежить, чи встигне фронт, і що показує сканер шини. Домашнє завдання — письмовий план ініціалізації дисплея SSD1306.</p>
+    <ul class="chips" aria-label="Про урок">
+      <li><span class="chip"><span class="k">≈</span> 35 хв читання</span></li>
+      <li><a class="chip" href="#circuit">Потрібно: ESP32-S3, OLED SSD1306, модуль Tiny RTC, 2 × 4,7 кОм</a></li>
+      <li><a class="chip" href="../4-1/">Спершу: урок 4.1 · UART</a></li>
+      <li><a class="chip" href="../1-4/">Урок 1.4 · підтяжки</a></li>
+    </ul>
+    <div class="actions">
+      <a class="btn primary" href="#check">Я це знаю → до самоперевірки</a>
+    </div>
+  </header>
+
+  <!-- ============================================================ lab: transaction builder (not a section.hs: the TOC skips it) -->
+  <section class="lab wide" id="txn" aria-labelledby="txn-h">
+    <header class="lab-head"><h2 id="txn-h">Лабораторія · одна транзакція I²C</h2><p>Задайте адресу, регістр і дані. Подивіться, як майстер формує START, адресний байт із бітом R/W, хто відповідає ACK, де стоїть повторний START і скільки це триває.</p></header>
+    <div class="lab-stage">
+      <svg id="tx-svg" class="wsvg" viewBox="0 0 960 230" role="img" aria-label="Часова діаграма I²C: верхня лінія SDA, нижня SCL. Спершу обидві HIGH, потім START (SDA падає при високому SCL), далі байти по 8 біт старшим уперед, після кожного дев'ятий такт підтвердження, наприкінці STOP (SDA зростає при високому SCL). Колір ділянки SDA показує, хто її веде: майстер, пристрій чи ніхто."></svg>
+      <div class="bitrow" id="tx-bits" aria-live="polite"></div>
+    </div>
+    <div class="lab-ctl">
+      <div class="seg" role="group" aria-label="Операція" id="tx-op">
+        <button type="button" data-v="w" aria-pressed="true">запис</button>
+        <button type="button" data-v="r" aria-pressed="false">читання</button>
+        <button type="button" data-v="p" aria-pressed="false">лише адреса</button>
+      </div>
+      <label class="lab-range">Адреса 0x<input class="hexin" type="text" id="tx-addr" value="3C" maxlength="2" inputmode="text" aria-label="7-бітна адреса, шістнадцяткова"></label>
+      <label class="lab-range">Регістр 0x<input class="hexin" type="text" id="tx-reg" value="00" maxlength="2" aria-label="Регістр або control byte, шістнадцятковий"></label>
+      <label class="lab-range">Дані 0x<input class="hexin" type="text" id="tx-data" value="AF" maxlength="2" aria-label="Байт даних для запису, шістнадцятковий"></label>
+      <div class="seg" role="group" aria-label="Пристрій на шині" id="tx-dev">
+        <button type="button" data-v="ok" aria-pressed="true">пристрій є</button>
+        <button type="button" data-v="na" aria-pressed="false">немає</button>
+        <button type="button" data-v="nd" aria-pressed="false">NACK на даних</button>
+      </div>
+      <div class="seg" role="group" aria-label="Частота SCL" id="tx-hz">
+        <button type="button" data-v="100000" aria-pressed="true">100 кГц</button>
+        <button type="button" data-v="400000" aria-pressed="false">400 кГц</button>
+      </div>
+    </div>
+    <div class="lab-read">
+      <div><b>Адресний байт</b><output id="tx-ab">—</output></div>
+      <div><b>Тактів SCL</b><output id="tx-clk">—</output></div>
+      <div><b>Триває ≈</b><output id="tx-t">—</output></div>
+      <div><b>Відповідь</b><output id="tx-res">—</output></div>
+    </div>
+    <p class="lab-note" id="tx-note" aria-live="polite"></p>
+    <p class="lab-note"><b>Це модель, а не запис аналізатора.</b> SDA змінюється лише при низькому SCL, START і STOP — єдині зміни SDA при високому SCL<sup class="cite" data-fact="4-2-i2c-data-valid"></sup><sup class="cite" data-fact="4-2-i2c-start-stop"></sup>. Час порахований як «тактів × період», без пауз навколо START і STOP. Байт, прочитаний із пристрою, тут умовний — 0x25.</p>
+    <div class="missions" id="tx-ms"></div>
+  </section>
+
+  <!-- ============================================================ 01 why -->
+  <section class="hs" id="why">
+    <h2><span class="n">01</span> Навіщо це</h2>
+    <p>UART з уроку 4.1 з'єднує рівно двох. А якщо до мікроконтролера треба під'єднати дисплей, годинник, датчик і пам'ять? Чотири UART у ESP32-S3 немає, та й дротів забагато. I²C (вимовляють «ай-ту-сі», ще називають TWI) вирішує це двома лініями: <b>SDA</b> — дані, <b>SCL</b> — такт. Усі пристрої висять на тих самих двох дротах паралельно, а щоб звернутися до одного, майстер на початку кожного обміну називає його <b>адресу</b>. Тактовий сигнал дає майстер, тож про швидкість наперед домовлятися не треба, як в UART<sup class="cite" data-fact="4-2-i2c-bus-lines"></sup>.</p>
+    <figure>
+      <svg viewBox="0 0 360 170" role="img" aria-label="Шина I²C: ESP32-S3 ліворуч, від нього праворуч ідуть дві лінії SDA і SCL. Обидві через резистори 4,7 кілоом підтягнуті до 3,3 вольта. До ліній паралельно під'єднано OLED з адресою 0x3C, DS1307 з адресою 0x68 і EEPROM AT24C32 з адресою 0x50.">
+        <rect x="6" y="50" width="70" height="80" rx="8" fill="var(--panel)" stroke="var(--line-strong)"/>
+        <text class="svg-b" x="41" y="94" text-anchor="middle">ESP32-S3</text>
+        <path d="M76 76H350" stroke="var(--nsig2)" stroke-width="2.5"/>
+        <path d="M76 110H350" stroke="var(--nsig)" stroke-width="2.5"/>
+        <text class="svg-m" x="342" y="70" text-anchor="end">SDA</text>
+        <text class="svg-m" x="342" y="128" text-anchor="end">SCL</text>
+        <path d="M96 14H140" stroke="var(--n33, var(--bad))" stroke-width="2"/>
+        <text class="svg-m" x="146" y="19">3,3 В</text>
+        <rect x="92" y="24" width="8" height="30" fill="var(--panel)" stroke="var(--ink)"/>
+        <rect x="114" y="24" width="8" height="30" fill="var(--panel)" stroke="var(--ink)"/>
+        <path d="M96 14V24M118 14V24M96 54V76M118 54V110" stroke="var(--ink)" stroke-width="1.5"/>
+        <text class="svg-m" x="130" y="46" style="font-size:12px">4,7 кОм</text>
+        <g>
+          <rect x="170" y="140" width="52" height="26" rx="5" fill="var(--panel)" stroke="var(--line-strong)"/>
+          <text class="svg-m" x="196" y="158" text-anchor="middle" style="font-size:12px">OLED 3C</text>
+          <path d="M184 140V76M208 140V110" stroke="var(--ink)" stroke-width="1.5"/>
+          <rect x="232" y="140" width="56" height="26" rx="5" fill="var(--panel)" stroke="var(--line-strong)"/>
+          <text class="svg-m" x="260" y="158" text-anchor="middle" style="font-size:12px">RTC 68</text>
+          <path d="M246 140V76M272 140V110" stroke="var(--ink)" stroke-width="1.5"/>
+          <rect x="296" y="140" width="58" height="26" rx="5" fill="var(--panel)" stroke="var(--line-strong)"/>
+          <text class="svg-m" x="325" y="158" text-anchor="middle" style="font-size:12px">EEPROM 50</text>
+          <path d="M310 140V76M338 140V110" stroke="var(--ink)" stroke-width="1.5"/>
+        </g>
+        <g fill="var(--ink)"><circle cx="184" cy="76" r="3"/><circle cx="246" cy="76" r="3"/><circle cx="310" cy="76" r="3"/><circle cx="208" cy="110" r="3"/><circle cx="272" cy="110" r="3"/><circle cx="338" cy="110" r="3"/><circle cx="96" cy="76" r="3"/><circle cx="118" cy="110" r="3"/></g>
+      </svg>
+      <figcaption>Два дроти на всіх, дві підтяжки на всю шину. GND спільна (на малюнку не показана).</figcaption>
+    </figure>
+  </section>
+
+  <!-- ============================================================ 02 goals -->
+  <section class="hs" id="goals">
+    <h2><span class="n">02</span> Після уроку ви зможете</h2>
+    <ul>
+      <li><b>намалювати</b> транзакцію I²C: START, адреса + R/W, ACK або NACK, байти даних, повторний START, STOP;</li>
+      <li><b>перевести</b> «8-бітну» адресу з даташита (0x78 / 0x79) у 7-бітну (0x3C), яку чекають Wire і ESP-IDF;</li>
+      <li><b>пояснити</b>, чому виходи I²C — відкритий стік і навіщо підтяжки, а також чим погані завеликі й замалі;</li>
+      <li><b>порахувати</b> час наростання фронту для підтяжки й ємності шини та порівняти з межею режиму;</li>
+      <li><b>прочитати</b> результат сканера шини й знайти причину, коли він порожній;</li>
+      <li><b>скласти</b> план ініціалізації SSD1306 для 128×64 і 128×32 і під'єднати OLED та Tiny RTC до ESP32-S3.</li>
+    </ul>
+  </section>
+
+  <!-- ============================================================ «Коротко» -->
+  <aside class="tldr" aria-labelledby="tldr-h">
+    <h2 class="tldr-h" id="tldr-h">Коротко</h2>
+    <p class="tldr-time">≈ 12 хв основне · віджети й практика — ще ≈ 45 хв</p>
+    <ol>
+      <li>SDA і SCL — відкритий стік: пристрої тільки тягнуть до 0, одиницю дає підтяжка. Без підтяжок шина не працює. <a href="#ideas">→ 04</a></li>
+      <li>Транзакція: START → 7 біт адреси + R/W → ACK → байти, кожен із ACK → STOP. Читання регістру: запис номера регістру, повторний START, читання. <a href="#ideas">→ 04</a></li>
+      <li>Адреса 7-бітна. «0x78 / 0x79» з даташита — це адресний байт разом із R/W: 0x78 &gt;&gt; 1 = 0x3C. <a href="#addr">→ 04</a></li>
+      <li>Фронт: t<sub>r</sub> ≈ 0,85·R·C. Межа 1000&nbsp;нс на 100&nbsp;кГц і 300&nbsp;нс на 400&nbsp;кГц. Підтяжки модулів додаються паралельно. <a href="#poe">→ 05</a></li>
+      <li>DS1307 — лише 100&nbsp;кГц і живлення 4,5–5,5&nbsp;В. Підтяжки шини ведемо до 3,3&nbsp;В, а не до 5&nbsp;В. <a href="#circuit">→ 08</a></li>
+      <li>ESP32-S3: виводи I²C будь-які; беремо GPIO8 (SDA) і GPIO9 (SCL), як в Arduino-ESP32. Драйвер — <code>driver/i2c_master.h</code>. <a href="#circuit">→ 08</a></li>
+    </ol>
+  </aside>
+
+  <!-- ============================================================ 03 warm-up -->
+  <section class="hs" id="warmup">
+    <h2><span class="n">03</span> Розминка: згадаймо</h2>
+    <div class="quiz" data-mode="warmup" data-from="auto" data-n="3"></div>
+  </section>
+
+  <!-- ============================================================ 04 ideas -->
+  <section class="hs" id="ideas">
+    <h2><span class="n">04</span> Головні ідеї</h2>
+
+    <article class="idea" id="open-drain">
+      <h3>Відкритий стік: тягнути можна лише до нуля</h3>
+      <p>Вихід звичайного GPIO — двотактний (push-pull): він активно дає і 3,3&nbsp;В, і 0. Якби два такі виходи на одному дроті сперечалися (один HIGH, другий LOW), між ними пішов би струм короткого замикання. У I²C кожен пристрій має на SDA і SCL лише ключ на землю — <b>відкритий стік</b>. Ключ або тягне лінію до 0, або відпускає її. Одиницю дає <b>підтяжка</b> — резистор до живлення<sup class="cite" data-fact="4-2-i2c-bus-lines"></sup>.</p>
+      <p>Звідси головне правило: лінія в 1, лише коли її відпустили <b>всі</b>. Досить одному тягнути — на лінії 0. Це «монтажне І» (wired-AND). На ньому тримається все: ACK (пристрій притискає SDA, яку відпустив майстер), розтягування такту (пристрій тримає SCL у нулі, поки не готовий)<sup class="cite" data-fact="4-2-i2c-clock-stretch"></sup>, арбітраж двох майстрів<sup class="cite" data-fact="4-2-i2c-arbitration"></sup>.</p>
+      <div class="panel">
+        <div class="ph"><h3>Монтажне І на лінії SDA</h3><span class="small">три пристрої, одна підтяжка 4,7 кОм до 3,3 В</span></div>
+        <div class="pb">
+          <div class="wa-btns" role="group" aria-label="Хто тягне лінію до нуля">
+            <button type="button" data-i="0" aria-pressed="false">ESP32-S3 тягне до 0</button>
+            <button type="button" data-i="1" aria-pressed="false">OLED тягне до 0</button>
+            <button type="button" data-i="2" aria-pressed="false">RTC тягне до 0</button>
+          </div>
+          <div class="seg-row"><span>Підтяжка:</span>
+            <div class="seg" role="group" aria-label="Підтяжка" id="wa-pu"><button type="button" data-v="1" aria-pressed="true">є</button><button type="button" data-v="0" aria-pressed="false">немає</button></div>
+            <span>Виходи:</span>
+            <div class="seg" role="group" aria-label="Тип виходів" id="wa-mode"><button type="button" data-v="od" aria-pressed="true">відкритий стік</button><button type="button" data-v="pp" aria-pressed="false">push-pull</button></div>
+          </div>
+          <svg id="wa-svg" class="wsvg" viewBox="0 0 420 200" role="img" aria-label="Лінія SDA з підтяжкою до 3,3 вольта і три пристрої під нею. Кожен пристрій показано як ключ на землю: замкнений, коли пристрій тягне лінію до нуля. Праворуч — рівень на лінії."></svg>
+          <p class="calc-out" id="wa-out" aria-live="polite"></p>
+        </div>
+      </div>
+      <p class="key"><b>Головне</b>Пристрої I²C ніколи не «дають одиницю». Одиниця — це коли всі відпустили, а підтяжка підняла лінію.</p>
+    </article>
+
+    <article class="idea" id="frame-i2c">
+      <h3>Транзакція: START, адреса, ACK, дані, STOP</h3>
+      <p>Поки шина вільна, SDA і SCL у HIGH. Правило бітів просте: <b>SDA змінюється, тільки коли SCL у LOW</b>, а поки SCL у HIGH, біт на SDA стоїть і його читають<sup class="cite" data-fact="4-2-i2c-data-valid"></sup>. Дві зміни SDA при високому SCL зарезервовано під особливі сигнали<sup class="cite" data-fact="4-2-i2c-start-stop"></sup>:</p>
+      <ul>
+        <li><b>START</b> — SDA падає, поки SCL високий. Шина стала зайнятою.</li>
+        <li><b>STOP</b> — SDA зростає, поки SCL високий. Шина вільна.</li>
+        <li><b>Повторний START (Sr)</b> — START без попереднього STOP: майстер не відпускає шину і починає наступну частину обміну, наприклад змінює напрямок із запису на читання.</li>
+      </ul>
+      <p>Після START іде байт: <b>7 біт адреси</b> і восьмий біт <b>R/W</b> (0 — запис, 1 — читання), старшим бітом уперед<sup class="cite" data-fact="4-2-i2c-address-rw"></sup><sup class="cite" data-fact="4-2-i2c-byte-msb"></sup>. На дев'ятому такті передавач відпускає SDA, а приймач притискає її до нуля — це <b>ACK</b>. Якщо SDA лишилася в 1 — <b>NACK</b>: такої адреси немає, пристрій зайнятий, не зрозумів дані або майстер-приймач каже «досить»<sup class="cite" data-fact="4-2-i2c-ack"></sup>.</p>
+      <div class="tbl-wrap"><table class="tbl-modes">
+        <thead><tr><th>Що робимо</th><th>На шині (сірим — від пристрою)</th></tr></thead>
+        <tbody>
+          <tr><td>Запис регістру</td><td class="n">S · адреса+W · <i>A</i> · регістр · <i>A</i> · дані · <i>A</i> · P</td></tr>
+          <tr><td>Читання регістру</td><td class="n">S · адреса+W · <i>A</i> · регістр · <i>A</i> · Sr · адреса+R · <i>A</i> · <i>дані</i> · NACK · P</td></tr>
+          <tr><td>Сканер (перевірка адреси)</td><td class="n">S · адреса+W · <i>A</i> або <i>N</i> · P</td></tr>
+        </tbody>
+      </table></div>
+      <p>Два уточнення до LMS. Про ACK там сказано «приймач тягне SDA вниз, коли SCL = HIGH». Точніше: приймач опускає SDA ще при низькому SCL і тримає нуль увесь високий півперіод дев'ятого такту; зміна SDA при високому SCL була б уже START чи STOP<sup class="cite" data-fact="lms-err-4-2-ack-timing"></sup>. І START не «гарантує, що жоден інший майстер не захопить шину»: два майстри можуть почати одночасно, тоді біт за бітом вирішує арбітраж — хто віддав 1, а побачив 0, програв і замовкає<sup class="cite" data-fact="lms-err-4-2-start-guarantee"></sup>.</p>
+      <p>Як дізнатися, що пішло не так? Arduino <code>Wire.endTransmission()</code> повертає: 0 — успіх, 1 — дані не вмістилися в буфер, <b>2 — NACK на адресі</b>, <b>3 — NACK на даних</b>, 4 — інша помилка, 5 — тайм-аут<sup class="cite" data-fact="4-2-wire-endtx-codes"></sup>. У LMS 2 і 4 переставлені<sup class="cite" data-fact="lms-err-4-2-wire-codes"></sup>. А в Arduino-ESP32 будь-який NACK дає 2, бо драйвер ESP-IDF не розрізняє, де саме був NACK<sup class="cite" data-fact="4-2-esp32-wire-codes"></sup>. В ESP-IDF <code>i2c_master_probe()</code> на NACK повертає <code>ESP_ERR_NOT_FOUND</code><sup class="cite" data-fact="4-2-idf-i2c-master-api"></sup>.</p>
+      <p class="key"><b>Головне</b>Кожен байт — 9 тактів: 8 біт і ACK. Читання регістру — це запис номера регістру, повторний START і читання.</p>
+    </article>
+
+    <article class="idea" id="addr">
+      <h3>Адреси: 7 біт, а не 8</h3>
+      <p>Адреса I²C — 7 біт, від 0x00 до 0x7F. Але 0x00–0x07 і 0x78–0x7F зарезервовано під службові функції, тож пристроям лишається 0x08–0x77 — 112 адрес<sup class="cite" data-fact="4-2-i2c-reserved"></sup>. Сканери перебирають саме цей діапазон. Скільки пристроїв реально вміститься, вирішує не адреса, а ємність шини (про це нижче).</p>
+      <p>Деякі даташити пишуть «адресу» вже зсунутою разом із бітом R/W. Так у SSD1306: біти <code>0111100 R/W</code><sup class="cite" data-fact="4-2-ssd1306-i2c"></sup>, тобто адресний байт 0x78 для запису і 0x79 для читання. Wire в Arduino і <code>device_address</code> в ESP-IDF чекають 7 біт — <b>0x3C</b>; біт R/W бібліотека додасть сама. А STM32 HAL навпаки чекає вже зсунуту адресу: <code>0x3C &lt;&lt; 1</code>. Детальніше — в уроці 4.3.</p>
+      <div class="tbl-wrap"><table class="tbl-modes">
+        <thead><tr><th>Пристрій</th><th>Адреса (7 біт)</th><th>Чим змінити</th></tr></thead>
+        <tbody>
+          <tr><td>OLED SSD1306</td><td class="n">0x3C / 0x3D</td><td>вивід SA0 (на модулі — перемичка)<sup class="cite" data-fact="4-2-ssd1306-i2c"></sup></td></tr>
+          <tr><td>Годинник DS1307</td><td class="n">0x68</td><td>ніяк, адреса фіксована<sup class="cite" data-fact="4-2-ds1307-supply-speed"></sup></td></tr>
+          <tr><td>EEPROM AT24C32 (на тому ж модулі Tiny RTC)</td><td class="n">0x50–0x57</td><td>виводи A2 A1 A0<sup class="cite" data-fact="4-2-at24c32-addr"></sup></td></tr>
+          <tr><td>Гіроскоп MPU-6050</td><td class="n">0x68 / 0x69</td><td>вивід AD0<sup class="cite" data-fact="4-2-mpu6050-addr"></sup></td></tr>
+          <tr><td>PCF8574 (адаптер LCD 16×2)</td><td class="n">0x20–0x27</td><td>A2 A1 A0</td></tr>
+          <tr><td>PCF8574<b>A</b></td><td class="n">0x38–0x3F</td><td>A2 A1 A0 — це інша мікросхема<sup class="cite" data-fact="4-2-pcf8574-addr"></sup></td></tr>
+          <tr><td>BME280 (урок 4.4)</td><td class="n">0x76 / 0x77</td><td>вивід SDO<sup class="cite" data-fact="4-2-bme280-addr"></sup></td></tr>
+        </tbody>
+      </table></div>
+      <p>Дві поправки до LMS. «0x27 або 0x3F перемичками A0–A2» — ні: перемички дають 0x20–0x27, а 0x3F буває лише в PCF8574A<sup class="cite" data-fact="lms-err-4-2-pcf8574a"></sup>. І MPU-6050 справді конфліктує з DS1307 на 0x68 — тоді на MPU-6050 подають AD0 = 1, і він переїде на 0x69.</p>
+      <p class="key"><b>Головне</b>Бачите в даташиті «0x78» чи «0xD0» — зсуньте праворуч на 1 біт: 0x3C, 0x68.</p>
+    </article>
+
+    <article class="idea" id="speed">
+      <h3>Швидкість, підтяжки і фронт</h3>
+      <p>Режими I²C: <b>Standard</b> до 100&nbsp;кГц, <b>Fast</b> до 400&nbsp;кГц, <b>Fast-mode Plus</b> до 1&nbsp;МГц<sup class="cite" data-fact="4-2-i2c-modes"></sup>. ESP32-S3 як майстер — до 400&nbsp;кГц<sup class="cite" data-fact="4-2-idf-i2c-s3"></sup>. А DS1307 з нашого модуля годинника — <b>лише 100&nbsp;кГц</b><sup class="cite" data-fact="4-2-ds1307-supply-speed"></sup>: шина працює на швидкості найповільнішого пристрою. LMS радить «спробувати 400&nbsp;кГц, якщо дроти короткі» — з DS1307 на шині цього робити не варто<sup class="cite" data-fact="lms-err-4-2-ds1307-400k"></sup>.</p>
+      <p>Спад (1 → 0) робить транзистор — швидко. Наріст (0 → 1) робить підтяжка, заряджаючи ємність дротів і виводів через свій опір. Від 30&nbsp;% до 70&nbsp;% напруги живлення фронт наростає за <b>t<sub>r</sub> = 0,8473·R·C</b>. Специфікація обмежує його: <b>1000&nbsp;нс</b> у Standard, <b>300&nbsp;нс</b> у Fast; ємність лінії — до <b>400&nbsp;пФ</b><sup class="cite" data-fact="4-2-i2c-rise-cb"></sup><sup class="cite" data-fact="4-2-i2c-rp-formula"></sup>. Кожен вивід пристрою додає до 10&nbsp;пФ<sup class="cite" data-fact="4-2-i2c-pin-cap"></sup>, решту — дроти й макетка.</p>
+      <ul>
+        <li><b>Завелика підтяжка</b> (10&nbsp;кОм і більше, або лише внутрішні ≈45&nbsp;кОм ESP32-S3<sup class="cite" data-fact="s3-pullup"></sup> чи 30–50&nbsp;кОм STM32F411<sup class="cite" data-fact="4-2-f411-pullup"></sup>) — фронт повільний, на 400&nbsp;кГц біт не встигає піднятися. ESP-IDF прямо радить зовнішні 2–5&nbsp;кОм<sup class="cite" data-fact="4-2-idf-i2c-s3"></sup>.</li>
+        <li><b>Замала підтяжка</b> — коли пристрій тягне лінію до нуля, через резистор іде струм. Пристрій гарантує 0,4&nbsp;В лише при струмі до 3&nbsp;мА, тож R<sub>min</sub> = (3,3 − 0,4)&nbsp;/&nbsp;3&nbsp;мА ≈ 967&nbsp;Ом<sup class="cite" data-fact="4-2-i2c-rp-formula"></sup>.</li>
+        <li><b>Підтяжки модулів додаються паралельно.</b> На платах OLED і Tiny RTC часто вже є свої резистори<sup class="cite" data-fact="4-2-module-pullups"></sup>. Два модулі по 4,7&nbsp;кОм і ваші 4,7&nbsp;кОм дають разом ≈1,6&nbsp;кОм. Рахуйте всі резистори на шині.</li>
+      </ul>
+      <p>LMS пише, що Standard-mode «безпечний за будь-якої довжини дротів». Ні: межі 400&nbsp;пФ і 1000&nbsp;нс діють і на 100&nbsp;кГц. Для довгого кабелю зменшують підтяжку, знижують частоту або ставлять буфер шини<sup class="cite" data-fact="lms-err-4-2-any-length"></sup>. І ще: I²C не обіцяє, що пристрій можна безпечно під'єднати чи від'єднати на ходу. Пристрій, що вмикається, може смикнути лінії або втримати їх у нулі<sup class="cite" data-fact="lms-err-4-2-hot-plug"></sup>. Під'єднуйте модулі при вимкненому живленні.</p>
+      <p class="key"><b>Головне</b>Зовнішні 4,7&nbsp;кОм на SDA і SCL, короткі дроти, 100&nbsp;кГц, поки на шині DS1307. Внутрішні підтяжки — не замість зовнішніх.</p>
+    </article>
+
+    <details class="more">
+      <summary>Детальніше: I²C в ESP32-S3 і STM32F411</summary>
+      <p><b>ESP32-S3</b> має 2 контролери I²C<sup class="cite" data-fact="4-2-idf-i2c-s3"></sup>, і через матрицю GPIO їх можна вивести майже на будь-які виводи<sup class="cite" data-fact="s3-gpio-matrix"></sup>. Типових виводів у ESP-IDF немає — ви задаєте їх у конфігурації шини. В Arduino-ESP32 для S3 <code>Wire.begin()</code> без аргументів бере SDA&nbsp;=&nbsp;GPIO8, SCL&nbsp;=&nbsp;GPIO9<sup class="cite" data-fact="core-s3-i2c-default-pins"></sup>; їх беремо й ми. У LMS тут суперечність: «GPIO8/9» і одразу «GPIO5 SDA і GPIO4 SCL»<sup class="cite" data-fact="lms-err-4-2-s3-pins"></sup>. GPIO21/22 — це класичний ESP32; GPIO22 у S3 немає взагалі<sup class="cite" data-fact="s3-gpio-numbering"></sup>.</p>
+      <p>Код ESP-IDF в LMS написаний на старому драйвері <code>driver/i2c.h</code> (<code>i2c_param_config</code>, <code>i2c_driver_install</code>). У v5.2 його замінив новий <code>driver/i2c_master.h</code>, а у v6 старий оголошено End-of-Life: компілятор попереджає, у v7 його приберуть<sup class="cite" data-fact="4-2-idf-i2c-legacy-eol"></sup><sup class="cite" data-fact="lms-err-4-2-legacy-driver"></sup>. Новий драйвер ділить роботу на шину й пристрої:</p>
+      <pre class="code"><code>#include "driver/i2c_master.h"
+#define PIN_SDA 8
+#define PIN_SCL 9
+
+i2c_master_bus_config_t bus_cfg = {
+    .i2c_port = I2C_NUM_0,
+    .sda_io_num = PIN_SDA,
+    .scl_io_num = PIN_SCL,
+    .clk_source = I2C_CLK_SRC_DEFAULT,
+    .glitch_ignore_cnt = 7,
+};
+i2c_master_bus_handle_t bus;
+ESP_ERROR_CHECK(i2c_new_master_bus(&amp;bus_cfg, &amp;bus));
+
+i2c_device_config_t rtc_cfg = {
+    .dev_addr_length = I2C_ADDR_BIT_LEN_7,
+    .device_address = 0x68,      // 7 біт, без R/W
+    .scl_speed_hz = 100000,      // DS1307 — лише 100 кГц
+};
+i2c_master_dev_handle_t rtc;
+ESP_ERROR_CHECK(i2c_master_bus_add_device(bus, &amp;rtc_cfg, &amp;rtc));
+
+uint8_t reg = 0x00, sec;
+// запис номера регістру, повторний START, читання одного байта
+ESP_ERROR_CHECK(i2c_master_transmit_receive(rtc, &amp;reg, 1, &amp;sec, 1, 100));</code></pre>
+      <p class="small"><code>CMakeLists.txt</code>: <code>REQUIRES esp_driver_i2c</code>. У Rust (esp-idf-hal) те саме — <code>I2cDriver::new(p.i2c0, p.pins.gpio8, p.pins.gpio9, &amp;I2cConfig::new().baudrate(100.kHz().into()))</code> і <code>i2c.write_read(0x68, &amp;[0x00], &amp;mut buf, BLOCK)</code>.</p>
+      <p><b>STM32F411CEU6 (Black Pill)</b>: I2C1 — PB6 (SCL) / PB7 (SDA) або PB8 / PB9, альтернативна функція AF4. Для I2C2 LMS називає PB11 і PB10, але PB11 у корпусі UFQFPN48 немає; SDA для I2C2 — PB3 або PB9 (AF9), SCL — PB10<sup class="cite" data-fact="4-2-f411-i2c-pins"></sup><sup class="cite" data-fact="lms-err-4-2-f411-i2c2"></sup>. Беремо I2C1 на PB6/PB7. Внутрішня підтяжка STM32 — 30–50&nbsp;кОм, як і в ESP32-S3 закволо для шини<sup class="cite" data-fact="4-2-f411-pullup"></sup>.</p>
+    </details>
+  </section>
+
+  <!-- ============================================================ 05 POE -->
+  <section class="hs" id="poe">
+    <h2><span class="n">05</span> Спрогнозуйте → перевірте → поясніть</h2>
+
+    <div class="predict" data-ok="1" data-gate="w-rt"
+         data-why="t_r = 0,8473 × 10 кОм × 200 пФ ≈ 1,7 мкс. На 400 кГц увесь період SCL — 2,5 мкс, а межа наростання — 300 нс: фронт довший у п'ять із гаком разів. Навіть для 100 кГц (межа 1000 нс) цього забагато. Потрібна менша підтяжка або менша ємність.">
+      <span class="tag">Спрогнозуйте</span>
+      <p>Шина з дротами пів метра: ємність лінії ≈200&nbsp;пФ. Підтяжки 10&nbsp;кОм, частота 400&nbsp;кГц. Чи вкладеться фронт SDA у межу специфікації?</p>
+      <div class="opts">
+        <button class="opt">Так, 10 кОм — стандартний номінал</button>
+        <button class="opt">Ні, фронт ≈1,7 мкс — у кілька разів довший за межу</button>
+        <button class="opt">Залежить лише від довжини дротів, не від резистора</button>
+      </div>
+      <div class="fb" aria-live="polite"></div>
+    </div>
+    <div class="gated panel wide" id="w-rt">
+      <div class="ph"><h3>Підтяжка × ємність = фронт</h3><span class="small">наріст SDA після того, як пристрій відпустив лінію; живлення 3,3 В</span></div>
+      <div class="pb">
+        <div class="seg-row"><span>Ваша підтяжка:</span>
+          <div class="seg" role="group" aria-label="Зовнішня підтяжка" id="rt-r">
+            <button type="button" data-v="0" aria-pressed="false">немає</button>
+            <button type="button" data-v="10000" aria-pressed="true">10 кОм</button>
+            <button type="button" data-v="4700" aria-pressed="false">4,7 кОм</button>
+            <button type="button" data-v="2200" aria-pressed="false">2,2 кОм</button>
+            <button type="button" data-v="1000" aria-pressed="false">1 кОм</button>
+          </div>
+        </div>
+        <div class="seg-row"><span>На модулях:</span>
+          <div class="seg" role="group" aria-label="Підтяжки на модулях" id="rt-mod">
+            <button type="button" data-v="0" aria-pressed="true">немає</button>
+            <button type="button" data-v="10000" aria-pressed="false">10 кОм</button>
+            <button type="button" data-v="4700" aria-pressed="false">4,7 кОм</button>
+            <button type="button" data-v="2" aria-pressed="false">2 × 4,7 кОм</button>
+          </div>
+          <span>Внутрішня ESP32-S3:</span>
+          <div class="seg" role="group" aria-label="Внутрішня підтяжка" id="rt-int"><button type="button" data-v="0" aria-pressed="true">вимк.</button><button type="button" data-v="1" aria-pressed="false">≈45 кОм</button></div>
+        </div>
+        <div class="seg-row"><span>Частота:</span>
+          <div class="seg" role="group" aria-label="Режим шини" id="rt-hz">
+            <button type="button" data-v="100" aria-pressed="false">100 кГц</button>
+            <button type="button" data-v="400" aria-pressed="true">400 кГц</button>
+          </div>
+          <label class="lab-range">Ємність лінії <input type="range" id="rt-c" min="20" max="600" step="10" value="200" aria-label="Ємність лінії, пікофарад"><output id="rt-c-out">200 пФ</output></label>
+        </div>
+        <svg id="rt-svg" class="wsvg" viewBox="0 0 720 200" role="img" aria-label="Графік напруги на SDA від часу після того, як пристрій відпустив лінію: експонента від нуля до 3,3 вольта. Горизонтальні пунктири — 30 і 70 відсотків живлення, вертикальна лінія — межа часу наростання для вибраного режиму."></svg>
+        <div class="cnt" aria-live="polite">
+          <div><span>Підтяжка разом</span><b id="rt-req">–</b></div>
+          <div id="rt-trc"><span>t<sub>r</sub> (30→70 %)</span><b id="rt-tr">–</b></div>
+          <div><span>R<sub>max</sub> для цієї ємності</span><b id="rt-rmax">–</b></div>
+          <div id="rt-ic"><span>Струм у нулі (≤ 3 мА)</span><b id="rt-i">–</b></div>
+        </div>
+        <p class="small" id="rt-note"></p>
+      </div>
+    </div>
+
+    <div class="predict" data-ok="2" data-gate="w-sc"
+         data-why="OLED відповідає на 0x3C. На модулі Tiny RTC дві мікросхеми: DS1307 (0x68) і EEPROM AT24C32 (0x50). Тож сканер знайде три адреси, хоча модулів два.">
+      <span class="tag">Спрогнозуйте</span>
+      <p>На шині OLED SSD1306 і модуль Tiny RTC. Скільки адрес знайде сканер?</p>
+      <div class="opts">
+        <button class="opt">Одну: сканер бачить тільки перший пристрій</button>
+        <button class="opt">Дві: по одній на модуль</button>
+        <button class="opt">Три</button>
+      </div>
+      <div class="fb" aria-live="polite"></div>
+    </div>
+    <div class="gated panel wide" id="w-sc">
+      <div class="ph"><h3>Сканер шини</h3><span class="small">i2c_master_probe() для кожної адреси 0x08–0x77; несправності — модель, а не запис</span></div>
+      <div class="pb">
+        <div class="seg-row"><span>На шині:</span>
+          <div class="wa-btns" role="group" aria-label="Пристрої на шині" id="sc-dev" style="margin:0">
+            <button type="button" data-d="oled" aria-pressed="true">OLED SSD1306</button>
+            <button type="button" data-d="rtc" aria-pressed="true">Tiny RTC</button>
+          </div>
+          <span>MPU-6050:</span>
+          <div class="seg" role="group" aria-label="MPU-6050" id="sc-mpu"><button type="button" data-v="0" aria-pressed="true">немає</button><button type="button" data-v="68" aria-pressed="false">AD0 = 0</button><button type="button" data-v="69" aria-pressed="false">AD0 = 1</button></div>
+        </div>
+        <div class="seg-row"><span>Несправність:</span>
+          <div class="seg" role="group" aria-label="Несправність" id="sc-f">
+            <button type="button" data-v="ok" aria-pressed="true">немає</button>
+            <button type="button" data-v="nopu" aria-pressed="false">без підтяжок</button>
+            <button type="button" data-v="nognd" aria-pressed="false">без GND</button>
+            <button type="button" data-v="swap" aria-pressed="false">SDA↔SCL</button>
+            <button type="button" data-v="fast" aria-pressed="false">400 кГц</button>
+          </div>
+        </div>
+        <div class="scan-grid" id="sc-grid" role="img" aria-label="Таблиця адрес 0x00–0x7F: зарезервовані закреслено, знайдені підсвічено"></div>
+        <pre class="slog" id="sc-log" aria-live="polite"></pre>
+        <p class="small" id="sc-note"></p>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============================================================ 06 worked → faded → independent -->
+  <section class="hs" id="example">
+    <h2><span class="n">06</span> Розбираємо приклад: секунди з DS1307</h2>
+    <p>Годинник тримає секунди в регістрі 0x00. Щоб їх прочитати, майстер спершу «каже» номер регістру, а потім, не відпускаючи шину, читає байт.</p>
+    <span class="tag ex-label">Розібраний приклад</span>
+    <ol class="worked">
+      <li><b>Адресний байт для запису:</b> <span class="formula">0x68 &lt;&lt; 1 | 0 = 0xD0</span><span class="why">чому так: 7 біт адреси 1101000, за ними R/W = 0<sup class="cite" data-fact="4-2-ds1307-supply-speed"></sup>.</span></li>
+      <li><b>Транзакція:</b> <span class="formula">S · D0 · A · 00 · A · Sr · D1 · A · xx · N · P</span><span class="why">чому так: записали номер регістру, повторний START, адреса з R/W = 1, пристрій віддає байт, майстер відповідає NACK — «досить»<sup class="cite" data-fact="4-2-i2c-ack"></sup>.</span></li>
+      <li><b>Тактів SCL:</b> <span class="formula">4 байти × 9 = 36</span><span class="why">чому 9: 8 біт і ACK або NACK.</span></li>
+      <li><b>Час на 100 кГц:</b> <span class="formula">36 × 10 мкс = 360 мкс</span><span class="why">плюс кілька мікросекунд на START, Sr і STOP. Перевірте в лабораторії вгорі.</span></li>
+    </ol>
+    <span class="tag ex-label">Доробіть самі</span>
+    <ol class="faded">
+      <li><b>Задача:</b> записати в SSD1306 одну команду, 0xAF (Display ON): адреса, control byte 0x00, команда.</li>
+      <li>
+        <div class="try" data-ans="27" data-tol="0.001" data-unit="" data-dec="0">
+          <span class="tag">Ваша черга</span>
+          <p>Скільки тактів SCL займе ця транзакція (без START і STOP)?</p>
+          <details><summary>Підказка</summary>Три байти: адресний 0x78, control byte, команда. Кожен — 9 тактів.</details>
+        </div>
+      </li>
+      <li>
+        <div class="try" data-ans="67.5" data-tol="0.01" data-unit="мкс" data-dec="1">
+          <span class="tag">Ваша черга</span>
+          <p>Скільки мікросекунд вона триватиме на 400&nbsp;кГц?</p>
+          <details><summary>Підказка</summary>Один такт на 400 кГц — 2,5 мкс.</details>
+        </div>
+      </li>
+    </ol>
+    <div class="try" data-ans="967" data-tol="0.02" data-unit="Ом" data-dec="0">
+      <span class="tag">Самостійно</span>
+      <h4>Яка найменша підтяжка допустима на шині 3,3&nbsp;В, якщо пристрій гарантує 0,4&nbsp;В на виході при струмі 3&nbsp;мА?</h4>
+      <details><summary>Підказка</summary>Коли пристрій тягне лінію до 0,4 В, на резисторі лишається 3,3 − 0,4 В, а струм не має перевищити 3 мА.</details>
+    </div>
+    <p class="note tip">Висновок: одна команда дисплею на 400&nbsp;кГц — ≈70&nbsp;мкс, на 100&nbsp;кГц — ≈270&nbsp;мкс. Увесь екран 128×64 — це 1024 байти даних, тобто понад 9000 тактів: ≈23&nbsp;мс на 400&nbsp;кГц і ≈92&nbsp;мс на 100&nbsp;кГц. Тому повний екран перемальовують лише тоді, коли щось змінилося.</p>
+  </section>
+
+  <!-- ============================================================ 07 misconceptions -->
+  <section class="hs" id="mistakes">
+    <h2><span class="n">07</span> Типові помилки</h2>
+    <div class="myths">
+      <div class="myth">
+        <p class="seems">Адреса з даташита — 0x78, тож у коді пишу 0x78.</p>
+        <p class="truth">0x78 — це адресний байт із бітом R/W. Wire і ESP-IDF чекають 7 біт: 0x78 &gt;&gt; 1 = 0x3C<sup class="cite" data-fact="4-2-ssd1306-i2c"></sup>. З 0x78 сканер нічого не знайде, а запис отримає NACK.</p>
+        <p class="test">Лабораторія вгорі: адреса 3C, операція «читання» — подивіться на адресні байти.</p>
+      </div>
+      <div class="myth">
+        <p class="seems">У ESP32-S3 є внутрішні підтяжки, зовнішні резистори не потрібні.</p>
+        <p class="truth">≈45&nbsp;кОм<sup class="cite" data-fact="s3-pullup"></sup> — це в десять разів більше за звичний номінал. На 100&nbsp;кГц і дуже коротких дротах іноді щастить, на 400&nbsp;кГц — ні. ESP-IDF радить зовнішні 2–5&nbsp;кОм<sup class="cite" data-fact="4-2-idf-i2c-s3"></sup>.</p>
+        <p class="test">Віджет «Підтяжка × ємність» у розділі 05: «немає» + внутрішня.</p>
+      </div>
+      <div class="myth">
+        <p class="seems">Сканер знайшов 0x68 — отже, годинник працює.</p>
+        <p class="truth">Сканер лише перевіряє, що хтось відповів ACK. Якщо на 0x68 сидять і DS1307, і MPU-6050 з AD0&nbsp;=&nbsp;0, сканер покаже одну адресу, а дані будуть сумішшю відповідей обох<sup class="cite" data-fact="4-2-mpu6050-addr"></sup>.</p>
+        <p class="test">Сканер у розділі 05: додайте MPU-6050 з AD0 = 0.</p>
+      </div>
+      <div class="myth">
+        <p class="seems">Чим більше підтяжок, тим надійніше: додам ще пару резисторів.</p>
+        <p class="truth">Резистори на шині стоять паралельно, і разом опір падає. Нижче ≈1&nbsp;кОм на 3,3&nbsp;В пристрій уже не гарантує чистого нуля<sup class="cite" data-fact="4-2-i2c-rp-formula"></sup>. Спершу порахуйте підтяжки, що вже є на модулях.</p>
+        <p class="test">Віджет «Підтяжка × ємність»: 1 кОм + 2 × 4,7 кОм на модулях.</p>
+      </div>
+      <div class="myth">
+        <p class="seems">Модуль годинника на 5&nbsp;В, тож і підтяжки шини веду до 5&nbsp;В.</p>
+        <p class="truth">Виводи ESP32-S3 5&nbsp;В не витримують<sup class="cite" data-fact="s3-not-5v-tolerant"></sup>. DS1307 бачить HIGH уже від 2,2&nbsp;В<sup class="cite" data-fact="4-2-ds1307-supply-speed"></sup>, тож підтяжки до 3,3&nbsp;В йому досить. Живлення модуля — 5&nbsp;В, шина — 3,3&nbsp;В.</p>
+        <p class="test">Розділ 08: схема і примітка про Tiny RTC.</p>
+      </div>
+    </div>
+    <!-- «Знайди несправність»: one fault per case, code only (Study.hunt, script below) -->
+    <div class="hunt" id="hunt-i2c"></div>
+  </section>
+
+  <!-- ============================================================ 08 circuit -->
+  <section class="hs" id="circuit">
+    <h2><span class="n">08</span> Схема і макетка</h2>
+    <p>Шина: <b>GPIO8 → SDA</b>, <b>GPIO9 → SCL</b>, по резистору 4,7&nbsp;кОм від кожної лінії до 3V3. OLED живиться від 3V3. Модуль Tiny RTC — від <b>5V</b>: DS1307 працює лише від 4,5–5,5&nbsp;В, а від 3,3&nbsp;В (з батареєю 3&nbsp;В) на I²C просто не відповідає: вважає, що живлення зникло, і переходить на батарею<sup class="cite" data-fact="4-2-ds1307-supply-speed"></sup><sup class="cite" data-fact="4-2-ds1307-vpf"></sup>. GND усіх трьох — спільна. GPIO8 і GPIO9 вільні на YD-ESP32-S3 і не конфліктують із GPIO15 (LED), GPIO21 (кнопка) і GPIO17/18 (UART1) з попередніх уроків. Якщо у вас на GPIO9 лишився фоторезистор із міні-проєкту 3, зніміть його.</p>
+    <figure>
+      <svg viewBox="0 0 520 300" role="img" aria-label="Схема: U1 ESP32-S3 ліворуч. GPIO8 — лінія SDA, GPIO9 — лінія SCL, обидві йдуть праворуч до двох модулів. Резистори R1 і R2 по 4,7 кілоом з'єднують SDA і SCL з шиною 3,3 вольта. U2 — модуль OLED SSD1306, живлення 3,3 вольта. U3 — модуль Tiny RTC з DS1307 і AT24C32, живлення 5 вольт; власні підтяжки модуля до 5 вольт позначено як ті, що треба прибрати. Земля спільна.">
+        <rect class="sch-w" x="10" y="40" width="80" height="220" rx="3"/>
+        <text class="sch-ref" x="10" y="30">U1 · ESP32-S3</text>
+        <text class="sch-pin net-3v3" x="84" y="64" text-anchor="end">3V3</text>
+        <text class="sch-pin net-5v" x="84" y="94" text-anchor="end">5V</text>
+        <text class="sch-pin net-sig2" x="84" y="154" text-anchor="end">8</text>
+        <text class="sch-pin net-sig" x="84" y="194" text-anchor="end">9</text>
+        <text class="sch-pin net-gnd" x="84" y="244" text-anchor="end">GND</text>
+        <!-- rails -->
+        <path class="sch-w net-3v3" d="M90 60H500"/>
+        <path class="sch-w net-5v" d="M90 90H420"/>
+        <path class="sch-w net-gnd" d="M90 240H500"/>
+        <path class="sch-w net-sig2" d="M90 150H500"/>
+        <path class="sch-w net-sig" d="M90 190H500"/>
+        <text class="sch-pin net-sig2" x="200" y="144">SDA</text>
+        <text class="sch-pin net-sig" x="200" y="184">SCL</text>
+        <!-- pull-ups -->
+        <path class="sch-w net-3v3" d="M130 60V80"/><rect class="sch-w" x="122" y="80" width="16" height="44"/><path class="sch-w net-sig2" d="M130 124V150"/>
+        <path class="sch-w net-3v3" d="M166 60V80"/><rect class="sch-w" x="158" y="80" width="16" height="44"/><path class="sch-w net-sig" d="M166 124V190"/>
+        <text class="sch-ref" x="112" y="104" text-anchor="end">R1</text>
+        <text class="sch-ref" x="180" y="100">R2</text>
+        <text class="sch-val" x="180" y="118">4,7 кОм</text>
+        <g fill="var(--ink)"><circle cx="130" cy="60" r="3.5"/><circle cx="166" cy="60" r="3.5"/><circle cx="130" cy="150" r="3.5"/><circle cx="166" cy="190" r="3.5"/></g>
+        <!-- OLED -->
+        <path class="sch-w net-3v3" d="M290 60V110"/><path class="sch-w net-sig2" d="M302 150V110"/><path class="sch-w net-sig" d="M314 190V110"/><path class="sch-w net-gnd" d="M326 240V110"/>
+        <rect class="sch-w" x="280" y="100" width="56" height="10" rx="2" fill="var(--panel)"/>
+        <text class="sch-ref" x="308" y="270" text-anchor="middle">U2 · OLED</text>
+        <text class="sch-val" x="308" y="288" text-anchor="middle">0x3C · 3,3 В</text>
+        <!-- RTC -->
+        <path class="sch-w net-5v" d="M410 90V110"/><path class="sch-w net-sig2" d="M422 150V110"/><path class="sch-w net-sig" d="M434 190V110"/><path class="sch-w net-gnd" d="M446 240V110"/>
+        <rect class="sch-w" x="400" y="100" width="56" height="10" rx="2" fill="var(--panel)"/>
+        <text class="sch-ref" x="428" y="270" text-anchor="middle">U3 · Tiny RTC</text>
+        <text class="sch-val" x="428" y="288" text-anchor="middle">0x68 + 0x50 · 5 В</text>
+        <g fill="var(--ink)"><circle cx="290" cy="60" r="3.5"/><circle cx="302" cy="150" r="3.5"/><circle cx="314" cy="190" r="3.5"/><circle cx="326" cy="240" r="3.5"/><circle cx="410" cy="90" r="3.5"/><circle cx="422" cy="150" r="3.5"/><circle cx="434" cy="190" r="3.5"/><circle cx="446" cy="240" r="3.5"/></g>
+        <text class="sch-val" x="505" y="56" text-anchor="end">3,3 В</text>
+        <text class="sch-val" x="415" y="84" text-anchor="end">5 В</text>
+      </svg>
+      <figcaption>Підтяжки — лише до 3,3&nbsp;В. Живлення Tiny RTC — 5&nbsp;В, але його власні підтяжки до 5&nbsp;В на шині лишатися не повинні (див. примітку нижче).</figcaption>
+    </figure>
+    <div class="tbl-wrap"><table class="tbl-modes">
+      <thead><tr><th>Від</th><th>До</th><th>Примітка</th></tr></thead>
+      <tbody>
+        <tr><td>GPIO8</td><td>SDA OLED, SDA Tiny RTC</td><td>+ 4,7&nbsp;кОм до 3V3</td></tr>
+        <tr><td>GPIO9</td><td>SCL OLED, SCL Tiny RTC</td><td>+ 4,7&nbsp;кОм до 3V3</td></tr>
+        <tr><td>3V3</td><td>VCC OLED</td><td>живлення дисплея</td></tr>
+        <tr><td>5V</td><td>VCC Tiny RTC</td><td>DS1307: 4,5–5,5&nbsp;В<sup class="cite" data-fact="4-2-ds1307-supply-speed"></sup></td></tr>
+        <tr><td>GND</td><td>GND OLED, GND Tiny RTC</td><td>спільна земля обов'язкова</td></tr>
+      </tbody>
+    </table></div>
+    <div class="note warn"><p><b>Tiny RTC і 5 В на шині.</b> На модулях Tiny RTC зазвичай уже є підтяжки SDA/SCL до VCC модуля, тобто до 5&nbsp;В<sup class="cite" data-fact="4-2-module-pullups"></sup>. Разом із вашими 4,7&nbsp;кОм до 3,3&nbsp;В вони утворять дільник, і HIGH на шині вийде між 3,3 і 5&nbsp;В — більше, ніж витримує ESP32-S3<sup class="cite" data-fact="s3-not-5v-tolerant"></sup>. Перед під'єднанням без живлення виміряйте мультиметром опір між SDA і VCC модуля. Якщо там кілоом-другий-третій — випаяйте ці два резистори (або переріжте доріжку до VCC). DS1307 вистачить 3,3&nbsp;В на шині: HIGH для нього — від 2,2&nbsp;В<sup class="cite" data-fact="4-2-ds1307-supply-speed"></sup>.</p></div>
+    <p>Якщо програма зависла посеред обміну (скинули ESP32-S3, а пристрій якраз віддавав нуль), пристрій може тримати SDA у LOW. Специфікація радить майстру дати дев'ять тактів SCL — пристрій договорить байт і відпустить лінію; не допомогло — вимкнути й увімкнути живлення модулів<sup class="cite" data-fact="4-2-i2c-bus-clear"></sup>.</p>
+    <p class="small">LMS у блоці 2.2 нагадує, що DHT11/DHT22 — не I²C, а однопровідний протокол, — це правда. LCD 16×2 з адаптером PCF8574 теж хоче 5&nbsp;В: та сама історія з підтяжками модуля.</p>
+  </section>
+
+  <!-- ============================================================ 09 home lab -->
+  <section class="hs" id="lab">
+    <h2><span class="n">09</span> Домашнє завдання: план ініціалізації SSD1306</h2>
+    <p>Завдання LMS «I²C знайомство»: вивчіть документацію компонентів практичного заняття — OLED SSD1306, годинник DS1307 і пам'ять AT24C32. Складіть план роботи з дисплеєм: яку послідовність даних і на які адреси відправити. Додатково — блок-схема. Код писати не треба: це письмовий план. На уроці 4.3 ви виконаєте його на платі.</p>
+    <p>План складається з двох частин: <b>що</b> відправити (адреса 0x3C, control byte 0x00, команди з параметрами) і <b>в якому порядку</b>. Ось кроки, які має містити план, з поясненням. Значення для 128×64 і 128×32 різняться в трьох місцях.</p>
+    <div class="tbl-wrap"><table class="tbl-modes">
+      <thead><tr><th>Крок</th><th>128×64</th><th>128×32</th><th>Навіщо</th></tr></thead>
+      <tbody>
+        <tr><td>Control byte</td><td class="n">00</td><td class="n">00</td><td>«далі тільки команди», один раз на початку транзакції<sup class="cite" data-fact="4-2-ssd1306-i2c"></sup></td></tr>
+        <tr><td>Display OFF</td><td class="n">AE</td><td class="n">AE</td><td>налаштовуємо з вимкненим екраном</td></tr>
+        <tr><td>Тактування</td><td class="n">D5 80</td><td class="n">D5 80</td><td>дільник 1, частота за замовчуванням</td></tr>
+        <tr><td>Multiplex</td><td class="n"><b>A8 3F</b></td><td class="n"><b>A8 1F</b></td><td>скільки рядків: N + 1 = 64 або 32</td></tr>
+        <tr><td>Зсув і стартовий рядок</td><td class="n">D3 00 · 40</td><td class="n">D3 00 · 40</td><td>без вертикального зсуву, з рядка 0</td></tr>
+        <tr><td>Помножувач напруги</td><td class="n"><b>8D 14</b></td><td class="n"><b>8D 14</b></td><td>без нього на модулі без окремого живлення панелі екран темний; до AF<sup class="cite" data-fact="4-2-ssd1306-chargepump"></sup></td></tr>
+        <tr><td>Режим адресації</td><td class="n">20 00</td><td class="n">20 00</td><td>горизонтальний: після стовпця 127 — наступна сторінка</td></tr>
+        <tr><td>Орієнтація</td><td class="n">A1 · C8</td><td class="n">A1 · C8</td><td>дзеркалення сегментів і COM; A0 · C0 перевернуть зображення</td></tr>
+        <tr><td>Виводи COM</td><td class="n"><b>DA 12</b></td><td class="n"><b>DA 02</b></td><td>альтернативна (12) чи послідовна (02) розводка COM панелі</td></tr>
+        <tr><td>Контраст</td><td class="n">81 CF</td><td class="n">81 8F</td><td>яскравість; будь-яке значення 00–FF</td></tr>
+        <tr><td>Передзаряд, VCOMH</td><td class="n">D9 F1 · DB 40</td><td class="n">D9 F1 · DB 40</td><td>так ставить бібліотека Adafruit; за даташитом скидання — 22 і 20</td></tr>
+        <tr><td>Вміст RAM, звичайне зображення</td><td class="n">A4 · A6</td><td class="n">A4 · A6</td><td>A5 засвітить усе, A7 — інверсія</td></tr>
+        <tr><td>Display ON</td><td class="n">AF</td><td class="n">AF</td><td>останньою</td></tr>
+      </tbody>
+    </table></div>
+    <p class="small">Джерела значень — таблиця команд SSD1306<sup class="cite" data-fact="4-2-ssd1306-commands"></sup>, App Note про помножувач<sup class="cite" data-fact="4-2-ssd1306-chargepump"></sup> і ініціалізація бібліотеки Adafruit_SSD1306<sup class="cite" data-fact="4-2-ssd1306-lib-init"></sup>. Приклад з App Note ставить DA 02 навіть для 64 рядків — так буває з окремими панелями; поширені модулі 128×64 хочуть DA 12.</p>
+
+    <div class="panel wide" id="w-pb">
+      <div class="ph"><h3>Перевірка плану</h3><span class="small">введіть байти через пробіл або кому; // — коментар до кінця рядка</span></div>
+      <div class="pb">
+        <div class="seg-row"><span>Панель:</span>
+          <div class="seg" role="group" aria-label="Розмір панелі" id="pb-size"><button type="button" data-v="64" aria-pressed="true">128×64</button><button type="button" data-v="32" aria-pressed="false">128×32</button></div>
+        </div>
+        <div class="btn-row" role="group" aria-label="Готові варіанти">
+          <button type="button" class="btn" data-p="lms">Список LMS (значення за скиданням)</button>
+          <button type="button" class="btn" data-p="64">Повний план 128×64</button>
+          <button type="button" class="btn" data-p="32">Повний план 128×32</button>
+          <button type="button" class="btn" data-p="clr">Очистити</button>
+        </div>
+        <label for="pb-in" class="small">Ваш план (байти після адреси 0x3C, одна транзакція)</label>
+        <textarea id="pb-in" class="pb-in" spellcheck="false"></textarea>
+        <div class="pb-grid">
+          <div>
+            <ul class="pb-checks" id="pb-checks" aria-live="polite"></ul>
+          </div>
+          <div>
+            <svg id="pb-oled" viewBox="0 0 268 140" role="img" aria-label="Модель екрана: що покаже дисплей після цього плану і тестового малюнка"></svg>
+            <p class="small" id="pb-oled-note" style="text-align:center"></p>
+          </div>
+        </div>
+        <details class="more"><summary>Розбір плану по командах</summary><div class="tbl-wrap"><table class="pb-table" id="pb-table"></table></div></details>
+      </div>
+    </div>
+
+    <h3>Що здати</h3>
+    <ol>
+      <li>Таблицю «крок → байти → навіщо» для свого модуля (128×64 чи 128×32 — подивіться на напис або на кількість рядків у даташиті модуля), перевірену віджетом вище.</li>
+      <li>Адреси всіх трьох мікросхем у 7-бітному і «8-бітному» вигляді: SSD1306 0x3C (0x78/0x79), DS1307 0x68 (0xD0/0xD1), AT24C32 0x50 (0xA0/0xA1)<sup class="cite" data-fact="4-2-at24c32-addr"></sup>.</li>
+      <li>Схему з'єднань із розділу 08 і відповіді: від якої напруги живиться кожен модуль, до якої напруги йдуть підтяжки і на якій частоті працюватиме шина (100&nbsp;кГц через DS1307).</li>
+      <li>Одне речення про DS1307 на майбутнє: після першого ввімкнення біт CH (біт 7 регістра 0x00) стоїть у 1, і годинник не йде, поки його не скинути<sup class="cite" data-fact="4-2-ds1307-ch"></sup>. Знадобиться в уроці 4.3.</li>
+      <li>Опційно — блок-схему: ініціалізація шини → сканер → план SSD1306 → тестовий малюнок.</li>
+    </ol>
+    <details class="more">
+      <summary>Як цей план виглядатиме в коді (ESP-IDF, для уроку 4.3; не запускалося)</summary>
+<pre class="code"><code>#include &lt;stdio.h&gt;
+#include "driver/i2c_master.h"
+
+// Модуль 4, урок 4.2, ДЗ: план ініціалізації SSD1306 → одна транзакція I²C.
+#define PIN_SDA   8         // як Wire в Arduino-ESP32 для S3
+#define PIN_SCL   9
+#define OLED_ADDR 0x3C      // 7 біт: 0x78 &gt;&gt; 1
+#define I2C_HZ    100000    // DS1307 на тій самій шині — лише 100 кГц
+
+static const uint8_t oled_init[] = {
+    0x00,        // control byte: далі тільки команди
+    0xAE,        // display OFF
+    0xD5, 0x80,  // тактування
+    0xA8, 0x3F,  // multiplex 64 (128×32: 0x1F)
+    0xD3, 0x00,  // без зсуву
+    0x40,        // стартовий рядок 0
+    0x8D, 0x14,  // помножувач напруги ON — до 0xAF
+    0x20, 0x00,  // горизонтальна адресація
+    0xA1, 0xC8,  // орієнтація
+    0xDA, 0x12,  // COM pins (128×32: 0x02)
+    0x81, 0xCF,  // контраст
+    0xD9, 0xF1,  // передзаряд
+    0xDB, 0x40,  // VCOMH
+    0xA4, 0xA6,  // вміст RAM, без інверсії
+    0xAF,        // display ON
+};
+
+void app_main(void) {
+    i2c_master_bus_config_t bus_cfg = {
+        .i2c_port = I2C_NUM_0,
+        .sda_io_num = PIN_SDA,
+        .scl_io_num = PIN_SCL,
+        .clk_source = I2C_CLK_SRC_DEFAULT,
+        .glitch_ignore_cnt = 7,
+    };
+    i2c_master_bus_handle_t bus;
+    ESP_ERROR_CHECK(i2c_new_master_bus(&amp;bus_cfg, &amp;bus));
+
+    // сканер: очікуємо 0x3C, 0x50, 0x68
+    for (uint16_t a = 0x08; a &lt;= 0x77; a++)
+        if (i2c_master_probe(bus, a, 50) == ESP_OK) printf("знайдено 0x%02X\n", a);
+
+    i2c_device_config_t oled_cfg = {
+        .dev_addr_length = I2C_ADDR_BIT_LEN_7,
+        .device_address = OLED_ADDR,
+        .scl_speed_hz = I2C_HZ,
+    };
+    i2c_master_dev_handle_t oled;
+    ESP_ERROR_CHECK(i2c_master_bus_add_device(bus, &amp;oled_cfg, &amp;oled));
+    ESP_ERROR_CHECK(i2c_master_transmit(oled, oled_init, sizeof oled_init, 100));
+
+    // тестовий малюнок: 8 сторінок по 128 байтів, control byte 0x40 = «далі дані»
+    uint8_t page[1 + 128] = {0x40};
+    for (int i = 0; i &lt; 128; i++) page[1 + i] = (i &amp; 8) ? 0xFF : 0x00;  // смуги по 8 стовпців
+    for (int p = 0; p &lt; 8; p++) ESP_ERROR_CHECK(i2c_master_transmit(oled, page, sizeof page, 100));
+}</code></pre>
+      <p class="small"><code>src/CMakeLists.txt</code>: <code>idf_component_register(SRCS "main.c" REQUIRES esp_driver_i2c)</code>. Після скидання SSD1306 межі стовпців 0–127 і сторінок 0–7 уже повні, тож у горизонтальному режимі 8 × 128 байтів заповнять увесь екран 128×64 (для 128×32 — 4 сторінки).</p>
+    </details>
+    <p><b>Розширення: що якщо…</b> на шину додати ще MPU-6050 — яку адресу він займе і що зробити з AD0? Відправити ті самі команди окремими транзакціями з control byte 0x80 перед кожною — скільки тактів це додасть? Прочитати байт із SSD1306 по I²C — чи це взагалі можливо (відповідь — в уроці 4.3)?</p>
+  </section>
+
+  <!-- ============================================================ 10 self-check -->
+  <section class="hs" id="check">
+    <h2><span class="n">10</span> Самоперевірка</h2>
+    <div class="quiz" data-src="4-2" data-mode="stepper"></div>
+  </section>
+
+  <!-- ============================================================ 11 cards -->
+  <section class="hs" id="cards">
+    <h2><span class="n">11</span> Картки уроку</h2>
+    <div class="deck-mini" data-deck="4-2" data-n="8"></div>
+  </section>
+
+  <!-- ============================================================ 12 team challenge -->
+  <section class="hs" id="challenge">
+    <h2><span class="n">12</span> Командний виклик</h2>
+    <article class="challenge">
+      <span class="tag">Командний виклик</span>
+      <h3>Скільки витримає шина</h3>
+      <dl>
+        <dt>Мета</dt><dd>Зберіть шину ESP32-S3 + OLED + Tiny RTC і знайдіть, де вона ламається. Перебирайте підтяжки (лише внутрішні, 10&nbsp;кОм, 4,7&nbsp;кОм, 2,2&nbsp;кОм), довжину дротів (≈10&nbsp;см, ≈50&nbsp;см, ≈1&nbsp;м) і частоту (100 і 400&nbsp;кГц). Для кожного поєднання 20 разів запустіть сканер: скільки разів знайдено всі три адреси.</dd>
+        <dt>Здати</dt><dd>Таблиця «підтяжка × довжина × частота × успішних сканів із 20», розрахунок t<sub>r</sub> для кожного рядка за оцінкою ємності, знімок аналізатора чи осцилографа хоча б одного фронту і висновок одним абзацом.</dd>
+        <dt>Ролі</dt><dd><ul><li><b>Збирач</b>: шина, змінні дроти й резистори, прошивка-сканер із частотою в одному <code>#define</code>;</li><li><b>Вимірювач</b>: 20 сканів на кожне поєднання, аналізатор на SDA і SCL;</li><li><b>Доповідач</b>: допис у «Командні виклики» з таблицею;</li><li><b>Скептик</b>: рахує прогноз за формулою 0,8473·R·C і перевіряє, чи збігся він із виміром.</li></ul></dd>
+        <dt>Критерії</dt><dd><details class="more"><summary>4 критерії по 0–2 бали</summary><p>Кожен 0–2 бали. <b>Поєднання:</b> 2 — щонайменше 8 різних, 1 — 4–7, 0 — менше. <b>Повторення:</b> 2 — 20 сканів на кожне, 1 — менше, 0 — по одному. <b>Фронт:</b> 2 — знімок із виміряним часом наростання, 1 — знімок без виміру, 0 — немає. <b>Висновок:</b> 2 — порівнює вимір із розрахунком і пояснює розбіжність, 1 — лише «де ламається», 0 — немає.</p></details></dd>
+        <dt>Ускладнення</dt><dd>Під'єднайте модуль Tiny RTC без випаяних підтяжок і виміряйте мультиметром рівень HIGH на SDA (без ESP32-S3!). Порахуйте дільник і порівняйте.</dd>
+        <dt>Термін</dt><dd>до суботи 10:00</dd>
+        <dt>Як здати</dt><dd>GitHub Discussions → «Командні виклики», тема «4.2 Скільки витримає шина · команда …».</dd>
+      </dl>
+    </article>
+  </section>
+
+  <!-- ============================================================ 13 in the call -->
+  <section class="hs" id="incall">
+    <h2><span class="n">13</span> На занятті</h2>
+    <p>Підготуйте до дзвінка: ESP32-S3, модуль OLED, модуль Tiny RTC (якщо є — з уже перевіреними підтяжками), два резистори 4,7&nbsp;кОм, дроти; лабораторія транзакції і два віджети розділу 05 пройдені.</p>
+    <h3>План дзвінка</h3>
+    <ol class="callplan">
+      <li><span class="cp-t">0–12 хв</span><span class="cp-a">Збір, розминка, найменш зрозуміле з квитків 4.1</span><span class="cp-r">усі</span></li>
+      <li><span class="cp-t">12–20 хв</span><span class="cp-a">Задача до теорії: «Як з'єднати з мікроконтролером п'ять пристроїв двома дротами?» Кожен пише версію в чат</span><span class="cp-r">усі</span></li>
+      <li><span class="cp-t">20–32 хв</span><span class="cp-a">Відкритий стік і монтажне І (віджет у 04), ConcepTest 1</span><span class="cp-r">усі</span></li>
+      <li><span class="cp-t">32–47 хв</span><span class="cp-a">Лабораторія транзакції: запис, читання з повторним START, NACK; коди Wire і ESP-IDF</span><span class="cp-r">усі</span></li>
+      <li><span class="cp-t">47–57 хв</span><span class="cp-a">Адреси 7 і «8» біт, ConcepTest 2; підтяжки і фронт</span><span class="cp-r">усі</span></li>
+      <li><span class="cp-t">57–64 хв</span><span class="cp-a">Перерва; охочі лишають камеру на макетці</span></li>
+      <li><span class="cp-t">64–92 хв</span><span class="cp-a">Збираємо шину: спершу лише OLED, сканер; потім Tiny RTC. POE: «скільки адрес знайде сканер?»</span><span class="cp-r">Збирач</span></li>
+      <li><span class="cp-t">92–100 хв</span><span class="cp-a">«Знайди несправність» із розділу 07</span><span class="cp-r">усі</span></li>
+      <li><span class="cp-t">100–110 хв</span><span class="cp-a">ДЗ: разом розбираємо перші три кроки плану SSD1306; видача виклику «Скільки витримає шина»</span><span class="cp-r">команди</span></li>
+      <li><span class="cp-t">110–120 хв</span><span class="cp-a">Квиток на вихід (розділ 14) і ролі на наступне заняття</span><span class="cp-r">усі</span></li>
+    </ol>
+    <div class="tnote">
+      <p><b>Продуктивна невдача (8 хв, до теорії):</b> «Два пристрої на одному дроті даних. Один хоче передати 1, інший у цей момент — 0. Що буде на дроті і що станеться з виходами?» Очікувано: «переможе сильніший», «згорить». Слова «відкритий стік» і «підтяжка» дайте лише після обговорення.</p>
+      <p><b>ConcepTest 1:</b> «На лінії SDA з підтяжкою три пристрої. Двоє відпустили лінію, один тягне до 0. Що на лінії?» А — 1; Б — 0; В — щось посередині.</p>
+      <details class="t-spoiler"><summary>Відповідь і очікуваний розподіл</summary><p>Правильно Б: монтажне І, досить одного. В обирають ті, хто уявляє «голосування» напруг; покажіть віджет у 04 з push-pull для контрасту.</p></details>
+      <p><b>ConcepTest 2:</b> «У даташиті OLED: адреса 0x78. Що писати в <code>device_address</code> ESP-IDF?» А — 0x78; Б — 0x3C; В — 0xF0.</p>
+      <details class="t-spoiler"><summary>Відповідь і очікуваний розподіл</summary><p>Правильно Б: 0x78 — адресний байт з R/W = 0, зсув праворуч дає 0x3C. В з'являється в тих, хто зсуває не в той бік. Покажіть лабораторію з адресою 3C і операцією «читання».</p></details>
+      <p><b>POE (наживо, 8 хв):</b> Збирач від'єднує один резистор підтяжки SCL. Стіна прогнозів: «що покаже сканер на 100&nbsp;кГц?» Чесно: ми цього не міряли. Якщо на модулях є свої підтяжки, сканер, найімовірніше, усе знайде — і це гарний момент порахувати підтяжки на шині.</p>
+    </div>
+  </section>
+
+  <!-- ============================================================ 14 exit -->
+  <section class="hs" id="exit">
+    <h2><span class="n">14</span> Квиток на вихід</h2>
+    <form class="exit-ticket" data-q="Поясніть одним реченням, чому пристрій I²C може відповісти ACK, хоча майстер у цей момент нічого не передає на SDA."></form>
+  </section>
+
+  <!-- ============================================================ 15 materials -->
+  <section class="hs" id="more">
+    <h2><span class="n">15</span> Матеріали</h2>
+    <h3>Глибше на сайті</h3>
+    <ul class="chips materials">
+      <li><a class="chip" href="../4-1/">Урок 4.1 · UART</a></li>
+      <li><a class="chip" href="../1-4/">Урок 1.4 · підтяжки</a></li>
+      <li><a class="chip" href="../3-5/">Урок 3.5 · PCA9685 по I²C</a></li>
+    </ul>
+    <h3>З LMS</h3>
+    <ul>
+      <li><a href="https://lms.beetroot.academy/studying/cmrtipdkx2h1d0813u8g0a6le/theory/cmruq1saiaore08131gwp0uq1">Урок 4.2 у LMS</a> (потрібен вхід).</li>
+      <li>Відео Rohde &amp; Schwarz «Understanding I2C». Що шукати: кадр Start — адреса — R/W — Ack — дані — Ack — Stop.</li>
+      <li>GreatScott! «Electronic Basics #19: I2C and how to use it» — там підтяжки 10&nbsp;кОм і FM-приймач TEA5767. Arduino.</li>
+      <li>How To Mechatronics «How I2C Communication Works and How To Use It with Arduino».</li>
+      <li><a href="https://www.ti.com/lit/an/sbaa565/sbaa565.pdf">TI SBAA565 «A Basic Guide to I2C»</a> — монтажне І, R<sub>pu</sub>×C<sub>b</sub>, зарезервовані адреси.</li>
+    </ul>
+    <h3>Документи</h3>
+    <ul>
+      <li><a href="https://www.nxp.com/docs/en/user-guide/UM10204.pdf">NXP UM10204, I²C-bus specification</a>. Що шукати: §3.1 (START/STOP, ACK, адреси), Table 11 (t<sub>r</sub>, C<sub>b</sub>), §7.1 (номінал підтяжки).</li>
+      <li><a href="https://docs.espressif.com/projects/esp-idf/en/stable/esp32s3/api-reference/peripherals/i2c.html">ESP-IDF: I2C для ESP32-S3</a>. Що шукати: «I2C Master Controller», «I2C Master Probe».</li>
+      <li><a href="https://cdn-shop.adafruit.com/datasheets/SSD1306.pdf">SSD1306 datasheet + App Note</a>: §8.1.5 (I²C, control byte), Table 9-1 (команди), App Note §2 (8D 14).</li>
+      <li><a href="https://www.analog.com/media/en/technical-documentation/data-sheets/DS1307.pdf">DS1307</a>: живлення, 100&nbsp;кГц, Table 2 (регістри).</li>
+      <li><a href="https://ww1.microchip.com/downloads/en/DeviceDoc/doc0336.pdf">AT24C32/64</a>: Device Addressing. У LMS лінк на AT24C32E — новішу версію тієї ж пам'яті.</li>
+    </ul>
+    <details class="more">
+      <summary>Джерела: усі числа з посиланнями на даташити й документацію</summary>
+      <div id="sources">
+        <h3>Джерела</h3>
+      </div>
+    </details>
+    <p><span class="checked-stamp">✓ Перевірено 13.12.2026</span></p>
+    <details class="more">
+    <summary>Що виправлено порівняно з LMS (10 пунктів)</summary>
+    <ol class="fixlist">
+      <li>Коди <code>Wire.endTransmission()</code>: 2 — NACK на адресі, 3 — NACK на даних, 4 — інша помилка (не «4 — адреса, 2 — дані»)<sup class="cite" data-fact="lms-err-4-2-wire-codes"></sup>.</li>
+      <li>Standard-mode не «безпечний за будь-якої довжини»: межі 400&nbsp;пФ і 1000&nbsp;нс діють і на 100&nbsp;кГц<sup class="cite" data-fact="lms-err-4-2-any-length"></sup>.</li>
+      <li>START не гарантує монополії на шину: кілька майстрів розсуджує арбітраж<sup class="cite" data-fact="lms-err-4-2-start-guarantee"></sup>.</li>
+      <li>ACK: SDA опускається при низькому SCL і тримається весь високий півперіод 9-го такту<sup class="cite" data-fact="lms-err-4-2-ack-timing"></sup>.</li>
+      <li>Гаряче під'єднання пристроїв I²C не підтримує без спеціальних буферів<sup class="cite" data-fact="lms-err-4-2-hot-plug"></sup>.</li>
+      <li>Виводи ESP32-S3: в Arduino-ESP32 типово SDA 8, SCL 9, а не «5 і 4»; в ESP-IDF типових немає<sup class="cite" data-fact="lms-err-4-2-s3-pins"></sup>.</li>
+      <li>Код ESP-IDF на старому драйвері <code>driver/i2c.h</code> і з GPIO22, якого в S3 немає; новий драйвер — <code>driver/i2c_master.h</code><sup class="cite" data-fact="lms-err-4-2-legacy-driver"></sup>.</li>
+      <li>0x3F — адреса PCF8574A, а не варіант перемичок PCF8574 (0x20–0x27)<sup class="cite" data-fact="lms-err-4-2-pcf8574a"></sup>.</li>
+      <li>STM32F411CE: PB11 у корпусі немає; I2C2_SDA — PB3 або PB9 (AF9)<sup class="cite" data-fact="lms-err-4-2-f411-i2c2"></sup>.</li>
+      <li>З DS1307 на шині 400&nbsp;кГц пробувати не варто: він лише Standard-mode<sup class="cite" data-fact="lms-err-4-2-ds1307-400k"></sup>.</li>
+    </ol>
+    </details>
+  </section>
+
+  <!-- ============================================================ 16 discussion -->
+  <section class="hs" id="talk">
+    <h2><span class="n">16</span> Обговорення</h2>
+  </section>
+</main>
+<script src="../../assets/course.js" defer></script>
+<script src="../../assets/site-nav.js" defer></script>
+<script src="../../assets/study.js" defer></script>
+<script src="../../assets/quiz.js" defer></script>
+<script src="../../assets/flashcards.js" defer></script>
+<script src="../../assets/schem.js" defer></script>
+<script>
+document.addEventListener('study:ready', () => {
+  'use strict';
+  const { $, $$ } = Study;
+  const setTxt = (el, s) => { if (el && el.textContent !== s) el.textContent = s; };
+  const NS = 'http://www.w3.org/2000/svg';
+  const mk = (tag, attrs, parent) => { const e = document.createElementNS(NS, tag); for (const k in attrs) e.setAttribute(k, attrs[k]); if (parent) parent.appendChild(e); return e; };
+  const comma = (x, d = 1) => x.toFixed(d).replace('.', ',').replace('-', '−');
+  const segPick = (sel, attr, fn) => $$(sel + ' button').forEach((b) => b.addEventListener('click', () => {
+    $$(sel + ' button').forEach((x) => x.setAttribute('aria-pressed', String(x === b)));
+    fn(b.dataset[attr]);
+  }));
+  const hex = (v) => '0x' + v.toString(16).toUpperCase().padStart(2, '0');
+  const hx = (v) => v.toString(16).toUpperCase().padStart(2, '0');
+  const parseHex = (s, max) => { const t = String(s || '').trim().replace(/^0x/i, '').replace(/h$/i, ''); if (!/^[0-9a-f]{1,2}$/i.test(t)) return null; const v = parseInt(t, 16); return v <= max ? v : null; };
+  const fmtT = (s) => s >= 1e-3 ? `${comma(s * 1e3, 2)} мс` : `${comma(s * 1e6, s * 1e6 < 100 ? 1 : 0)} мкс`;
+  const fmtR = (r) => !isFinite(r) ? '∞' : r >= 1000 ? `${comma(r / 1000, r < 10000 ? 2 : 1)} кОм` : `${Math.round(r)} Ом`;
+
+  /* =====================================================================
+     LAB «одна транзакція I²C» (#txn). Model: 4-2-i2c-start-stop, -data-valid, -address-rw, -ack.
+     Units: idle | S | 8 bits | A | … | Sr | … | P | idle. SDA changes at 0.15 of a unit (SCL low),
+     SCL is high from 0.35 to 0.85 of a bit unit.
+     ===================================================================== */
+  const tx = { addr: 0x3C, op: 'w', reg: 0x00, data: 0xAF, dev: 'ok', hz: 100000 };
+  (() => {
+    const svg = $('#tx-svg');
+    const L = 54, R = 950, Y = { sdaH: 62, sdaL: 102, sclH: 146, sclL: 186 };
+    function tokens() {
+      const t = [{ t: 'S' }];
+      const byte = (v, drv, kind, label) => t.push({ t: 'B', v, drv, kind, label });
+      const ack = (ok, drv) => t.push({ t: 'A', ok, drv });
+      const aw = tx.addr << 1, ar = aw | 1;
+      byte(aw, 'm', 'ad', `${hex(tx.addr)} + W`);
+      if (tx.dev === 'na') { ack(false, 'z'); t.push({ t: 'P' }); return t; }
+      ack(true, 's');
+      if (tx.op === 'p') { t.push({ t: 'P' }); return t; }
+      byte(tx.reg, 'm', 'rg', `рег. ${hex(tx.reg)}`);
+      if (tx.dev === 'nd') { ack(false, 'z'); t.push({ t: 'P' }); return t; }
+      ack(true, 's');
+      if (tx.op === 'w') { byte(tx.data, 'm', 'dt', `дані ${hex(tx.data)}`); ack(true, 's'); t.push({ t: 'P' }); return t; }
+      t.push({ t: 'Sr' });
+      byte(ar, 'm', 'ad', `${hex(tx.addr)} + R`);
+      ack(true, 's');
+      byte(0x25, 's', 'dt', 'дані від пристрою');
+      ack(false, 'm');
+      t.push({ t: 'P' });
+      return t;
+    }
+    function paint() {
+      const tk = tokens();
+      const units = [{ k: 'idle' }];
+      tk.forEach((x) => {
+        if (x.t === 'B') for (let i = 7; i >= 0; i--) units.push({ k: 'bit', v: (x.v >> i) & 1, drv: x.drv, kind: x.kind, i, tok: x });
+        else if (x.t === 'A') units.push({ k: 'ack', v: x.ok ? 0 : 1, drv: x.drv, ok: x.ok });
+        else units.push({ k: x.t });
+      });
+      units.push({ k: 'idle' });
+      const n = units.length, w = (R - L) / n, X = (u) => L + u * w;
+      svg.textContent = '';
+      mk('text', { class: 'svg-m', x: 6, y: (Y.sdaH + Y.sdaL) / 2 + 5 }, svg).textContent = 'SDA';
+      mk('text', { class: 'svg-m', x: 6, y: (Y.sclH + Y.sclL) / 2 + 5 }, svg).textContent = 'SCL';
+      const kindCol = { ad: 'var(--nsig2)', rg: 'var(--accent)', dt: 'var(--nsig3)' };
+      // byte group bands and labels
+      let i0 = null;
+      units.forEach((u, i) => {
+        if (u.k === 'bit' && u.i === 7) i0 = i;
+        if (u.k === 'bit' && u.i === 0) {
+          mk('rect', { x: X(i0) + 1, y: 26, width: 8 * w - 2, height: Y.sdaL - 20, rx: 4, fill: kindCol[u.kind], opacity: 0.13 }, svg);
+          mk('text', { class: 'svg-m', x: X(i0) + 4 * w, y: 20, 'text-anchor': 'middle', style: 'font-size:12px' }, svg).textContent = u.tok.label;
+        }
+      });
+      const lv = (v) => (v ? Y.sdaH : Y.sdaL);
+      let sda = 1, scl = 1;
+      units.forEach((u, i) => {
+        const x0 = X(i), x1 = X(i + 1), xa = x0 + 0.15 * w, xc1 = x0 + 0.35 * w, xc2 = x0 + 0.85 * w, xm = x0 + 0.65 * w;
+        let d, col = 'var(--ink)', dash = null, sclD;
+        const sdaY = lv(sda);
+        if (u.k === 'idle') { d = `M${x0} ${sdaY}H${x1}`; col = 'var(--muted)'; dash = '5 4'; sclD = `M${x0} ${scl ? Y.sclH : Y.sclL}H${x1}`; }
+        else if (u.k === 'S') { d = `M${x0} ${sdaY}H${x0 + 0.5 * w}V${Y.sdaL}H${x1}`; sda = 0; sclD = `M${x0} ${Y.sclH}H${x1}`; scl = 1; }
+        else if (u.k === 'Sr') { d = `M${x0} ${sdaY}H${xa}V${Y.sdaH}H${xm}V${Y.sdaL}H${x1}`; sda = 0; sclD = `M${x0} ${scl ? Y.sclH : Y.sclL}${scl ? `V${Y.sclL}` : ''}H${xc1}V${Y.sclH}H${x1}`; scl = 1; }
+        else if (u.k === 'P') { d = `M${x0} ${sdaY}H${xa}V${Y.sdaL}H${xm}V${Y.sdaH}H${x1}`; sda = 1; sclD = `M${x0} ${scl ? Y.sclH : Y.sclL}${scl ? `V${Y.sclL}` : ''}H${xc1}V${Y.sclH}H${x1}`; scl = 1; }
+        else {
+          d = `M${x0} ${sdaY}H${xa}V${lv(u.v)}H${x1}`; sda = u.v;
+          sclD = `M${x0} ${scl ? Y.sclH : Y.sclL}${scl ? `V${Y.sclL}` : ''}H${xc1}V${Y.sclH}H${xc2}V${Y.sclL}H${x1}`; scl = 0;
+          col = u.drv === 's' ? 'var(--teach)' : u.drv === 'z' ? 'var(--bad)' : 'var(--ink)';
+          if (u.drv === 'z') dash = '5 4';
+          if (u.k === 'bit') mk('text', { class: 'svg-m', x: (x0 + x1) / 2, y: 44, 'text-anchor': 'middle', style: 'font-size:11px' }, svg).textContent = String(u.v);
+        }
+        const p = mk('path', { d, fill: 'none', stroke: col, 'stroke-width': 3, 'stroke-linejoin': 'round' }, svg);
+        if (dash) p.setAttribute('stroke-dasharray', dash);
+        mk('path', { d: sclD, fill: 'none', stroke: 'var(--ink)', 'stroke-width': 2.5, 'stroke-linejoin': 'round' }, svg);
+        const lab = u.k === 'S' ? 'S' : u.k === 'Sr' ? 'Sr' : u.k === 'P' ? 'P' : u.k === 'ack' ? (u.ok ? 'A' : 'N') : '';
+        if (lab) {
+          const c = u.k === 'ack' ? (u.ok ? 'var(--ok)' : 'var(--bad)') : 'var(--teach)';
+          mk('rect', { x: x0 + 1, y: 196, width: w - 2, height: 26, rx: 4, fill: c, opacity: 0.18 }, svg);
+          mk('text', { class: 'svg-b', x: (x0 + x1) / 2, y: 214, 'text-anchor': 'middle', style: 'font-size:13px' }, svg).textContent = lab;
+        }
+      });
+      // legend
+      // bitrow
+      const chips = tk.map((x) => {
+        if (x.t === 'S') return '<span class="st">S<small>START</small></span>';
+        if (x.t === 'Sr') return '<span class="st">Sr<small>повт. START</small></span>';
+        if (x.t === 'P') return '<span class="st">P<small>STOP</small></span>';
+        if (x.t === 'A') return x.ok ? `<span class="ak">A<small>${x.drv === 's' ? 'пристрій' : 'майстер'}</small></span>` : `<span class="err">N<small>${x.drv === 'm' ? 'майстер: досить' : 'ніхто'}</small></span>`;
+        return `<span class="${x.kind}">${hex(x.v)}<small>${x.label}</small></span>`;
+      });
+      $('#tx-bits').innerHTML = chips.join('');
+      const nb = tk.filter((x) => x.t === 'B').length, clk = nb * 9;
+      setTxt($('#tx-ab'), tx.op === 'r' ? `${hex(tx.addr << 1)} / ${hex(tx.addr << 1 | 1)}` : hex(tx.addr << 1));
+      setTxt($('#tx-clk'), String(clk));
+      setTxt($('#tx-t'), fmtT(clk / tx.hz));
+      const res = $('#tx-res');
+      const nack = tk.find((x) => x.t === 'A' && x.drv === 'z'), ack = !nack;
+      setTxt(res, ack ? 'ACK' : tx.dev === 'na' ? 'NACK адр.' : 'NACK дані');
+      res.className = ack ? 'ok' : 'bad';
+      let note;
+      const rsv = tx.addr < 0x08 || tx.addr > 0x77;
+      if (rsv) note = `Адреса ${hex(tx.addr)} зарезервована специфікацією (0x00–0x07 і 0x78–0x7F)${tx.addr > 0x77 ? '. Можливо, ви ввели «8-бітну» адресу з даташита? Зсуньте праворуч: ' + hex(tx.addr >> 1) : ''}.`;
+      else if (tx.dev === 'na') note = tx.op === 'p' ? 'Ніхто не притиснув SDA на 9-му такті: i2c_master_probe() поверне ESP_ERR_NOT_FOUND, і сканер піде до наступної адреси.' : 'NACK на адресі: майстер одразу дає STOP. Arduino Wire.endTransmission() поверне 2 (і на Arduino-ESP32 теж 2).';
+      else if (tx.dev === 'nd' && tx.op !== 'p') note = 'Адресу пристрій прийняв, а байт після неї — ні. За довідкою Arduino Wire.endTransmission() поверне 3, а Arduino-ESP32 — 2: його драйвер не розрізняє, де був NACK.';
+      else if (tx.op === 'p') note = 'Так працює сканер: лише адреса з W і одразу STOP. ACK = «тут хтось є», i2c_master_probe() поверне ESP_OK.';
+      else if (tx.op === 'r') note = `Читання регістру: записали номер ${hex(tx.reg)}, повторний START без STOP, адреса з R. Байт віддає пристрій (бірюзовий), а NACK наприкінці дає майстер — «більше не треба».`;
+      else note = `Запис: адреса з W, потім регістр і дані, кожен байт пристрій підтверджує ACK. Wire.endTransmission() поверне 0.${tx.addr === 0x3C && tx.reg === 0 ? ' Для SSD1306 перший байт після адреси — control byte: 0x00 означає «далі команда».' : ''}`;
+      setTxt($('#tx-note'), note);
+    }
+    const bindHex = (id, key, max) => $(id).addEventListener('input', (e) => {
+      const v = parseHex(e.target.value, max);
+      e.target.setAttribute('aria-invalid', String(v == null));
+      if (v != null) { tx[key] = v; paint(); }
+    });
+    bindHex('#tx-addr', 'addr', 0x7F); bindHex('#tx-reg', 'reg', 0xFF); bindHex('#tx-data', 'data', 0xFF);
+    segPick('#tx-op', 'v', (v) => { tx.op = v; paint(); });
+    segPick('#tx-dev', 'v', (v) => { tx.dev = v; paint(); });
+    segPick('#tx-hz', 'v', (v) => { tx.hz = +v; paint(); });
+    paint();
+    Study.missions($('#tx-ms'), { key: 'txn', items: [
+      { id: 'on', text: 'Увімкніть OLED: запис на 0x3C, control byte 0x00 у полі «Регістр», дані 0xAF (Display ON).', hint: 'Операція «запис», адреса 3C, регістр 00, дані AF, пристрій є. Адресний байт вийде 0x78.', check: () => tx.op === 'w' && tx.addr === 0x3C && tx.reg === 0 && tx.data === 0xAF && tx.dev === 'ok' },
+      { id: '79', text: 'Знайдіть транзакцію, у якій на шину йде адресний байт 0x79.', hint: '0x79 = 0x3C << 1 | 1 — читання з SSD1306. Поставте адресу 3C і операцію «читання».', check: () => tx.addr === 0x3C && tx.op === 'r' },
+      { id: 'rtc', text: 'Прочитайте секунди DS1307: регістр 0x00 за адресою 0x68.', hint: 'Операція «читання», адреса 68, регістр 00. Зверніть увагу на Sr.', check: () => tx.addr === 0x68 && tx.op === 'r' && tx.reg === 0 && tx.dev === 'ok' },
+      { id: 'na', text: 'Приберіть пристрій із шини під час запису. Що поверне Wire.endTransmission()?', hint: 'NACK на адресі — код 2. У LMS тут написано 4, це помилка.', check: () => tx.dev === 'na' && tx.op === 'w' },
+      { id: 'fast', text: 'Перейдіть на 400 кГц. У скільки разів коротшою стала транзакція?', hint: 'У 4 рази: тактів стільки ж, але кожен триває 2,5 мкс замість 10.', check: () => tx.hz === 400000 },
+    ] });
+  })();
+
+  /* =====================================================================
+     04 wired-AND (#wa-*). Open drain: line = 0 if anyone pulls, else 1 with a pull-up, else floating.
+     Push-pull: a device that does not pull drives HIGH → conflict when others pull.
+     ===================================================================== */
+  (() => {
+    const st = { pull: [false, false, false], pu: true, mode: 'od' };
+    const svg = $('#wa-svg'), names = ['ESP32-S3', 'OLED', 'RTC'];
+    function draw() {
+      svg.textContent = '';
+      const anyPull = st.pull.some(Boolean), allPull = st.pull.every(Boolean);
+      let level, cls;
+      if (st.mode === 'od') { level = anyPull ? '0' : st.pu ? '1' : '?'; }
+      else { level = anyPull && !allPull ? '!' : allPull ? '0' : '1'; }
+      cls = level === '1' ? 'var(--ok)' : level === '0' ? 'var(--nsig2)' : 'var(--bad)';
+      // rail + pull-up
+      mk('path', { d: 'M30 20H120', stroke: 'var(--n33, var(--bad))', 'stroke-width': 2.5 }, svg);
+      mk('text', { class: 'svg-m', x: 126, y: 25 }, svg).textContent = '3,3 В';
+      if (st.pu) {
+        mk('rect', { x: 52, y: 32, width: 16, height: 40, fill: 'var(--panel)', stroke: 'var(--ink)', 'stroke-width': 2 }, svg);
+        mk('path', { d: 'M60 20V32M60 72V90', stroke: 'var(--ink)', 'stroke-width': 2 }, svg);
+        mk('text', { class: 'svg-m', x: 76, y: 58, style: 'font-size:12px' }, svg).textContent = '4,7 кОм';
+      }
+      mk('path', { d: 'M30 90H330', stroke: cls, 'stroke-width': 4 }, svg);
+      mk('text', { class: 'svg-m', x: 30, y: 84 }, svg).textContent = 'SDA';
+      mk('text', { class: 'svg-b', x: 400, y: 98, 'text-anchor': 'end', style: `font-size:28px;fill:${cls}` }, svg).textContent = level === '!' ? '✗' : level;
+      st.pull.forEach((p, i) => {
+        const x = 120 + i * 80;
+        mk('circle', { cx: x, cy: 90, r: 4, fill: 'var(--ink)' }, svg);
+        mk('path', { d: `M${x} 90V120`, stroke: 'var(--ink)', 'stroke-width': 2 }, svg);
+        // switch to GND
+        mk('path', { d: p ? `M${x} 120L${x} 150` : `M${x} 120L${x + 16} 146`, stroke: p ? 'var(--nsig2)' : 'var(--ink)', 'stroke-width': 3 }, svg);
+        mk('path', { d: `M${x} 150V160M${x - 10} 160H${x + 10}M${x - 6} 165H${x + 6}M${x - 2} 170H${x + 2}`, stroke: 'var(--ngnd)', 'stroke-width': 2 }, svg);
+        if (st.mode === 'pp' && !p) mk('text', { class: 'svg-m', x: x + 20, y: 132, style: 'font-size:11px;fill:var(--ok)' }, svg).textContent = '→3,3 В';
+        mk('text', { class: 'svg-m', x, y: 190, 'text-anchor': 'middle', style: 'font-size:12px' }, svg).textContent = names[i];
+      });
+      let msg;
+      if (st.mode === 'pp') {
+        if (level === '!') msg = '<b class="bad">Конфлікт.</b> Один вихід push-pull активно дає 3,3 В, інший — 0: між ними тече струм короткого замикання, обмежений лише опором виходів. Саме тому в I²C виходи — відкритий стік.';
+        else msg = level === '1' ? 'Push-pull: усі дають HIGH, сварки немає — поки ніхто не захоче нуля. Спробуйте притиснути одним пристроєм.' : 'Усі разом дають 0 — збіглося. Але відпустіть одного, і буде конфлікт.';
+      } else if (level === '?') msg = '<b class="bad">Лінія плаває.</b> Без підтяжки ніхто не дає одиниці: вхід читає шум. Шина без підтяжок не працює.';
+      else if (level === '0') msg = `<b class="ok">0.</b> Досить одного: ${st.pull.map((p, i) => (p ? names[i] : null)).filter(Boolean).join(' і ')} тягне лінію до землі. ${st.pu ? `Через підтяжку тече ${comma(3.3 / 4.7, 2)} мА — це плата за нуль.` : ''}`;
+      else msg = '<b class="ok">1.</b> Усі відпустили лінію, підтяжка підняла її до 3,3 В. Струм не тече.';
+      $('#wa-out').innerHTML = msg;
+    }
+    $$('.wa-btns[aria-label="Хто тягне лінію до нуля"] button').forEach((b) => b.addEventListener('click', () => {
+      const i = +b.dataset.i; st.pull[i] = !st.pull[i]; b.setAttribute('aria-pressed', String(st.pull[i])); draw();
+    }));
+    segPick('#wa-pu', 'v', (v) => { st.pu = v === '1'; draw(); });
+    segPick('#wa-mode', 'v', (v) => { st.mode = v; draw(); });
+    draw();
+  })();
+
+  /* =====================================================================
+     05 rise-time explorer (#w-rt): 4-2-i2c-rp-formula, 4-2-i2c-rise-cb. VDD 3.3 V.
+     ===================================================================== */
+  (() => {
+    const st = { r: 10000, mod: 0, int: false, khz: 400, c: 200 };
+    const svg = $('#rt-svg'), L = 50, Rx = 700, T = 20, B = 160;
+    function run() {
+      const g = [];
+      if (st.r) g.push(st.r);
+      if (st.mod === 2) g.push(4700, 4700); else if (st.mod) g.push(st.mod);
+      if (st.int) g.push(45000);
+      const req = g.length ? 1 / g.reduce((a, x) => a + 1 / x, 0) : Infinity;
+      const C = st.c * 1e-12, tr = 0.8473 * req * C, lim = st.khz === 100 ? 1000e-9 : 300e-9;
+      const rmax = lim / (0.8473 * C), i = isFinite(req) ? 3.3 / req * 1000 : 0;
+      setTxt($('#rt-c-out'), `${st.c} пФ`);
+      setTxt($('#rt-req'), fmtR(req));
+      setTxt($('#rt-tr'), isFinite(tr) ? `${Math.round(tr * 1e9)} нс` : '—');
+      setTxt($('#rt-rmax'), fmtR(rmax));
+      setTxt($('#rt-i'), isFinite(req) ? `${comma(i, 2)} мА` : '0');
+      $('#rt-trc').className = isFinite(tr) && tr <= lim ? 'ok' : 'bad';
+      $('#rt-ic').className = i > 3 ? 'bad' : 'ok';
+      // plot
+      svg.textContent = '';
+      const span = isFinite(req) ? Math.min(Math.max(lim * 2.4, 1.3 * 1.204 * req * C), lim * 12) : lim * 2.4;
+      const X = (t) => Math.min(Rx, L + t / span * (Rx - L)), V = (v) => B - v / 3.3 * (B - T);
+      mk('rect', { x: L, y: T, width: Rx - L, height: B - T, fill: 'none', stroke: 'var(--line)' }, svg);
+      [[0.3, '30 %'], [0.7, '70 %']].forEach(([k, s]) => {
+        mk('path', { d: `M${L} ${V(3.3 * k)}H${Rx}`, stroke: 'var(--muted)', 'stroke-dasharray': '4 4' }, svg);
+        mk('text', { class: 'svg-m', x: L - 6, y: V(3.3 * k) + 4, 'text-anchor': 'end', style: 'font-size:11px' }, svg).textContent = s;
+      });
+      mk('text', { class: 'svg-m', x: L - 6, y: T + 4, 'text-anchor': 'end', style: 'font-size:11px' }, svg).textContent = '3,3';
+      mk('text', { class: 'svg-m', x: L - 6, y: B + 4, 'text-anchor': 'end', style: 'font-size:11px' }, svg).textContent = '0';
+      // limit window from the 30 % crossing
+      const t30 = isFinite(req) ? 0.3567 * req * C : 0;
+      mk('rect', { x: X(t30), y: T, width: X(t30 + lim) - X(t30), height: B - T, fill: 'var(--ok)', opacity: 0.08 }, svg);
+      mk('path', { d: `M${X(t30 + lim)} ${T}V${B}`, stroke: 'var(--ok)', 'stroke-width': 2 }, svg);
+      mk('text', { class: 'svg-m', x: X(t30 + lim) > Rx - 90 ? X(t30 + lim) - 4 : X(t30 + lim) + 4, y: T + 14, 'text-anchor': X(t30 + lim) > Rx - 90 ? 'end' : 'start', style: 'font-size:11px;fill:var(--ok)' }, svg).textContent = `межа ${st.khz === 100 ? '1000' : '300'} нс`;
+      if (isFinite(req)) {
+        let d = '';
+        for (let k = 0; k <= 160; k++) { const t = span * k / 160; d += (k ? 'L' : 'M') + X(t).toFixed(1) + ' ' + V(3.3 * (1 - Math.exp(-t / (req * C)))).toFixed(1); }
+        mk('path', { d, fill: 'none', stroke: tr <= lim ? 'var(--accent)' : 'var(--bad)', 'stroke-width': 3 }, svg);
+      } else {
+        mk('text', { class: 'svg-t', x: (L + Rx) / 2, y: (T + B) / 2, 'text-anchor': 'middle' }, svg).textContent = 'Без підтяжки лінія не піднімається взагалі';
+      }
+      [0, 0.25, 0.5, 0.75, 1].forEach((k) => mk('text', { class: 'svg-m', x: X(k * span), y: B + 18, 'text-anchor': k === 0 ? 'start' : k === 1 ? 'end' : 'middle', style: 'font-size:11px' }, svg).textContent = `${Math.round(k * span * 1e9)} нс`);
+      let note;
+      if (!isFinite(req)) note = 'Жодної підтяжки: пристрій відпустив лінію, а підняти її нікому. Сканер отримає тайм-аут на кожній адресі.';
+      else if (i > 3) note = `Разом ${fmtR(req)} — замало: у нулі через підтяжки тече ${comma(i, 2)} мА, більше за 3 мА, при яких пристрій гарантує 0,4 В. Нуль може не опуститися достатньо.`;
+      else if (tr > lim) note = `Фронт ${Math.round(tr * 1e9)} нс довший за межу ${st.khz === 100 ? 1000 : 300} нс. Для ${st.c} пФ підтяжка має бути не більше ${fmtR(rmax)}${st.khz === 400 ? ', або перейдіть на 100 кГц' : ''}.`;
+      else note = `Фронт ${Math.round(tr * 1e9)} нс укладається в межу з запасом ${Math.round((lim - tr) * 1e9)} нс; струм у нулі ${comma(i, 2)} мА ≤ 3 мА.`;
+      if (st.int && st.r === 0 && st.mod === 0) note += ' Внутрішня ≈45 кОм сама по собі — це запас лише для дуже коротких дротів на низькій частоті.';
+      setTxt($('#rt-note'), note);
+    }
+    segPick('#rt-r', 'v', (v) => { st.r = +v; run(); });
+    segPick('#rt-mod', 'v', (v) => { st.mod = +v; run(); });
+    segPick('#rt-int', 'v', (v) => { st.int = v === '1'; run(); });
+    segPick('#rt-hz', 'v', (v) => { st.khz = +v; run(); });
+    $('#rt-c').addEventListener('input', (e) => { st.c = +e.target.value; run(); });
+    run();
+  })();
+
+  /* =====================================================================
+     05 scanner simulator (#w-sc). Addresses: 4-2-ssd1306-i2c (0x3C), 4-2-ds1307-supply-speed (0x68),
+     4-2-at24c32-addr (0x50), 4-2-mpu6050-addr (0x68/0x69). Faults are a model, not a recording.
+     ===================================================================== */
+  (() => {
+    const st = { oled: true, rtc: true, mpu: 0, f: 'ok' };
+    const grid = $('#sc-grid'), log = $('#sc-log');
+    function run() {
+      const dev = new Map();
+      const add = (a, n) => dev.set(a, (dev.get(a) || []).concat(n));
+      if (st.oled) add(0x3C, 'SSD1306');
+      if (st.rtc) { add(0x50, 'AT24C32'); add(0x68, 'DS1307'); }
+      if (st.mpu) add(st.mpu === 68 ? 0x68 : 0x69, 'MPU-6050');
+      const found = new Map();
+      if (st.f === 'ok') dev.forEach((v, a) => found.set(a, 'fnd'));
+      else if (st.f === 'fast') dev.forEach((v, a) => found.set(a, v.includes('DS1307') && v.length === 1 ? 'may' : 'fnd'));
+      let cells = '<span class="hd"></span>' + Array.from({ length: 16 }, (_, i) => `<span class="hd">${i.toString(16).toUpperCase()}</span>`).join('');
+      for (let r = 0; r < 8; r++) {
+        cells += `<span class="hd">${r.toString(16).toUpperCase()}0</span>`;
+        for (let c = 0; c < 16; c++) {
+          const a = r * 16 + c, rsv = a < 0x08 || a > 0x77;
+          const k = rsv ? 'rsv' : found.get(a) || (st.f === 'nopu' ? 'tmo' : '');
+          cells += `<span class="${k}">${rsv ? '' : hx(a)}</span>`;
+        }
+      }
+      grid.innerHTML = cells;
+      const lines = [];
+      if (st.f === 'nopu') lines.push('0x08: ESP_ERR_TIMEOUT', '0x09: ESP_ERR_TIMEOUT', '…', '0x77: ESP_ERR_TIMEOUT', 'Знайдено: 0');
+      else if (st.f === 'nognd' || st.f === 'swap') lines.push('0x08 … 0x77: ESP_ERR_NOT_FOUND', 'Знайдено: 0');
+      else {
+        found.forEach((k, a) => lines.push(`${hex(a)}: ESP_OK${k === 'may' ? ' (не завжди)' : ''}  ← ${dev.get(a).join(' + ')}`));
+        lines.sort();
+        lines.push(`Знайдено: ${found.size}`);
+      }
+      log.textContent = lines.join('\n');
+      let note;
+      if (st.f === 'nopu') note = 'Без жодних підтяжок лінії не піднімаються, і драйвер не може навіть почати обмін. За документацією ESP-IDF тайм-аут замість NACK — ознака відсутніх підтяжок. Якщо на модулях є свої резистори, сканер може і спрацювати — тоді рахуйте їх.';
+      else if (st.f === 'nognd') note = 'Модель: без спільної землі рівні пристроїв «плавають» відносно ESP32-S3. На практиці — порожньо або випадкові «знахідки», що змінюються від запуску до запуску.';
+      else if (st.f === 'swap') note = 'SDA і SCL переплутано: пристрої не бачать правильного START і своєї адреси, ніхто не відповідає. Порожній сканер з усіма живими модулями — перевірте спершу саме це.';
+      else if (st.f === 'fast') note = 'DS1307 — лише 100 кГц. На 400 кГц він може і відповісти на адресу, але це вже поза специфікацією: читання часу стане ненадійним. AT24C32 на 5 В 400 кГц тримає.';
+      else if (st.mpu === 68 && st.rtc) note = 'Конфлікт: на 0x68 і DS1307, і MPU-6050. Сканер бачить лише «хтось відповів» — адреса одна, а дані будуть сумішшю. Перемкніть AD0 = 1.';
+      else if (!found.size) note = 'Шина порожня: під\'єднайте модулі.';
+      else note = `Знайдено ${found.size}. ${st.rtc ? 'Модуль Tiny RTC дає дві адреси: годинник 0x68 і EEPROM 0x50.' : ''}`;
+      setTxt($('#sc-note'), note);
+      sc.found = found.size;
+    }
+    const sc = {};
+    $$('#sc-dev button').forEach((b) => b.addEventListener('click', () => { const d = b.dataset.d; st[d] = !st[d]; b.setAttribute('aria-pressed', String(st[d])); run(); }));
+    segPick('#sc-mpu', 'v', (v) => { st.mpu = +v; run(); });
+    segPick('#sc-f', 'v', (v) => { st.f = v; run(); });
+    run();
+  })();
+
+  /* =====================================================================
+     09 SSD1306 plan checker (#w-pb): 4-2-ssd1306-i2c, -commands, -chargepump, -lib-init.
+     The OLED preview is a model of the visible effect of mux / COM-pins mismatches.
+     ===================================================================== */
+  (() => {
+    const PRE = {
+      64: '00        // control byte: далі команди\nAE        // display OFF\nD5 80     // тактування\nA8 3F     // multiplex 64\nD3 00     // без зсуву\n40        // стартовий рядок 0\n8D 14     // помножувач ON\n20 00     // горизонтальна адресація\nA1 C8     // орієнтація\nDA 12     // COM pins 128×64\n81 CF     // контраст\nD9 F1     // передзаряд\nDB 40     // VCOMH\nA4 A6     // вміст RAM, без інверсії\nAF        // display ON',
+      32: '00        // control byte: далі команди\nAE        // display OFF\nD5 80\nA8 1F     // multiplex 32\nD3 00\n40\n8D 14     // помножувач ON\n20 00\nA1 C8\nDA 02     // COM pins 128×32\n81 8F\nD9 F1\nDB 40\nA4 A6\nAF',
+      lms: 'AE        // display OFF\nA8 1F     // multiplex (для 32)\nD3 00\n40\n20 00\nA0\nC0\nDA 02\n81 7F\nD9 22\nDB 20\n8D 14\nAF',
+    };
+    // [args, name]
+    const CMD = { 0xAE: [0, 'Display OFF'], 0xAF: [0, 'Display ON'], 0xA8: [1, 'Multiplex ratio'], 0xD3: [1, 'Зсув дисплея'], 0x20: [1, 'Режим адресації'],
+      0x21: [2, 'Діапазон стовпців'], 0x22: [2, 'Діапазон сторінок'], 0xA0: [0, 'Сегменти без дзеркалення'], 0xA1: [0, 'Сегменти дзеркально'], 0xC0: [0, 'COM: 0 → N−1'], 0xC8: [0, 'COM: N−1 → 0'],
+      0xDA: [1, 'Конфігурація виводів COM'], 0x81: [1, 'Контраст'], 0xD9: [1, 'Передзаряд'], 0xDB: [1, 'Рівень VCOMH'], 0x8D: [1, 'Помножувач напруги'], 0xD5: [1, 'Тактування'],
+      0xA4: [0, 'Показувати вміст RAM'], 0xA5: [0, 'Засвітити весь екран'], 0xA6: [0, 'Звичайне зображення'], 0xA7: [0, 'Інверсія'], 0x2E: [0, 'Зупинити прокрутку'], 0xE3: [0, 'NOP'] };
+    const st = { size: 64 };
+    const ta = $('#pb-in');
+    ta.value = PRE[64];
+    function parse(text) {
+      const bytes = [], bad = [];
+      text.split('\n').forEach((line) => line.replace(/\/\/.*$/, '').split(/[\s,;]+/).filter(Boolean).forEach((w) => {
+        const v = parseHex(w, 0xFF); if (v == null) bad.push(w); else bytes.push(v);
+      }));
+      return { bytes, bad };
+    }
+    function check() {
+      const { bytes, bad } = parse(ta.value);
+      const out = [], rows = [];
+      const say = (k, s) => out.push(`<li class="${k}">${s}</li>`);
+      if (bad.length) say('bad', `Не схоже на байти: ${bad.slice(0, 4).map((x) => `«${x.replace(/[<>&]/g, '')}»`).join(', ')}. Пишіть шістнадцяткові числа: AE, 0xAE.`);
+      if (!bytes.length) { say('warn', 'План порожній.'); paintOled(null); $('#pb-checks').innerHTML = out.join(''); $('#pb-table').innerHTML = ''; return; }
+      let i = 0, ctl = bytes[0];
+      if (ctl === 0x00) { say('ok', 'Перший байт — control byte 0x00: усе далі SSD1306 сприйме як команди.'); i = 1; rows.push(['00', 'Control byte: далі команди']); }
+      else if (ctl === 0x80) { say('warn', '0x80 — control byte з Co = 1: після однієї команди SSD1306 чекає новий control byte. Для всього плану одним шматком потрібен 0x00.'); i = 1; rows.push(['80', 'Control byte: одна команда']); }
+      else if (ctl === 0x40) { say('bad', '0x40 — control byte для даних: усі байти підуть у пам\'ять зображення, а не в команди.'); paintOled(null, 'Команди не виконано'); $('#pb-checks').innerHTML = out.join(''); $('#pb-table').innerHTML = ''; return; }
+      else say('bad', `Немає control byte на початку: SSD1306 сприйме ${hex(ctl)} як control byte, і план зсунеться. Додайте 00 першим байтом.`);
+      const seen = []; let mux = null, com = null, cp = null, cpAt = -1, onAt = -1, offAt = -1, addrMode = null, ok = ctl === 0x00, a5 = false, inv = false;
+      while (i < bytes.length) {
+        const b = bytes[i];
+        let spec = CMD[b];
+        if (!spec && b >= 0x40 && b <= 0x7F) spec = [0, `Стартовий рядок ${b - 0x40}`];
+        if (!spec && b >= 0xB0 && b <= 0xB7) spec = [0, `Сторінка ${b - 0xB0} (сторінковий режим)`];
+        if (!spec && b <= 0x1F) spec = [0, 'Стовпець (сторінковий режим)'];
+        if (!spec) { say('bad', `${hex(b)} — невідома команда SSD1306.`); ok = false; rows.push([hx(b), '?']); i++; continue; }
+        const args = bytes.slice(i + 1, i + 1 + spec[0]);
+        if (args.length < spec[0]) { say('bad', `${hex(b)} (${spec[1]}) чекає ${spec[0]} байт${spec[0] > 1 ? 'и' : ''} параметра, а план закінчився.`); ok = false; rows.push([hx(b), spec[1] + ' — бракує параметра']); break; }
+        rows.push([[b, ...args].map(hx).join(' '), spec[1]]);
+        const pos = seen.length; seen.push(b);
+        if (b === 0xA8) { mux = args[0] & 0x3F; if (mux < 15) { say('bad', `A8 ${hx(args[0])}: значення 0–14 неприпустимі.`); ok = false; } }
+        if (b === 0xDA) com = args[0];
+        if (b === 0x8D) { cp = args[0]; cpAt = pos; }
+        if (b === 0xAF) onAt = pos;
+        if (b === 0xAE) offAt = pos;
+        if (b === 0x20) { addrMode = args[0]; if (args[0] > 2) { say('bad', `20 ${hx(args[0])}: режим адресації буває лише 00, 01 або 02.`); ok = false; } }
+        if (b === 0xD9 && (!(args[0] & 0x0F) || !(args[0] & 0xF0))) { say('bad', `D9 ${hx(args[0])}: нуль у будь-якому півбайті неприпустимий.`); ok = false; }
+        if (b === 0xDB) { if ([0x00, 0x20, 0x30].includes(args[0])) say('ok', `DB ${hx(args[0])}: рівень VCOMH із таблиці даташита.`); else if (args[0] === 0x40) say('warn', 'DB 40: цього значення в таблиці даташита немає, але його ставить бібліотека Adafruit. На більшості модулів працює; за даташитом — 00, 20 або 30.'); else say('warn', `DB ${hx(args[0])}: у таблиці даташита лише 00, 20, 30.`); }
+        if (b === 0xA5) a5 = true;
+        if (b === 0xA4) a5 = false;
+        if (b === 0xA7) inv = true;
+        if (b === 0xA6) inv = false;
+        i += 1 + spec[0];
+      }
+      const want = st.size === 64 ? { mux: 0x3F, com: 0x12 } : { mux: 0x1F, com: 0x02 };
+      if (offAt === 0) say('ok', 'AE першою: налаштовуємо при вимкненому екрані.'); else if (offAt > 0) say('warn', 'AE є, але не першою: до неї екран може показати проміжні стани.'); else say('warn', 'Немає AE на початку. Після скидання дисплей і так вимкнений, але для повторної ініціалізації AE потрібна.');
+      const muxEff = mux == null ? 0x3F : mux, comEff = com == null ? 0x12 : com;
+      if (muxEff === want.mux) say('ok', `Multiplex ${hx(muxEff)} = ${muxEff + 1} рядків — збігається з панеллю 128×${st.size}.${mux == null ? ' (Не задано, але значення після скидання підходить.)' : ''}`);
+      else { say('bad', `Multiplex ${hx(muxEff)} = ${muxEff + 1} рядків, а панель має ${st.size}: потрібно A8 ${hx(want.mux)}.${mux == null ? ' Після скидання стоїть 3F — для 128×32 його треба змінити.' : ''}`); ok = false; }
+      if ((comEff & 0x30) === (want.com & 0x30)) say('ok', `COM pins ${hx(comEff)} — ${comEff & 0x10 ? 'альтернативна' : 'послідовна'} розводка, як у типового модуля 128×${st.size}.${com == null ? ' (Не задано; значення після скидання — 12.)' : ''}`);
+      else { say('bad', `COM pins ${hx(comEff)}: для типового модуля 128×${st.size} потрібно DA ${hx(want.com)}, інакше рядки перемішаються.`); ok = false; }
+      const cpOn = cp != null && (cp & 0x04);
+      if (!cpOn) { say('bad', cp == null ? 'Немає 8D 14: помножувач напруги вимкнений (так після скидання). На модулі без окремого живлення панелі екран лишиться темним.' : `8D ${hx(cp)} вимикає помножувач: потрібно 8D 14.`); ok = false; }
+      else if (onAt >= 0 && cpAt > onAt) say('warn', '8D 14 стоїть після AF. За App Note помножувач вмикають перед Display ON.');
+      else say('ok', '8D 14 перед AF: помножувач напруги ввімкнено вчасно.');
+      if (onAt < 0) { say('bad', 'Немає AF: дисплей так і лишиться вимкненим.'); ok = false; }
+      else if (onAt !== seen.length - 1) say('warn', 'AF не остання: команди після неї спрацюють уже на ввімкненому екрані.');
+      else say('ok', 'AF останньою.');
+      if (addrMode == null) say('warn', 'Режим адресації не задано: після скидання він сторінковий (02). Для заливки всього екрана одним потоком зручніше 20 00.');
+      if (a5) say('warn', 'A5 засвічує весь екран незалежно від пам\'яті: для перевірки пікселів годиться, для роботи поверніть A4.');
+      $('#pb-checks').innerHTML = out.join('') + `<li class="${ok ? 'ok' : 'bad'}"><b>${ok ? 'План виконуваний для 128×' + st.size + '.' : 'План треба виправити.'}</b></li>`;
+      $('#pb-table').innerHTML = '<thead><tr><th>Байти</th><th>Що робить</th></tr></thead><tbody>' + rows.map(([a, b]) => `<tr><td>${a}</td><td>${b}</td></tr>`).join('') + '</tbody>';
+      const on = onAt >= 0 && cpOn && ctl === 0x00;
+      paintOled(on ? { mux: muxEff, alt: !!(comEff & 0x10), a5, inv } : null, ctl !== 0x00 ? 'План зсунувся: команди не ті' : !cpOn ? 'Темно: помножувач вимкнено' : onAt < 0 ? 'Темно: дисплей вимкнено' : '');
+    }
+    // test image for the intended panel: frame, diagonal, a bar
+    const pix = (x, y, H) => x === 0 || x === 127 || y === 0 || y === H - 1 || Math.abs(Math.round(x * (H - 1) / 127) - y) < 1 || (y >= (H >> 1) - 3 && y <= (H >> 1) + 2 && x >= 20 && x <= 70);
+    function paintOled(cfg, msg) {
+      const svg = $('#pb-oled'), H = st.size, px = 2, ox = 6, oy = 6;
+      svg.textContent = '';
+      svg.setAttribute('viewBox', `0 0 268 ${H * px + 12}`);
+      mk('rect', { x: 0, y: 0, width: 268, height: H * px + 12, rx: 8, fill: '#101317' }, svg);
+      mk('rect', { x: ox - 1, y: oy - 1, width: 128 * px + 2, height: H * px + 2, fill: '#05070a', stroke: '#2a2f36' }, svg);
+      const note = $('#pb-oled-note');
+      if (!cfg) { setTxt(note, msg || 'Модель: екран темний'); return; }
+      let d = '';
+      for (let r = 0; r < H; r++) {
+        let lr = r;
+        if (cfg.alt !== (H === 64)) lr = r % 2 === 0 ? r >> 1 : (H >> 1) + (r >> 1); // COM mismatch: rows interleaved
+        if (cfg.mux + 1 > H) lr = Math.min(63, lr * 2) % H; // more mux rows than the panel has: image squashed
+        if (r > cfg.mux) continue; // fewer mux rows than the panel has: the rest stays dark
+        for (let x = 0; x < 128; x++) {
+          const on = cfg.a5 ? true : pix(x, lr, H) !== cfg.inv;
+          if (on) d += `M${ox + x * px} ${oy + r * px}h${px}v${px}h-${px}z`;
+        }
+      }
+      mk('path', { d, fill: '#8fd3ff' }, svg);
+      const okImg = cfg.alt === (H === 64) && cfg.mux + 1 === H;
+      setTxt(note, okImg ? 'Модель: тестова рамка, діагональ і смуга — як задумано' : cfg.mux + 1 < H ? 'Модель: світиться лише частина рядків' : 'Модель: рядки перемішані — так виглядає невірний DA чи A8');
+    }
+    segPick('#pb-size', 'v', (v) => { st.size = +v; check(); });
+    $$('#w-pb [data-p]').forEach((b) => b.addEventListener('click', () => {
+      const p = b.dataset.p;
+      ta.value = p === 'clr' ? '' : PRE[p];
+      if (p === '32' || p === '64') { st.size = +p; $$('#pb-size button').forEach((x) => x.setAttribute('aria-pressed', String(x.dataset.v === p))); }
+      if (p === 'lms') { st.size = 32; $$('#pb-size button').forEach((x) => x.setAttribute('aria-pressed', String(x.dataset.v === '32'))); }
+      check();
+    }));
+    ta.addEventListener('input', check);
+    check();
+  })();
+
+  /* cite links point into the collapsed source list: open it first */
+  const openTarget = () => {
+    const id = decodeURIComponent(location.hash.slice(1));
+    const el = id && document.getElementById(id);
+    const d = el && el.closest('details');
+    if (d && !d.open) { d.open = true; el.scrollIntoView(); }
+  };
+  window.addEventListener('hashchange', openTarget);
+  document.addEventListener('click', (e) => {
+    const a = e.target.closest('.cite a[href^="#src-"]');
+    if (a) { const d = document.getElementById(a.getAttribute('href').slice(1))?.closest('details'); if (d) d.open = true; }
+  });
+  openTarget();
+
+  /* =====================================================================
+     07 «Знайди несправність» (#hunt-i2c): code only, exactly one fault per case.
+     ===================================================================== */
+  {
+    const hkCode = (stage, file, rows) => {
+      const box = document.createElement('div');
+      box.className = 'hk-code';
+      box.innerHTML = `<div class="hk-h">${file}</div><pre>` + rows.map((r) => {
+        const [txt, k] = Array.isArray(r) ? r : [r, null];
+        return `<span class="hk-l"${k == null ? '' : ` data-hunt="${k}"`}>${txt || ' '}</span>`;
+      }).join('') + '</pre>';
+      stage.appendChild(box);
+    };
+    Study.hunt($('#hunt-i2c'), { key: '4-2', cases: [
+      { title: 'Сканер бачить, код — ні',
+        symptom: 'Сканер друкує <code>знайдено 0x3C</code>. Але <code>i2c_master_transmit()</code> до дисплея щоразу повертає помилку, екран темний.',
+        build(st) {
+          hkCode(st, 'main.c', [['#define PIN_SDA   8', 1], '#define PIN_SCL   9', ['#define OLED_ADDR 0x78   // з даташита SSD1306', 0], '', 'i2c_device_config_t oled_cfg = {', '    .dev_addr_length = I2C_ADDR_BIT_LEN_7,', '    .device_address = OLED_ADDR,', ['    .scl_speed_hz = 100000,', 2], '};']);
+        },
+        options: ['0x78 — «8-бітна» адреса; треба 7-бітну 0x3C', 'Не той вивід SDA', 'Зависока частота 100 кГц'],
+        answer: 0,
+        explain: '0x78 = 0x3C &lt;&lt; 1: це адресний байт разом із R/W. З адресою 0x78 драйвер відправить байт 0xF0 — такого пристрою немає, NACK<sup class="cite" data-fact="4-2-ssd1306-i2c"></sup>. Сканер же перебирає 7-бітні адреси, тому знаходить 0x3C.' },
+      { title: 'Код з LMS на S3',
+        symptom: 'Перенесли приклад LMS на ESP32-S3. Програма падає на <code>ESP_ERROR_CHECK</code> під час створення шини, сканер не стартує.',
+        build(st) {
+          hkCode(st, 'main.c', [['#define PIN_SDA 21', 1], ['#define PIN_SCL 22   // «ESP32: SDA 21, SCL 22»', 0], '', 'i2c_master_bus_config_t bus_cfg = {', ['    .i2c_port = I2C_NUM_0,', 2], '    .sda_io_num = PIN_SDA,', '    .scl_io_num = PIN_SCL,', '};']);
+        },
+        options: ['GPIO22 в ESP32-S3 не існує', 'GPIO21 зайнятий кнопкою', 'I2C_NUM_0 у S3 немає'],
+        answer: 0,
+        explain: 'Номери GPIO в S3 — 0–21 і 26–48<sup class="cite" data-fact="s3-gpio-numbering"></sup>; 21/22 — пара класичного ESP32. Візьміть GPIO8/9, як Wire в Arduino-ESP32 для S3<sup class="cite" data-fact="core-s3-i2c-default-pins"></sup>.' },
+      { title: 'Годинник бреше',
+        symptom: 'Сканер знаходить 0x3C, 0x50 і 0x68. Дисплей працює, але секунди з DS1307 то правильні, то 0xFF, то стрибають.',
+        build(st) {
+          hkCode(st, 'main.c', ['i2c_device_config_t rtc_cfg = {', ['    .dev_addr_length = I2C_ADDR_BIT_LEN_7,', 1], ['    .device_address = 0x68,', 2], ['    .scl_speed_hz = 400000,   // дроти короткі — можна швидше', 0], '};']);
+        },
+        options: ['DS1307 працює лише до 100 кГц', 'Адреса DS1307 — 0xD0', 'Треба 10-бітна адресація'],
+        answer: 0,
+        explain: 'DS1307 — тільки Standard-mode, 100 кГц<sup class="cite" data-fact="4-2-ds1307-supply-speed"></sup>. Короткі дроти тут не допоможуть: обмеження в самій мікросхемі. Поставте 100000.' },
+      { title: 'Дисплей ігнорує план',
+        symptom: 'Усі байти отримують ACK, <code>i2c_master_transmit()</code> повертає ESP_OK, але екран темний і на команди не реагує.',
+        build(st) {
+          hkCode(st, 'oled.c', [['static const uint8_t init[] = {', 0], '    0xAE, 0xD5, 0x80, 0xA8, 0x3F, 0xD3, 0x00, 0x40,', ['    0x8D, 0x14, 0x20, 0x00, 0xA1, 0xC8, 0xDA, 0x12,', 2], '    0x81, 0xCF, 0xD9, 0xF1, 0xDB, 0x40, 0xA4, 0xA6, 0xAF,', '};', ['i2c_master_transmit(oled, init, sizeof init, 100);', 1]]);
+        },
+        options: ['Немає control byte 0x00 на початку масиву', 'Треба надсилати кожну команду окремою транзакцією', 'Помножувач (8D 14) треба вмикати після AF'],
+        answer: 0,
+        explain: 'Перший байт після адреси SSD1306 читає як control byte<sup class="cite" data-fact="4-2-ssd1306-i2c"></sup>. Тут це 0xAE: Co = 1, D/C# = 0 — і далі весь план читається зі зсувом. Додайте 0x00 першим елементом масиву.' },
+      { title: 'Темно, хоч усе правильно',
+        symptom: 'Control byte 0x00 є, адреса 0x3C, усі ACK. Підсвітки ніякої, екран чорний.',
+        build(st) {
+          hkCode(st, 'oled.c', ['static const uint8_t init[] = {', ['    0x00,', 1], '    0xAE, 0xD5, 0x80, 0xA8, 0x3F, 0xD3, 0x00, 0x40,', ['    0x20, 0x00, 0xA1, 0xC8, 0xDA, 0x12,   // 8D 14 прибрали: «необов\'язкове»', 0], '    0x81, 0xCF, 0xD9, 0xF1, 0xDB, 0x40, 0xA4, 0xA6, 0xAF,', ['};', 2]]);
+        },
+        options: ['Не ввімкнено помножувач напруги: бракує 8D 14', 'Control byte має бути 0x40', 'Бракує STOP між командами'],
+        answer: 0,
+        explain: 'Після скидання помножувач вимкнений. Модулі без окремого живлення панелі беруть напругу саме з нього: 8D 14 перед AF<sup class="cite" data-fact="4-2-ssd1306-chargepump"></sup>. Control byte 0x40 — для даних, а не команд.' },
+    ] });
+  }
+});
+</script>
+</body>
+</html>

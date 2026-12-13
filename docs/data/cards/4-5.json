@@ -1,0 +1,303 @@
+{
+  "deck": "4-5",
+  "title": "Урок 4.5 · SPI: робота з датчиком BME280",
+  "lesson": "4-5",
+  "version": 1,
+  "verified": "2026-12-13",
+  "cards": [
+    {
+      "id": "4-5-001",
+      "type": "term",
+      "front": "Керувальний байт SPI (BME280)",
+      "en": "control byte",
+      "back": "Перший байт транзакції: біт 7 — RW (0 запис, 1 читання), біти 6:0 — адреса регістра. Запис 0xF4 → 0x74, читання 0xF7 → 0xF7.",
+      "tags": [
+        "term",
+        "spi"
+      ],
+      "fact": "4-5-spi-rw-bit",
+      "ref": "lessons/4-5/#ideas"
+    },
+    {
+      "id": "4-5-002",
+      "type": "term",
+      "front": "Burst read",
+      "en": "burst read",
+      "back": "Читання кількох регістрів поспіль за один керувальний байт: поки CS у LOW, адреса сама росте. Дані BME280 — 8 байтів від 0xF7.",
+      "tags": [
+        "term",
+        "spi"
+      ],
+      "fact": "4-5-spi-read-autoinc",
+      "ref": "lessons/4-5/#ideas"
+    },
+    {
+      "id": "4-5-003",
+      "type": "term",
+      "front": "Oversampling у BME280 (osrs_x)",
+      "en": "oversampling",
+      "back": "Скільки разів датчик міряє величину за цикл і усереднює: ×1…×16. Менший шум, але довший вимір і більший струм. 000 — вимір пропущено.",
+      "tags": [
+        "term",
+        "config"
+      ],
+      "fact": "4-5-osrs-codes",
+      "ref": "lessons/4-5/#ideas"
+    },
+    {
+      "id": "4-5-004",
+      "type": "term",
+      "front": "IIR-фільтр BME280",
+      "en": "IIR filter",
+      "back": "Згладжує тиск і температуру між циклами: новий = (старий·(k−1) + відлік)/k. Гасить пориви й грюкіт, але сповільнює реакцію. Для вологості його немає.",
+      "tags": [
+        "term",
+        "config"
+      ],
+      "fact": "4-5-iir-formula",
+      "ref": "lessons/4-5/#ideas"
+    },
+    {
+      "id": "4-5-005",
+      "type": "term",
+      "front": "Normal і forced mode",
+      "en": "normal / forced mode",
+      "back": "Normal (mode 11): вимір, пауза t_sb, вимір… без участі програми. Forced (01): один вимір на запит і назад у sleep.",
+      "tags": [
+        "term",
+        "modes"
+      ],
+      "fact": "4-5-mode-bits",
+      "ref": "lessons/4-5/#regmap"
+    },
+    {
+      "id": "4-5-006",
+      "type": "term",
+      "front": "t_fine",
+      "en": "fine temperature",
+      "back": "Проміжна «тонка» температура в кодах датчика, яку рахує формула температури. Її беруть формули тиску й вологості, тому T рахують першою.",
+      "tags": [
+        "term",
+        "comp"
+      ],
+      "fact": "4-5-comp-t",
+      "ref": "lessons/4-5/#ideas"
+    },
+    {
+      "id": "4-5-007",
+      "type": "term",
+      "front": "Калібрувальні коефіцієнти dig_T/P/H",
+      "en": "trimming parameters",
+      "back": "Числа, записані в NVM датчика на заводі: dig_T1…T3, dig_P1…P9, dig_H1…H6. Читають один раз після старту: 26 байтів від 0x88 і 7 від 0xE1.",
+      "tags": [
+        "term",
+        "calib"
+      ],
+      "fact": "4-5-calib-map",
+      "ref": "lessons/4-5/#ideas"
+    },
+    {
+      "id": "4-5-008",
+      "type": "term",
+      "front": "Chip ID BME280",
+      "en": "chip ID",
+      "back": "Регістр 0xD0 = 0x60 (BMP280 — 0x58). Перше, що читають, щоб перевірити зв’язок.",
+      "tags": [
+        "term",
+        "spi"
+      ],
+      "fact": "4-5-chip-id",
+      "ref": "lessons/4-5/#regmap"
+    },
+    {
+      "id": "4-5-009",
+      "type": "basic",
+      "front": "Які байти даних і в якому порядку повертає burst read від 0xF7?",
+      "back": "Тиск 0xF7–0xF9 (msb, lsb, xlsb[7:4]), температура 0xFA–0xFC, вологість 0xFD–0xFE (msb, lsb).",
+      "tags": [
+        "data"
+      ],
+      "fact": "4-5-memmap",
+      "ref": "lessons/4-5/#ideas"
+    },
+    {
+      "id": "4-5-010",
+      "type": "basic",
+      "front": "Як зібрати adc_T із трьох байтів?",
+      "back": "adc_T = (msb << 12) | (lsb << 4) | (xlsb >> 4) — 20 біт без знаку. Так само adc_P з 0xF7–0xF9.",
+      "tags": [
+        "data"
+      ],
+      "fact": "4-5-raw-format",
+      "ref": "lessons/4-5/#example"
+    },
+    {
+      "id": "4-5-011",
+      "type": "basic",
+      "front": "Що означає config = 0xA0?",
+      "back": "1010 0000: t_sb = 101 (1000 мс), filter = 000 — вимкнено, spi3w_en = 0. Не «пауза + фільтр», як у LMS.",
+      "tags": [
+        "config",
+        "lms"
+      ],
+      "fact": "lms-err-4-5-config-a0",
+      "ref": "lessons/4-5/#regmap"
+    },
+    {
+      "id": "4-5-012",
+      "type": "basic",
+      "front": "Що означає ctrl_meas = 0x27?",
+      "back": "001 001 11: температура ×1, тиск ×1, normal mode.",
+      "tags": [
+        "config"
+      ],
+      "fact": "4-5-ctrl-meas-bits",
+      "ref": "lessons/4-5/#regmap"
+    },
+    {
+      "id": "4-5-013",
+      "type": "basic",
+      "front": "Де лежить dig_H1?",
+      "back": "У 0xA1 — останньому байті першого блоку 0x88…0xA1. У 0xE1–0xE7 — лише dig_H2…H6.",
+      "tags": [
+        "calib",
+        "lms"
+      ],
+      "fact": "lms-err-4-5-dig-h1",
+      "ref": "lessons/4-5/#ideas"
+    },
+    {
+      "id": "4-5-014",
+      "type": "basic",
+      "front": "Які виводи IO_MUX у SPI2 ESP32-S3?",
+      "back": "CS0 — GPIO10, MOSI — GPIO11, SCLK — GPIO12, MISO — GPIO13.",
+      "tags": [
+        "esp32s3",
+        "pins"
+      ],
+      "fact": "4-5-s3-spi2-iomux",
+      "ref": "lessons/4-5/#circuit"
+    },
+    {
+      "id": "4-5-015",
+      "type": "basic",
+      "front": "Як перевести результат 64-бітної формули тиску в гПа?",
+      "back": "Він у Па у форматі Q24.8: поділити на 256 — Па, на 25 600 — гПа.",
+      "tags": [
+        "comp"
+      ],
+      "fact": "4-5-comp-p",
+      "ref": "lessons/4-5/#ideas"
+    },
+    {
+      "id": "4-5-016",
+      "type": "why",
+      "front": "Чому читання адреси і даних двома викликами spi_device_transmit() не працює?",
+      "back": "Між транзакціями драйвер піднімає CS, і BME280 закінчує обмін; наступний байт він сприймає як новий керувальний. Адреса і дані — під одним CS у LOW.",
+      "tags": [
+        "spi",
+        "lms"
+      ],
+      "fact": "lms-err-4-5-two-transactions",
+      "ref": "lessons/4-5/#addr"
+    },
+    {
+      "id": "4-5-017",
+      "type": "why",
+      "front": "Чому 0xF2 (ctrl_hum) пишуть раніше за 0xF4 (ctrl_meas)?",
+      "back": "Зміни в ctrl_hum діють лише після запису в ctrl_meas. Якщо 0xF2 записати останнім, вологість лишиться вимкненою.",
+      "tags": [
+        "config"
+      ],
+      "fact": "4-5-ctrl-hum-latch",
+      "ref": "lessons/4-5/#regmap"
+    },
+    {
+      "id": "4-5-018",
+      "type": "why",
+      "front": "Чому config (0xF5) пишуть до переходу в normal mode?",
+      "back": "У normal mode запис у config може бути проігноровано, а в sleep — ні.",
+      "tags": [
+        "config",
+        "lms"
+      ],
+      "fact": "4-5-config-sleep",
+      "ref": "lessons/4-5/#regmap"
+    },
+    {
+      "id": "4-5-019",
+      "type": "why",
+      "front": "Чому всі 8 байтів даних читають одним burst read?",
+      "back": "Тіньові регістри: новий вимір не перепише дані, поки не закінчиться burst (підйом CSB). Окремі читання можуть змішати байти різних вимірів.",
+      "tags": [
+        "data"
+      ],
+      "fact": "4-5-burst-shadow",
+      "ref": "lessons/4-5/#ideas"
+    },
+    {
+      "id": "4-5-020",
+      "type": "why",
+      "front": "Чому при читанні N байтів шлемо N + 1?",
+      "back": "Повнодуплексна транзакція приймає стільки ж, скільки відправила. Поки йде адресний байт, датчик ще слухає — rx[0] сміття, дані з rx[1].",
+      "tags": [
+        "spi"
+      ],
+      "fact": "4-5-idf-full-duplex",
+      "ref": "lessons/4-5/#ideas"
+    },
+    {
+      "id": "4-5-021",
+      "type": "debug",
+      "front": "chip id завжди 0x00 або 0xFF, дроти й живлення в порядку.",
+      "back": "Найчастіше — читання двома транзакціями (CS піднімається між адресою і даними) або SDO не на MISO (GPIO13).",
+      "tags": [
+        "debug",
+        "spi"
+      ],
+      "fact": "4-5-csb-frame"
+    },
+    {
+      "id": "4-5-022",
+      "type": "debug",
+      "front": "Вологість застигла на одному значенні, у 0xFD/0xFE — 80 00.",
+      "back": "Вимір вологості пропускається: ctrl_hum записано після ctrl_meas або osrs_h = 000. Порядок 0xF2, 0xF5, 0xF4.",
+      "tags": [
+        "debug",
+        "config"
+      ],
+      "fact": "4-5-raw-format"
+    },
+    {
+      "id": "4-5-023",
+      "type": "debug",
+      "front": "T, P і H схожі на правду, але не змінюються взагалі; сирі байти — 80 00 00 80 00 00 80 00.",
+      "back": "У регістрах значення після скидання (0x80000): датчик у sleep, ctrl_meas не записано або вимір пропущено.",
+      "tags": [
+        "debug",
+        "modes"
+      ],
+      "fact": "4-5-memmap"
+    },
+    {
+      "id": "4-5-024",
+      "type": "cloze",
+      "text": "Порядок налаштування BME280: {{c1::0xF2 ctrl_hum}}, потім {{c2::0xF5 config}}, останнім {{c3::0xF4 ctrl_meas}}.",
+      "extra": "ctrl_meas вмикає режим і застосовує ctrl_hum.",
+      "tags": [
+        "config"
+      ],
+      "fact": "4-5-ctrl-hum-latch"
+    },
+    {
+      "id": "4-5-025",
+      "type": "cloze",
+      "text": "Компенсація BME280: спершу {{c1::температура}}, бо вона дає {{c2::t_fine}} для тиску і вологості.",
+      "extra": "Тиск: Q24.8 / 256 = Па; вологість: Q22.10 / 1024 = %RH.",
+      "tags": [
+        "comp"
+      ],
+      "fact": "4-5-comp-t"
+    }
+  ]
+}

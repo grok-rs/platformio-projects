@@ -1,0 +1,1469 @@
+<!doctype html>
+<html lang="uk">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Урок 4.5 · SPI: робота з датчиком BME280</title>
+<meta name="description" content="BME280 по SPI на ESP32-S3: байт адреси з бітом RW, burst read 8 байтів від 0xF7 в одній транзакції, карта регістрів і бітові поля ctrl_hum, ctrl_meas, config, калібрувальні коефіцієнти, цілочисельна компенсація Bosch з t_fine, oversampling, IIR-фільтр і режими normal/forced.">
+<link rel="icon" href="../../favicon.svg" type="image/svg+xml">
+<link rel="icon" href="../../favicon-32.png" sizes="32x32" type="image/png">
+<link rel="apple-touch-icon" href="../../apple-touch-icon.png">
+<link rel="manifest" href="../../manifest.webmanifest">
+<meta name="theme-color" content="#f4f0e8">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Literata:opsz,wght@7..72,600..750&family=Onest:wght@400..700&family=JetBrains+Mono:wght@400..700&display=swap">
+<link rel="stylesheet" href="../../assets/study.css">
+<link rel="stylesheet" href="../../site-nav.css">
+<script src="../../site-theme.js"></script>
+<style>
+/* Page widgets only; colours come from study.css tokens. */
+.svg-t { fill: var(--ink); font: 500 13px var(--f-body); }
+.svg-m { fill: var(--muted); font: 500 13px var(--f-mono); }
+.svg-b { fill: var(--ink); font: 600 14px var(--f-body); }
+.svg-x { fill: var(--ink); font: 600 13px var(--f-mono); }
+#why figure .svg-t, #why figure .svg-m { font-size: 15px; }
+.net-in { stroke: var(--teach); color: var(--teach); }
+text.net-in { fill: currentColor; stroke: none; }
+.cnt { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin: 10px 0 0; }
+@media (min-width: 640px) { .cnt { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+.cnt div { border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; background: var(--panel); min-width: 0; }
+.cnt span { display: block; font-size: 13px; color: var(--muted); line-height: 1.3; }
+.cnt b { font: 600 19px var(--f-mono); overflow-wrap: anywhere; }
+.cnt .ok b { color: var(--ok); } .cnt .bad b { color: var(--bad); }
+pre.code { font-size: 13px; }
+.seg { display: inline-flex; flex-wrap: wrap; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; max-width: 100%; }
+.seg button { min-height: 42px; padding: 8px 12px; border: 0; background: var(--panel); color: var(--ink); font: 600 15px var(--f-mono); cursor: pointer; }
+.seg button + button { border-left: 1px solid var(--line); }
+.seg button[aria-pressed="true"] { background: var(--accent); color: var(--accent-ink); }
+.seg-row { display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: center; margin: 0 0 10px; }
+.seg-row > span { font-size: 14px; color: var(--muted); }
+.fixlist li { margin: 6px 0; }
+.tbl-modes td, .tbl-modes th { padding: 6px 8px; border-bottom: 1px solid var(--line); text-align: left; vertical-align: top; }
+.tbl-modes { border-collapse: collapse; width: 100%; font-size: 15px; }
+.tbl-wrap { overflow-x: auto; }
+.tbl-modes code { white-space: nowrap; }
+.tbl-modes td.n { font-family: var(--f-mono); white-space: nowrap; }
+.calc { display: grid; gap: 10px 14px; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); align-items: end; margin: 8px 0; }
+.calc label { display: grid; gap: 4px; font-size: 14px; color: var(--muted); }
+.calc input, .calc select { min-height: 42px; padding: 6px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); color: var(--ink); font: 500 16px var(--f-mono); width: 100%; box-sizing: border-box; }
+.calc-out { margin: 6px 0 0; font-size: 15px; }
+.calc-out b { font: 600 17px var(--f-mono); }
+.calc-out b.ok, .calc-out .ok { color: var(--ok); } .calc-out b.bad, .calc-out .bad { color: var(--bad); }
+.wsvg { display: block; width: 100%; height: auto; border: 1px solid var(--line); border-radius: 10px; background: var(--panel); }
+.bitrow { display: flex; flex-wrap: wrap; gap: 4px; margin: 8px 0 0; font: 600 14px var(--f-mono); }
+.bitrow span { display: inline-grid; place-items: center; min-width: 34px; padding: 4px 6px; border: 1px solid var(--line); border-radius: 6px; background: var(--panel); }
+.bitrow span small { display: block; font: 500 11px var(--f-mono); color: var(--muted); }
+.bitrow .rw { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 14%, var(--panel)); }
+.bitrow .f1 { border-color: var(--nsig); } .bitrow .f2 { border-color: var(--teach); } .bitrow .f3 { border-color: var(--ok); }
+.bitrow .rs { color: var(--muted); border-style: dashed; }
+
+/* ---------- register map explorer ---------- */
+.rm-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(72px, 1fr)); gap: 4px; margin: 6px 0 10px; }
+.rm-grid button { min-height: 46px; padding: 4px 4px; border: 1px solid var(--line); border-radius: 6px; background: var(--panel); color: var(--ink); cursor: pointer; font: 600 13px/1.15 var(--f-mono); text-align: center; }
+.rm-grid button small { display: block; font: 500 11px/1.2 var(--f-mono); color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rm-grid button[data-k="calib"] { border-left: 4px solid var(--nsig2); }
+.rm-grid button[data-k="ctrl"] { border-left: 4px solid var(--accent); }
+.rm-grid button[data-k="data"] { border-left: 4px solid var(--ok); }
+.rm-grid button[data-k="id"] { border-left: 4px solid var(--teach); }
+.rm-grid button[data-k="none"] { opacity: .55; }
+.rm-grid button[aria-pressed="true"] { outline: 3px solid var(--accent); outline-offset: -1px; }
+.rm-legend { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 13px; color: var(--muted); margin: 0 0 4px; }
+.rm-legend i { display: inline-block; width: 12px; height: 12px; border-radius: 2px; vertical-align: -1px; margin-right: 4px; }
+.rm-card { border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; background: var(--sunk); min-height: 7.5em; }
+.rm-card h4 { margin: 0 0 4px; font: 600 16px var(--f-mono); }
+.rm-card p { margin: 4px 0; font-size: 15px; }
+.bf { border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; margin: 10px 0 0; background: var(--panel); }
+.bf h4 { margin: 0 0 6px; font: 600 15px var(--f-mono); }
+.bf .calc { margin: 4px 0; }
+
+/* ---------- pipeline ---------- */
+.pl-bytes { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; margin: 6px 0 8px; }
+@media (min-width: 640px) { .pl-bytes { grid-template-columns: repeat(8, minmax(0, 1fr)); } }
+.pl-bytes label { display: grid; gap: 2px; font: 500 12px var(--f-mono); color: var(--muted); text-align: center; }
+.pl-bytes input { min-height: 42px; width: 100%; box-sizing: border-box; padding: 4px; border: 1px solid var(--line); border-radius: 6px; background: var(--panel); color: var(--ink); font: 600 16px var(--f-mono); text-align: center; text-transform: uppercase; }
+.pl-bytes input[aria-invalid="true"] { border-color: var(--bad); }
+.pl-adc { margin: 8px 0; padding: 8px 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--sunk); font: 13px/1.6 var(--f-mono); overflow-x: auto; white-space: pre; }
+
+/* ---------- Kit bench ---------- */
+.bb-spi { display: block; width: 100%; height: auto; margin-inline: auto; }
+.kit-bench .kb-strip { fill: transparent; stroke-width: 7; stroke-opacity: 0; transition: stroke-opacity var(--t2, .2s); }
+.kit-bench .kb-strip.net-on { stroke-opacity: 1; fill: color-mix(in srgb, currentColor 16%, transparent); }
+
+/* ---------- «Знайди несправність» code panel ---------- */
+.hk-code { margin-top: 8px; border: 1px solid var(--line); border-radius: 8px; background: var(--sunk); overflow: hidden; }
+.hk-h { padding: 5px 12px; border-bottom: 1px solid var(--line); font: 600 13px var(--f-mono); color: var(--muted); }
+.hk-code pre { margin: 0; padding: 8px 0; border: 0; border-radius: 0; background: none; box-shadow: none; max-width: none; color: var(--ink); font: 14px/1.55 var(--f-mono); font-variant-ligatures: none; overflow-x: auto; }
+.hk-l { display: block; padding: 0 12px; border-left: 3px solid transparent; white-space: pre; }
+.hn-stage .hk-l[data-hunt] { border-left-color: var(--line-strong); }
+.hn-stage .hk-l[data-hunt]:hover, .hn-stage .hk-l[data-hunt]:focus-visible { filter: none; background: color-mix(in srgb, var(--focus, var(--accent)) 12%, transparent); }
+.hn-stage .hk-l.hn-hit { filter: none; border-left-color: var(--bad); background: color-mix(in srgb, var(--bad) 14%, transparent); }
+.hn-stage .hk-l.hn-found { filter: none; border-left-color: var(--ok); background: color-mix(in srgb, var(--ok) 16%, transparent); }
+</style>
+</head>
+<body data-lesson="4-5">
+<nav class="site-nav" aria-label="Навігація сайтом" data-page="lesson:4-5">
+  <a class="sn-home" href="../../"><img src="../../favicon.svg" alt="">← Карта курсу</a>
+</nav>
+<main class="hub">
+
+  <!-- ============================================================ 00 header -->
+  <header id="top">
+    <p class="eyebrow">Модуль 4 · Урок 4.5 · ср 16.12</p>
+    <h1>SPI: датчик BME280 <span>від байта адреси до °C, гПа і %</span></h1>
+    <p class="lead">Минулого уроку SPI був загальною шиною; сьогодні на ній конкретний датчик. Розберемося, як BME280 читає байт адреси з бітом RW, чому всі вісім байтів даних треба забрати однією транзакцією, поки CS у LOW, що задають три керувальні регістри і чому 0xA0 у config — це «раз на секунду без фільтра». Наприкінці перетворимо сирі 20-бітні числа на градуси, гектопаскалі й відсотки цілими формулами Bosch, де температура рахується першою.</p>
+    <ul class="chips" aria-label="Про урок">
+      <li><span class="chip"><span class="k">≈</span> 35 хв читання</span></li>
+      <li><a class="chip" href="#circuit">Потрібно: ESP32-S3, модуль BME280 (3,3 В), 6 дротів</a></li>
+      <li><a class="chip" href="../4-4/">Спершу: урок 4.4 · SPI</a></li>
+      <li><a class="chip" href="../4-3/">Урок 4.3 · регістри</a></li>
+    </ul>
+    <div class="actions">
+      <a class="btn primary" href="#check">Я це знаю → до самоперевірки</a>
+    </div>
+  </header>
+
+  <!-- ============================================================ lab: address byte + transaction (not a section.hs: the TOC skips it) -->
+  <section class="lab wide" id="addr" aria-labelledby="addr-h">
+    <header class="lab-head"><h2 id="addr-h">Лабораторія · байт адреси і одна транзакція</h2><p>Виберіть регістр і дію. Подивіться, який байт піде на MOSI першим, що відповість датчик на MISO і скільки триває CS у LOW. Потім увімкніть читання «як у LMS» — двома транзакціями.</p></header>
+    <div class="lab-stage">
+      <svg id="ab-svg" class="wsvg" viewBox="0 0 720 250" role="img" aria-label="Транзакція SPI з BME280: зверху лінія CS, під нею такт SCK пачками по 8 імпульсів, далі байти на MOSI від ESP32-S3 і байти на MISO від датчика. Перший байт на MOSI — керувальний: адреса регістра з бітом RW."></svg>
+      <div class="bitrow" id="ab-bits" aria-live="polite"></div>
+    </div>
+    <div class="lab-ctl">
+      <div class="seg" role="group" aria-label="Регістр" id="ab-reg">
+        <button type="button" data-v="208" aria-pressed="false">0xD0 id</button>
+        <button type="button" data-v="224" aria-pressed="false">0xE0 reset</button>
+        <button type="button" data-v="242" aria-pressed="true">0xF2</button>
+        <button type="button" data-v="244" aria-pressed="false">0xF4</button>
+        <button type="button" data-v="245" aria-pressed="false">0xF5</button>
+        <button type="button" data-v="247" aria-pressed="false">0xF7 дані</button>
+        <button type="button" data-v="136" aria-pressed="false">0x88 калібр.</button>
+      </div>
+      <div class="seg" role="group" aria-label="Дія" id="ab-op">
+        <button type="button" data-v="r" aria-pressed="true">читати</button>
+        <button type="button" data-v="w" aria-pressed="false">записати</button>
+      </div>
+      <div class="seg" role="group" aria-label="Скільки байтів читати" id="ab-n">
+        <button type="button" data-v="1" aria-pressed="true">1 байт</button>
+        <button type="button" data-v="8" aria-pressed="false">8 байтів</button>
+        <button type="button" data-v="26" aria-pressed="false">26 байтів</button>
+      </div>
+      <div class="seg" role="group" aria-label="Як читати" id="ab-lms">
+        <button type="button" data-v="0" aria-pressed="true">одна транзакція</button>
+        <button type="button" data-v="1" aria-pressed="false">як у LMS: дві</button>
+      </div>
+    </div>
+    <div class="lab-read">
+      <div><b>Перший байт на MOSI</b><output id="ab-ctl">—</output></div>
+      <div><b>Біт RW</b><output id="ab-rw">—</output></div>
+      <div><b>Біт за CS у LOW</b><output id="ab-len">—</output></div>
+      <div><b>При 1 МГц</b><output id="ab-us">—</output></div>
+      <div><b>Отримано</b><output id="ab-got">—</output></div>
+    </div>
+    <p class="lab-note" id="ab-note" aria-live="polite"></p>
+    <p class="lab-note"><b>Це модель, а не запис аналізатора.</b> Байти на MISO — з прикладу Bosch, а не з вашого датчика. BME280 бере лише 7 бітів адреси; старший біт байта — RW: 0 — запис, 1 — читання<sup class="cite" data-fact="4-5-spi-rw-bit"></sup>. Обмін триває, поки CSB у LOW, і закінчується на його підйомі<sup class="cite" data-fact="4-5-csb-frame"></sup>.</p>
+    <div class="missions" id="ab-ms"></div>
+  </section>
+
+  <!-- ============================================================ 01 why -->
+  <section class="hs" id="why">
+    <h2><span class="n">01</span> Навіщо це</h2>
+    <p>BME280 у корпусі 2,5 × 2,5 × 0,93&nbsp;мм міряє температуру, тиск і вологість<sup class="cite" data-fact="4-5-package"></sup>. За зміною тиску видно, як змінилась висота: з фільтром шум тиску відповідає лише ≈2&nbsp;см<sup class="cite" data-fact="4-5-noise"></sup><sup class="cite" data-fact="4-5-pa-per-cm"></sup>. Тому такий датчик ставлять у метеостанції, дрони й фітнес-браслети. Він уміє і I²C, і SPI; сьогодні беремо SPI — той самий, що в уроці 4.4.</p>
+    <p>Датчик не видає готових градусів. Він дає сирі числа АЦП і зберігає у своїй пам'яті калібрувальні коефіцієнти, які записали на заводі саме для цього екземпляра<sup class="cite" data-fact="4-5-calib-nvm"></sup>. Перетворити одне на інше — справа вашої програми. Тому урок про три речі: як говорити з датчиком по SPI, що писати в його регістри і як рахувати результат.</p>
+    <figure>
+      <svg viewBox="0 0 340 172" role="img" aria-label="ESP32-S3 ліворуч, BME280 праворуч. Чотири лінії SPI: CS, SCK і MOSI від ESP32-S3 до датчика, MISO від датчика до ESP32-S3. Під датчиком підпис: сирі числа і коефіцієнти; під ESP32-S3: формули Bosch дають градуси, гектопаскалі й відсотки.">
+        <defs><marker id="w-arr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="var(--muted)"/></marker></defs>
+        <rect x="6" y="10" width="100" height="120" rx="8" fill="var(--panel)" stroke="var(--line-strong)"/>
+        <text class="svg-b" x="56" y="32" text-anchor="middle">ESP32-S3</text>
+        <text class="svg-m" x="98" y="58" text-anchor="end">CS 10</text>
+        <text class="svg-m" x="98" y="80" text-anchor="end">SCK 12</text>
+        <text class="svg-m" x="98" y="102" text-anchor="end">MOSI 11</text>
+        <text class="svg-m" x="98" y="124" text-anchor="end">MISO 13</text>
+        <rect x="234" y="10" width="100" height="120" rx="8" fill="var(--panel)" stroke="var(--line-strong)"/>
+        <text class="svg-b" x="284" y="32" text-anchor="middle">BME280</text>
+        <text class="svg-m" x="242" y="58">CSB</text>
+        <text class="svg-m" x="242" y="80">SCK</text>
+        <text class="svg-m" x="242" y="102">SDI</text>
+        <text class="svg-m" x="242" y="124">SDO</text>
+        <path d="M106 54H230" stroke="var(--teach)" stroke-width="2.5" marker-end="url(#w-arr)"/>
+        <path d="M106 76H230" stroke="var(--nsig)" stroke-width="2.5" marker-end="url(#w-arr)"/>
+        <path d="M106 98H230" stroke="var(--nsig2)" stroke-width="2.5" marker-end="url(#w-arr)"/>
+        <path d="M234 120H110" stroke="var(--nsig3)" stroke-width="2.5" marker-end="url(#w-arr)"/>
+        <text class="svg-m" x="56" y="154" text-anchor="middle" style="font-size:12px">→ °C, гПа, %</text>
+        <text class="svg-m" x="284" y="154" text-anchor="middle" style="font-size:12px">сирі числа</text>
+      </svg>
+      <figcaption>Чотири сигнальні дроти плюс 3,3&nbsp;В і GND. Датчик віддає сирі числа й коефіцієнти; градуси рахує ESP32-S3.</figcaption>
+    </figure>
+  </section>
+
+  <!-- ============================================================ 02 goals -->
+  <section class="hs" id="goals">
+    <h2><span class="n">02</span> Після уроку ви зможете</h2>
+    <ul>
+      <li><b>скласти</b> керувальний байт SPI для читання і запису будь-якого регістра BME280 (0xF4 → 0x74, 0xF7 → 0xF7);</li>
+      <li><b>прочитати</b> вісім байтів даних однією транзакцією, а 33 байти коефіцієнтів — двома (26 + 7) і пояснити, чому дві транзакції не працюють;</li>
+      <li><b>зібрати й розібрати</b> байти ctrl_hum, ctrl_meas і config, зокрема 0x05, 0x27 і 0xA0 з LMS, і записати їх у правильному порядку;</li>
+      <li><b>перетворити</b> 8 сирих байтів на adc_T, adc_P, adc_H і далі цілими формулами Bosch на °C, гПа і %RH, пояснивши роль t_fine;</li>
+      <li><b>вибрати</b> oversampling, IIR-фільтр і паузу під задачу та порахувати час виміру, частоту даних і струм;</li>
+      <li><b>під'єднати</b> модуль BME280 до SPI2 ESP32-S3 (GPIO10–13) і перевірити зв'язок читанням chip ID 0x60.</li>
+    </ul>
+  </section>
+
+  <!-- ============================================================ «Коротко» -->
+  <aside class="tldr" aria-labelledby="tldr-h">
+    <h2 class="tldr-h" id="tldr-h">Коротко</h2>
+    <p class="tldr-time">≈ 12 хв основне · віджети й практика — ще ≈ 45 хв</p>
+    <ol>
+      <li>Перший байт кожної транзакції — керувальний: біт 7 = RW (1 — читання), біти 6:0 — адреса. Запис 0xF4 → 0x74, читання 0xF7 → 0xF7. <a href="#addr">→ лабораторія</a></li>
+      <li>Читання — одна транзакція: CS↓, адреса | 0x80, стільки фіктивних байтів, скільки даних, CS↑. Підйом CS між адресою і даними обриває обмін — у LMS саме так. <a href="#ideas">→ 04</a></li>
+      <li>Порядок налаштування: 0xF2 (ctrl_hum), потім 0xF5 (config), останнім 0xF4 (ctrl_meas): ctrl_hum діє лише після запису ctrl_meas, а config у normal mode може ігноруватися. <a href="#ideas">→ 04</a></li>
+      <li>0x05 — вологість ×16; 0x27 — T ×1, P ×1, normal; 0xA0 — пауза 1000&nbsp;мс і фільтр <b>вимкнено</b>. <a href="#regmap">→ 04</a></li>
+      <li>Дані: 8 байтів від 0xF7. adc_P = F7·4096 + F8·16 + F9/16, так само adc_T з 0xFA–0xFC, adc_H = FD·256 + FE. <a href="#example">→ 06</a></li>
+      <li>Спершу температура: вона дає t_fine, без якого тиск і вологість рахуються з чужою температурою. Тиск із 64-бітної формули — у Па × 256. <a href="#poe">→ 05</a></li>
+      <li>SPI2 ESP32-S3: CS GPIO10, MOSI 11, SCK 12, MISO 13 (IO_MUX). GPIO23/19/18 з LMS — класичний ESP32. <a href="#circuit">→ 08</a></li>
+    </ol>
+  </aside>
+
+  <!-- ============================================================ 03 warm-up -->
+  <section class="hs" id="warmup">
+    <h2><span class="n">03</span> Розминка: згадаймо</h2>
+    <div class="quiz" data-mode="warmup" data-from="auto" data-n="3"></div>
+  </section>
+
+  <!-- ============================================================ 04 ideas -->
+  <section class="hs" id="ideas">
+    <h2><span class="n">04</span> Головні ідеї</h2>
+
+    <article class="idea">
+      <h3>SPI з боку BME280</h3>
+      <p>Принципи SPI ми розібрали в уроці 4.4; тут лише те, що каже про них даташит BME280. Датчик працює в <b>режимі 0</b> (CPOL = CPHA = 0) або <b>режимі 3</b> (CPOL = CPHA = 1) і сам вибирає режим за рівнем SCK у момент, коли падає CSB; біти йдуть старшим уперед<sup class="cite" data-fact="4-5-spi-modes"></sup>. Такт — до <b>10&nbsp;МГц</b><sup class="cite" data-fact="4-5-spi-fmax"></sup>. Ми беремо режим 0 і 1&nbsp;МГц: на макетці з дротами по 10–20&nbsp;см це надійно, а 8 байтів даних на 1&nbsp;МГц ідуть ≈72&nbsp;мкс.</p>
+      <p>Назви виводів у BME280 інші, ніж у підручнику SPI: <b>CSB</b> — вибір мікросхеми, <b>SCK</b> — такт, <b>SDI</b> — вхід даних (наш MOSI), <b>SDO</b> — вихід даних (наш MISO)<sup class="cite" data-fact="4-5-pins"></sup>. На модулях вони часто підписані під I²C: SCL = SCK, SDA = SDI.</p>
+      <p>Інтерфейс датчик вибирає за CSB: якщо CSB на живленні — I²C, а щойно CSB хоч раз опустили в LOW, I²C вимикається до наступного вимкнення живлення<sup class="cite" data-fact="4-5-csb-spi-lock"></sup>. Тож якщо модуль раптом перестав відповідати по I²C після експериментів із SPI, вимкніть і ввімкніть живлення.</p>
+      <p class="key"><b>Головне</b>Режим 0, старший біт уперед, до 10&nbsp;МГц. SDO датчика — це MISO, SDI — MOSI.</p>
+    </article>
+
+    <article class="idea">
+      <h3>Керувальний байт: адреса і біт RW</h3>
+      <p>Регістри BME280 мають 8-бітні адреси, але по SPI датчик бере лише <b>7 молодших бітів</b>. Старший біт першого байта — <b>RW</b>: 0 — запис, 1 — читання<sup class="cite" data-fact="4-5-spi-rw-bit"></sup>. Усі цікаві регістри лежать вище 0x80, тому для читання адреса не змінюється, а для запису старший біт треба зняти:</p>
+      <div class="tbl-wrap"><table class="tbl-modes">
+        <thead><tr><th>Що робимо</th><th>Регістр</th><th>Як рахуємо</th><th>Байт на MOSI</th></tr></thead>
+        <tbody>
+          <tr><td>запис ctrl_meas</td><td class="n">0xF4</td><td class="n">0xF4 &amp; 0x7F</td><td class="n">0x74</td></tr>
+          <tr><td>читання даних</td><td class="n">0xF7</td><td class="n">0xF7 | 0x80</td><td class="n">0xF7</td></tr>
+          <tr><td>читання chip ID</td><td class="n">0xD0</td><td class="n">0xD0 | 0x80</td><td class="n">0xD0</td></tr>
+          <tr><td>запис reset</td><td class="n">0xE0</td><td class="n">0xE0 &amp; 0x7F</td><td class="n">0x60</td></tr>
+        </tbody>
+      </table></div>
+      <p><b>Запис</b>: CS↓, пари «керувальний байт + дані», CS↑. Кілька пар можна передати однією транзакцією, але адреса при записі сама не збільшується — кожна пара несе свою<sup class="cite" data-fact="4-5-spi-write-pairs"></sup>. <b>Читання</b>: CS↓, один керувальний байт, далі датчик видає байти на SDO, а адреса <b>сама збільшується</b>, поки CS у LOW<sup class="cite" data-fact="4-5-spi-read-autoinc"></sup>. Так з одного байта 0xF7 виходять усі вісім байтів даних.</p>
+      <p>Під час адресного байта датчик ще слухає, тож перший прийнятий байт на MISO — сміття. Драйвер ESP-IDF у повнодуплексному режимі приймає рівно стільки байтів, скільки відправив<sup class="cite" data-fact="4-5-idf-full-duplex"></sup>: щоб прочитати 8 байтів, шлемо 9 (адреса + 8 фіктивних 0x00) і відкидаємо <code>rx[0]</code>.</p>
+      <p class="key"><b>Головне</b>Читання: <code>reg | 0x80</code>, запис: <code>reg &amp; 0x7F</code>. Адреса — лише перший байт транзакції.</p>
+    </article>
+
+    <article class="idea">
+      <h3>Одна транзакція, а не дві</h3>
+      <p>Для драйвера ESP-IDF транзакція — це «CS у LOW, обмін, CS знову HIGH»<sup class="cite" data-fact="4-5-idf-transaction"></sup>. BME280 закінчує обмін на підйомі CSB<sup class="cite" data-fact="4-5-csb-frame"></sup>. У LMS функція читання робить <b>два</b> виклики <code>spi_device_transmit()</code>: у першому адреса, у другому — прийом. Між ними CS піднімається, датчик забуває адресу, а перший байт другої транзакції (0x00) сприймає як новий керувальний байт — запис у регістр 0x00. Даних на SDO не буде<sup class="cite" data-fact="lms-err-4-5-two-transactions"></sup>. Подивіться в лабораторії вгорі: «як у LMS: дві».</p>
+      <p>Є три правильні способи: (1) одна повнодуплексна транзакція з буфером <code>tx = {reg | 0x80, 0, 0, …}</code> — її беремо в ДЗ; (2) фаза адреси драйвера (<code>address_bits = 8</code>) і прийом у тій самій транзакції; (3) дві транзакції з прапорцем <code>SPI_TRANS_CS_KEEP_ACTIVE</code>, але лише після <code>spi_device_acquire_bus()</code>, інакше драйвер поверне <code>ESP_ERR_INVALID_ARG</code><sup class="cite" data-fact="4-5-idf-transaction"></sup>. У Rust (esp-idf-hal) <code>transaction(&amp;mut [Operation::Write(…), Operation::Read(…)])</code> сам тримає CS на обидві операції<sup class="cite" data-fact="4-5-hal-transaction"></sup>.</p>
+      <p>Друга причина читати все разом — <b>тіньові регістри</b>. У normal mode датчик міряє за своїм розкладом. Якщо новий вимір закінчився, поки ви читаєте, він чекає в тіньових регістрах до кінця burst read (у SPI — до підйому CSB). Читаючи байти окремими транзакціями, можна отримати старший байт з одного виміру, а молодший — з іншого<sup class="cite" data-fact="4-5-burst-shadow"></sup>.</p>
+      <p class="key"><b>Головне</b>Усе, що читається разом, — під одним CS у LOW: адреса і всі байти даних.</p>
+    </article>
+
+    <article class="idea" id="regmap">
+      <h3>Карта регістрів і три керувальні байти</h3>
+      <p>Регістри BME280 діляться на чотири групи: калібрувальні коефіцієнти (лише читання), керування (читання і запис), дані (лише читання) і службові: <b>id</b> 0xD0 = <b>0x60</b><sup class="cite" data-fact="4-5-chip-id"></sup> і <b>reset</b> 0xE0, куди пишуть 0xB6<sup class="cite" data-fact="4-5-soft-reset"></sup>. Клацніть регістр, щоб побачити, що в ньому.</p>
+      <div class="panel">
+        <div class="ph"><h3>Карта регістрів 0x88–0xFE</h3><span class="small">значення коефіцієнтів — з прикладу Bosch</span></div>
+        <div class="pb">
+          <p class="rm-legend"><span><i style="background:var(--nsig2)"></i>калібрування</span><span><i style="background:var(--teach)"></i>id і reset</span><span><i style="background:var(--accent)"></i>керування і стан</span><span><i style="background:var(--ok)"></i>дані</span></p>
+          <div class="rm-grid" id="rm-grid" role="group" aria-label="Регістри BME280"></div>
+          <div class="rm-card" id="rm-card" aria-live="polite"></div>
+        </div>
+      </div>
+      <p>Три керувальні регістри збирають з бітових полів<sup class="cite" data-fact="4-5-ctrl-meas-bits"></sup>. Коди oversampling однакові для всіх трьох величин: 000 — вимір пропущено, 001 — ×1, 010 — ×2, 011 — ×4, 100 — ×8, 101 — ×16<sup class="cite" data-fact="4-5-osrs-codes"></sup>. Режим: 00 — sleep, 01 — forced (один вимір і назад у sleep), 11 — normal (вимір, пауза t_sb, вимір…)<sup class="cite" data-fact="4-5-mode-bits"></sup>.</p>
+      <div class="panel">
+        <div class="ph"><h3>Збираємо керувальні байти</h3><span class="small">змінюйте поля або впишіть байт у hex</span></div>
+        <div class="pb">
+          <div class="seg-row"><span>Готові набори:</span>
+            <div class="seg" role="group" aria-label="Готові набори" id="bf-pre">
+              <button type="button" data-v="lms" aria-pressed="true">LMS</button>
+              <button type="button" data-v="weather" aria-pressed="false">Bosch: погода</button>
+              <button type="button" data-v="indoor" aria-pressed="false">Bosch: навігація</button>
+              <button type="button" data-v="gaming" aria-pressed="false">Bosch: ігри</button>
+            </div>
+          </div>
+          <div class="bf">
+            <h4>0xF2 ctrl_hum</h4>
+            <div class="calc">
+              <label>osrs_h [2:0] <select id="bf-h"></select></label>
+              <label>байт, hex <input type="text" id="bf-x2" maxlength="4" inputmode="text" autocomplete="off" spellcheck="false"></label>
+            </div>
+            <div class="bitrow" id="bf-b2"></div>
+          </div>
+          <div class="bf">
+            <h4>0xF4 ctrl_meas</h4>
+            <div class="calc">
+              <label>osrs_t [7:5] <select id="bf-t"></select></label>
+              <label>osrs_p [4:2] <select id="bf-p"></select></label>
+              <label>mode [1:0] <select id="bf-m"><option value="0">00 sleep</option><option value="1">01 forced</option><option value="2">10 forced</option><option value="3">11 normal</option></select></label>
+              <label>байт, hex <input type="text" id="bf-x4" maxlength="4" autocomplete="off" spellcheck="false"></label>
+            </div>
+            <div class="bitrow" id="bf-b4"></div>
+          </div>
+          <div class="bf">
+            <h4>0xF5 config</h4>
+            <div class="calc">
+              <label>t_sb [7:5] <select id="bf-s"></select></label>
+              <label>filter [4:2] <select id="bf-f"></select></label>
+              <label>spi3w_en [0] <select id="bf-w"><option value="0">0 · 4 дроти</option><option value="1">1 · 3 дроти</option></select></label>
+              <label>байт, hex <input type="text" id="bf-x5" maxlength="4" autocomplete="off" spellcheck="false"></label>
+            </div>
+            <div class="bitrow" id="bf-b5"></div>
+          </div>
+          <p class="calc-out" id="bf-out" aria-live="polite"></p>
+          <p class="calc-out" id="bf-seq"></p>
+        </div>
+      </div>
+      <p>Тепер про <b>0xA0</b> з LMS: 1010&nbsp;0000 — це t_sb = 101 (пауза 1000&nbsp;мс), filter = 000 і spi3w_en = 0. LMS називає його «пауза 1&nbsp;с + фільтр», але фільтр тут <b>вимкнено</b><sup class="cite" data-fact="4-5-tsb"></sup><sup class="cite" data-fact="4-5-filter"></sup><sup class="cite" data-fact="lms-err-4-5-config-a0"></sup>. Для фільтра з коефіцієнтом 4 треба 0xA8, з 16 — 0xB0.</p>
+      <p><b>Порядок запису важливий.</b> Зміни в ctrl_hum набувають сили лише після запису в ctrl_meas<sup class="cite" data-fact="4-5-ctrl-hum-latch"></sup>, тому 0xF2 пишуть раніше за 0xF4 — LMS робить саме так, і це правильно. А запис у config у normal mode датчик може проігнорувати; у sleep — ні<sup class="cite" data-fact="4-5-config-sleep"></sup>. LMS сам пише «config перед normal!», але в його плані ініціалізації 0xF5 іде <b>після</b> 0xF4 = 0x27, тобто вже в normal mode<sup class="cite" data-fact="lms-err-4-5-config-order"></sup>. Надійний порядок: <b>0xF2 → 0xF5 → 0xF4</b>.</p>
+      <p class="key"><b>Головне</b>ctrl_meas — останнім: він і вмикає режим, і «засуває» налаштування вологості.</p>
+    </article>
+
+    <article class="idea">
+      <h3>Сирі дані і калібрувальні коефіцієнти</h3>
+      <p>Дані лежать у восьми регістрах поспіль: тиск 0xF7–0xF9, температура 0xFA–0xFC, вологість 0xFD–0xFE<sup class="cite" data-fact="4-5-memmap"></sup>. Тиск і температура — 20-бітні числа без знаку, тому їхній третій байт (xlsb) несе лише 4 старші біти; вологість — 16 біт<sup class="cite" data-fact="4-5-raw-format"></sup>:</p>
+      <pre class="code"><code>adc_P = (d[0] &lt;&lt; 12) | (d[1] &lt;&lt; 4) | (d[2] &gt;&gt; 4);   // 0xF7 0xF8 0xF9[7:4]
+adc_T = (d[3] &lt;&lt; 12) | (d[4] &lt;&lt; 4) | (d[5] &gt;&gt; 4);   // 0xFA 0xFB 0xFC[7:4]
+adc_H = (d[6] &lt;&lt; 8)  |  d[7];                        // 0xFD 0xFE</code></pre>
+      <p>Чому 20 біт, а не 24? Без фільтра роздільність тиску й температури 16 + (osrs − 1) біт, з фільтром — 20<sup class="cite" data-fact="4-5-resolution"></sup>; молодші біти xlsb заповнюються лише тоді, коли є що в них класти. Якщо вимір пропущено (osrs = 000), датчик кладе туди 0x80000 (T, P) або 0x8000 (H)<sup class="cite" data-fact="4-5-raw-format"></sup> — ті самі значення, що й одразу після ввімкнення.</p>
+      <p><b>Коефіцієнти</b> лежать у двох блоках. Перший — 26 байтів від 0x88: dig_T1…T3 і dig_P1…P9, кожен з двох байтів, молодший першим; dig_T1 і dig_P1 без знаку, решта зі знаком. <b>dig_H1 — в 0xA1</b>, останньому байті цього блоку. Другий блок — 7 байтів від 0xE1: dig_H2…H6, причому dig_H4 і dig_H5 ділять байт 0xE5 по півбайта<sup class="cite" data-fact="4-5-calib-map"></sup>. LMS пише, що в 0xE1–0xE7 лежать dig_H1…H6, — так dig_H1 буде прочитано з чужого байта<sup class="cite" data-fact="lms-err-4-5-dig-h1"></sup>.</p>
+      <pre class="code"><code>dig_H1 = c1[25];                                   // 0xA1 — з ПЕРШОГО блоку
+dig_H2 = (int16_t)(c2[1] &lt;&lt; 8 | c2[0]);            // 0xE1, 0xE2
+dig_H3 = c2[2];                                    // 0xE3
+dig_H4 = (int16_t)((int8_t)c2[3] * 16 | (c2[4] &amp; 0x0F));  // 0xE4, 0xE5[3:0]
+dig_H5 = (int16_t)((int8_t)c2[5] * 16 | (c2[4] &gt;&gt; 4));    // 0xE6, 0xE5[7:4]
+dig_H6 = (int8_t)c2[6];                            // 0xE7</code></pre>
+      <p class="key"><b>Головне</b>Коефіцієнти читають один раз після старту, дані — кожного разу одним burst read з 0xF7.</p>
+    </article>
+
+    <article class="idea">
+      <h3>Компенсація: спершу температура</h3>
+      <p>Формули Bosch (§4.2.3 даташита) працюють з цілими числами. Температурна функція повертає T у сотих градуса (2508 = 25,08&nbsp;°C) і заодно рахує <b>t_fine</b> — «тонку» температуру в кодах датчика<sup class="cite" data-fact="4-5-comp-t"></sup>. Тиск і вологість залежать від температури кристала, тож обидві їхні формули беруть t_fine. Звідси порядок: <b>T → P → H</b>.</p>
+      <p>Одиниці виходу легко сплутати. 64-бітна функція тиску повертає паскалі у форматі <b>Q24.8</b>: щоб отримати Па, ділимо на 256, а щоб гПа — на 25&nbsp;600<sup class="cite" data-fact="4-5-comp-p"></sup>. Вологість — у Q22.10: ділимо на 1024<sup class="cite" data-fact="4-5-comp-h"></sup>. У LMS після формул стоїть «T/100, P/100, H/1024» — для T і H це так, а для тиску «/100» правильне лише тоді, коли функція повертає цілі Па (32-бітний варіант з додатку даташита).</p>
+      <p>Перевірити свій код можна на прикладі Bosch. Для BMP280, у якого формули температури й тиску ті самі<sup class="cite" data-fact="4-5-bmp280-compat"></sup>, даташит дає готові коефіцієнти й сирі числа: adc_T = 519&nbsp;888 → t_fine = 128&nbsp;422 → 25,08&nbsp;°C, adc_P = 415&nbsp;148 → 100&nbsp;653&nbsp;Па<sup class="cite" data-fact="4-5-comp-example"></sup>. Віджет у розділі 05 рахує саме так.</p>
+      <p class="key"><b>Головне</b>Температура першою. Q24.8 / 256 = Па; Q22.10 / 1024 = %RH.</p>
+    </article>
+
+    <article class="idea">
+      <h3>Oversampling, IIR-фільтр і режими</h3>
+      <p><b>Oversampling</b> (×1…×16) — скільки разів датчик міряє величину за один цикл і усереднює. Шум менший, але вимір довший і струм більший. <b>IIR-фільтр</b> згладжує тиск і температуру між циклами: новий = (старий · (k − 1) + відлік) / k. Він гасить грюкіт дверей і пориви вітру, але повільніше реагує на справжню зміну; для вологості фільтра немає<sup class="cite" data-fact="4-5-iir-formula"></sup>.</p>
+      <p>Тривалість виміру в мілісекундах дає формула з додатку B: 1 + 2·osT + (2·osP + 0,5) + (2·osH + 0,5)<sup class="cite" data-fact="4-5-meas-time"></sup>. Для налаштувань LMS (T×1, P×1, H×16) це 38&nbsp;мс, а з паузою 1000&nbsp;мс цикл триває 1038&nbsp;мс<sup class="cite" data-fact="4-5-odr"></sup>. Bosch радить готові набори: для погоди — forced раз на хвилину, усе ×1, без фільтра, 0,16&nbsp;мкА; для навігації в приміщенні — normal без паузи, P×16, фільтр 16, 633&nbsp;мкА<sup class="cite" data-fact="4-5-recommended"></sup>. Порівняйте їх у калькуляторі розділу 05.</p>
+      <p class="key"><b>Головне</b>Oversampling зменшує шум одного виміру, фільтр — шум між вимірами, і обидва чогось коштують: струму чи швидкості реакції.</p>
+    </article>
+
+    <details class="more">
+      <summary>Детальніше: які SPI має ESP32-S3 і чому саме GPIO10–13</summary>
+      <p>У ESP32-S3 чотири контролери SPI. SPI0 і SPI1 зайняті flash і PSRAM: у N16R8 це GPIO26–32 і ще GPIO33–37 для Octal PSRAM<sup class="cite" data-fact="s3-flash-pins"></sup><sup class="cite" data-fact="s3-octal-pins"></sup>. Для своїх пристроїв лишаються SPI2 (FSPI) і SPI3. У SPI2 є «рідні» виводи IO_MUX: CS0 — GPIO10, MOSI — GPIO11, SCLK — GPIO12, MISO — GPIO13<sup class="cite" data-fact="4-5-s3-spi2-iomux"></sup>; будь-які інші виводи доступні через GPIO matrix, і до 40&nbsp;МГц різниці немає<sup class="cite" data-fact="4-5-idf-40mhz"></sup>.</p>
+      <p>LMS бере MOSI = GPIO23, MISO = 19, SCLK = 18 — це класичний ESP32. У ESP32-S3 GPIO22–25 не існує<sup class="cite" data-fact="s3-gpio-numbering"></sup><sup class="cite" data-fact="lms-err-4-5-classic-pins"></sup>. GPIO10–13 у нас вільні: LED на GPIO15, кнопка на GPIO21, UART на GPIO17/18 і I²C на GPIO8/9 з ними не перетинаються.</p>
+      <p>На Black Pill той самий датчик під'єднують до SPI1; виводи і налаштування HAL розібрано в уроці 4.4.</p>
+    </details>
+  </section>
+
+  <!-- ============================================================ 05 POE -->
+  <section class="hs" id="poe">
+    <h2><span class="n">05</span> Спрогнозуйте → перевірте → поясніть</h2>
+
+    <div class="predict" data-ok="1" data-gate="w-pl"
+         data-why="Без температури t_fine = 0, тобто формули тиску й вологості рахують так, ніби кристал має 0 °C. Для прикладу Bosch вийде 968,2 гПа замість 1006,5, а вологість 45,7 % замість 46,2 %. Обидва числа виглядають правдоподібно — тому таку помилку не помічають тижнями.">
+      <span class="tag">Спрогнозуйте</span>
+      <p>Програма прочитала 8 байтів і першим порахувала тиск, а температуру — потім. t_fine на цей момент ще 0. Що надрукує програма?</p>
+      <div class="opts">
+        <button class="opt">0 або помилку: без t_fine формула не працює</button>
+        <button class="opt">Правдоподібне, але неправильне число</button>
+        <button class="opt">Те саме: порядок не важливий</button>
+      </div>
+      <div class="fb" aria-live="polite"></div>
+    </div>
+    <div class="gated panel wide" id="w-pl">
+      <div class="ph"><h3>Від 8 байтів до °C, гПа і %RH</h3><span class="small">цілі формули Bosch §4.2.3; коефіцієнти — приклад Bosch</span></div>
+      <div class="pb">
+        <div class="seg-row"><span>Байти:</span>
+          <div class="seg" role="group" aria-label="Готові набори байтів" id="pl-pre">
+            <button type="button" data-v="ex" aria-pressed="true">приклад Bosch</button>
+            <button type="button" data-v="reset" aria-pressed="false">одразу після ввімкнення</button>
+            <button type="button" data-v="noh" aria-pressed="false">osrs_h = 000</button>
+          </div>
+        </div>
+        <div class="pl-bytes" id="pl-bytes"></div>
+        <div class="seg-row"><span>Порядок:</span>
+          <div class="seg" role="group" aria-label="Порядок обчислення" id="pl-ord">
+            <button type="button" data-v="tph" aria-pressed="true">T → P → H</button>
+            <button type="button" data-v="ph" aria-pressed="false">P і H без T</button>
+          </div>
+        </div>
+        <div class="pl-adc" id="pl-adc"></div>
+        <svg id="pl-svg" class="wsvg" viewBox="0 0 720 230" role="img" aria-label="Схема обчислення: adc_T іде у формулу температури, яка дає градуси і t_fine; t_fine разом з adc_P іде у формулу тиску, а разом з adc_H — у формулу вологості."></svg>
+        <div class="cnt" aria-live="polite">
+          <div><span>Температура</span><b id="pl-t">–</b></div>
+          <div><span>t_fine</span><b id="pl-tf">–</b></div>
+          <div id="pl-pc"><span>Тиск</span><b id="pl-p">–</b></div>
+          <div id="pl-hc"><span>Вологість</span><b id="pl-h">–</b></div>
+        </div>
+        <p class="small" id="pl-note" aria-live="polite"></p>
+        <details class="more">
+          <summary>Коефіцієнти, з якими рахує віджет</summary>
+          <p class="small">dig_T і dig_P — з прикладу Bosch для BMP280 (ті самі формули)<sup class="cite" data-fact="4-5-comp-example"></sup>. Для вологості Bosch прикладу не дає, тож dig_H1…H6 — правдоподібний набір, підібраний для цього віджета: dig_H1 = 75, H2 = 362, H3 = 0, H4 = 313, H5 = 50, H6 = 30. Цілу формулу вологості звірено з формулою подвійної точності з того самого даташита (§8.1): розбіжність менше 0,01&nbsp;%RH.</p>
+        </details>
+      </div>
+    </div>
+
+    <div class="predict" data-ok="1" data-gate="w-tc"
+         data-why="Пауза t_sb починається після виміру: цикл = 38 мс виміру (T×1, P×1, H×16) + 1000 мс паузи = 1038 мс, тобто 0,96 нового виміру за секунду. Якщо програма читає рівно щосекунди, приблизно раз на 26 читань вона отримає той самий вимір двічі.">
+      <span class="tag">Спрогнозуйте</span>
+      <p>Налаштування LMS: H×16, T×1, P×1, normal mode, t_sb = 1000&nbsp;мс (0xA0). Як часто в регістрах даних з'являється новий вимір?</p>
+      <div class="opts">
+        <button class="opt">Рівно раз на секунду</button>
+        <button class="opt">Трохи рідше, ніж раз на секунду</button>
+        <button class="opt">Кожні 38 мс, а 1000 мс — лише пауза між читаннями</button>
+      </div>
+      <div class="fb" aria-live="polite"></div>
+    </div>
+    <div class="gated panel wide" id="w-tc">
+      <div class="ph"><h3>Калькулятор: шум, швидкість і струм</h3><span class="small">формули додатку B і таблиці §3.5–3.6 даташита BME280</span></div>
+      <div class="pb">
+        <div class="seg-row"><span>Набори:</span>
+          <div class="seg" role="group" aria-label="Готові набори налаштувань" id="tc-pre">
+            <button type="button" data-v="lms" aria-pressed="true">LMS</button>
+            <button type="button" data-v="weather" aria-pressed="false">погода</button>
+            <button type="button" data-v="indoor" aria-pressed="false">навігація</button>
+            <button type="button" data-v="gaming" aria-pressed="false">ігри</button>
+          </div>
+        </div>
+        <div class="calc">
+          <label>osrs_t <select id="tc-t"></select></label>
+          <label>osrs_p <select id="tc-p"></select></label>
+          <label>osrs_h <select id="tc-h"></select></label>
+          <label>Режим <select id="tc-m"><option value="normal">normal</option><option value="forced">forced</option></select></label>
+          <label id="tc-sbl">t_sb, мс <select id="tc-sb"></select></label>
+          <label id="tc-fpl">forced щоразу через <select id="tc-fp"><option value="1">1 с</option><option value="60">1 хв</option></select></label>
+          <label>Фільтр <select id="tc-f"></select></label>
+        </div>
+        <svg id="tc-svg" class="wsvg" viewBox="0 0 720 96" role="img" aria-label="Один цикл датчика: відрізки вимірювання температури, тиску й вологості і пауза. Довжини в масштабі, довга пауза показана з розривом."></svg>
+        <div class="cnt" aria-live="polite">
+          <div><span>Вимір, мс (макс.)</span><b id="tc-tm">–</b></div>
+          <div><span>Нових даних за с</span><b id="tc-odr">–</b></div>
+          <div><span>Середній струм</span><b id="tc-i">–</b></div>
+          <div><span>Реакція тиску до 75 %</span><b id="tc-rt">–</b></div>
+          <div><span>Шум тиску (RMS)</span><b id="tc-np">–</b></div>
+          <div><span>Шум вологості</span><b id="tc-nh">–</b></div>
+          <div><span>Шум температури</span><b id="tc-nt">–</b></div>
+          <div><span>Байти ctrl_meas / config</span><b id="tc-bytes">–</b></div>
+        </div>
+        <p class="small" id="tc-note" aria-live="polite"></p>
+        <p class="small">Струм — за формулою §9.5 з типовими струмами таблиці 1<sup class="cite" data-fact="4-5-current"></sup>; шум — з таблиць 11, 12 і 14 (для тиску — рядок з тим самим osrs_p)<sup class="cite" data-fact="4-5-noise"></sup>; реакція — кількість відліків до 75&nbsp;% з таблиці 6, поділена на частоту даних<sup class="cite" data-fact="4-5-iir-response"></sup>. Це типові значення при 25&nbsp;°C, а не гарантія.</p>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============================================================ 06 worked → faded → independent -->
+  <section class="hs" id="example">
+    <h2><span class="n">06</span> Розбираємо приклад: від burst read до 25,08 °C</h2>
+    <p>ESP32-S3 надіслала 0xF7 і ще 8 нульових байтів, датчик повернув <code>65 5A C0 7E ED 00 6F 00</code>. Коефіцієнти — з прикладу Bosch. Порахуймо температуру.</p>
+    <span class="tag ex-label">Розібраний приклад</span>
+    <ol class="worked">
+      <li><b>Керувальний байт:</b> <span class="formula">0xF7 | 0x80 = 0xF7</span><span class="why">чому так: у 0xF7 старший біт уже 1 — це й є «читання».</span></li>
+      <li><b>Сира температура:</b> <span class="formula">adc_T = 0x7E·4096 + 0xED·16 + 0x00/16 = 516 096 + 3 792 + 0 = 519 888</span><span class="why">чому так: 0xFA — біти 19:12, 0xFB — 11:4, у 0xFC лише 4 старші біти.</span></li>
+      <li><b>t_fine:</b> <span class="formula">var1 = 128 793, var2 = −371 → t_fine = 128 422</span><span class="why">чому так: дві частини цілої формули §4.2.3; перша — лінійна, друга — квадратична поправка з dig_T3.</span></li>
+      <li><b>Градуси:</b> <span class="formula">T = (128 422 · 5 + 128) &gt;&gt; 8 = 2508 → 25,08 °C</span><span class="why">чому так: функція повертає соті частки градуса; збігається з прикладом Bosch.</span></li>
+      <li><b>Тиск:</b> <span class="formula">adc_P = 415 148 → 25 767 233 / 256 = 100 653,25 Па = 1006,53 гПа</span><span class="why">чому так: 64-бітна формула дає Q24.8; Bosch у прикладі пише 100 653 Па і попереджає про розбіжність в останньому знаку через округлення.</span></li>
+    </ol>
+    <span class="tag ex-label">Доробіть самі</span>
+    <ol class="faded">
+      <li><b>Задача:</b> ті самі байти, але вологість.</li>
+      <li>
+        <div class="try" data-ans="28416" data-tol="0.0001" data-unit="" data-dec="0">
+          <span class="tag">Ваша черга</span>
+          <p>Чому дорівнює adc_H (десяткове число), якщо 0xFD = 0x6F, 0xFE = 0x00?</p>
+          <details><summary>Підказка</summary>adc_H = 0xFD · 256 + 0xFE; 0x6F = 111.</details>
+        </div>
+      </li>
+      <li>
+        <div class="try" data-ans="117" data-tol="0.0001" data-unit="" data-dec="0">
+          <span class="tag">Ваша черга</span>
+          <p>А тепер запис: який керувальний байт піде першим, щоб записати config (0xF5)? Дайте десяткове число.</p>
+          <details><summary>Підказка</summary>0xF5 &amp; 0x7F = 0x75 = 7·16 + 5.</details>
+        </div>
+      </li>
+    </ol>
+    <div class="try" data-ans="38" data-tol="0.001" data-unit="мс" data-dec="1">
+      <span class="tag">Самостійно</span>
+      <h4>Скільки мілісекунд (типово) триває один вимір із налаштуваннями LMS: T×1, P×1, H×16?</h4>
+      <details><summary>Підказка</summary>1 + 2·osT + (2·osP + 0,5) + (2·osH + 0,5).</details>
+    </div>
+    <p class="note tip">Висновок: увесь шлях від восьми байтів до градусів — кілька зсувів і одна формула. Якщо на цьому прикладі ваш код дає 2508 і 128&nbsp;422, температурна частина правильна, і можна переходити до тиску.</p>
+  </section>
+
+  <!-- ============================================================ 07 misconceptions -->
+  <section class="hs" id="mistakes">
+    <h2><span class="n">07</span> Типові помилки</h2>
+    <div class="myths">
+      <div class="myth">
+        <p class="seems">Читання — це «надіслав адресу», а потім окремо «прийняв дані».</p>
+        <p class="truth">Між двома транзакціями драйвер піднімає CS, і BME280 закінчує обмін<sup class="cite" data-fact="4-5-csb-frame"></sup>. Адреса і дані мають іти під одним CS у LOW<sup class="cite" data-fact="lms-err-4-5-two-transactions"></sup>.</p>
+        <p class="test">Лабораторія вгорі, «як у LMS: дві».</p>
+      </div>
+      <div class="myth">
+        <p class="seems">0xA0 у config — «пауза 1&nbsp;с і фільтр».</p>
+        <p class="truth">0xA0 = t_sb 101 (1000&nbsp;мс), filter 000 — фільтр вимкнено<sup class="cite" data-fact="lms-err-4-5-config-a0"></sup>.</p>
+        <p class="test">Впишіть A0 у поле config у розділі 04.</p>
+      </div>
+      <div class="myth">
+        <p class="seems">Регістри можна писати в будь-якому порядку — головне всі.</p>
+        <p class="truth">ctrl_hum діє лише після запису ctrl_meas<sup class="cite" data-fact="4-5-ctrl-hum-latch"></sup>, а config у normal mode може ігноруватися<sup class="cite" data-fact="4-5-config-sleep"></sup>. Порядок: 0xF2, 0xF5, 0xF4.</p>
+        <p class="test">«Знайди несправність» нижче, справа 2.</p>
+      </div>
+      <div class="myth">
+        <p class="seems">Тиск, температуру й вологість можна рахувати в будь-якому порядку.</p>
+        <p class="truth">Формули тиску й вологості беруть t_fine з температурної<sup class="cite" data-fact="4-5-comp-t"></sup>. Без неї числа правдоподібні, але неправильні.</p>
+        <p class="test">Віджет «Від 8 байтів…» у розділі 05, «P і H без T».</p>
+      </div>
+      <div class="myth">
+        <p class="seems">BME280 показує температуру повітря в кімнаті.</p>
+        <p class="truth">Він міряє температуру свого кристала, яка залежить від плати й самонагріву і зазвичай вища за температуру повітря<sup class="cite" data-fact="4-5-self-heat"></sup>. Чим частіше вимір і більший oversampling, тим більше гріється.</p>
+        <p class="test">Порівняйте з кімнатним термометром у ДЗ, розділ 09.</p>
+      </div>
+    </div>
+    <!-- «Знайди несправність»: the firmware, exactly one fault per case (Study.hunt, script below) -->
+    <div class="hunt" id="hunt-bme"></div>
+  </section>
+
+  <!-- ============================================================ 08 circuit -->
+  <section class="hs" id="circuit">
+    <h2><span class="n">08</span> Схема і макетка</h2>
+    <p>Шість дротів від ESP32-S3 до модуля BME280: <b>GPIO10 → CSB</b>, <b>GPIO11 → SDA (SDI)</b>, <b>GPIO12 → SCL (SCK)</b>, <b>GPIO13 ← SDO</b>, <b>3V3 → VCC</b>, <b>GND → GND</b><sup class="cite" data-fact="4-5-s3-spi2-iomux"></sup><sup class="cite" data-fact="4-5-pins"></sup>. Модуль стоїть під макеткою, як Black Pill в уроці 4.1.</p>
+    <figure class="dual wide" id="dual-spi" data-nets="cs=GPIO10 → CSB (вибір датчика); mosi=GPIO11 → SDA/SDI (MOSI); sck=GPIO12 → SCL/SCK (такт); miso=GPIO13 ← SDO (MISO); v33=3V3 → VCC; gnd=GND">
+      <div class="view" data-view="sch">
+        <svg viewBox="0 0 420 330" role="img" aria-label="Схема: ліворуч U1 ESP32-S3, праворуч U2 модуль BME280. GPIO10 з'єднано з CSB, GPIO11 з SDA (SDI), GPIO12 з SCL (SCK), SDO модуля з GPIO13, 3V3 з VCC, GND з GND.">
+          <rect class="sch-w" x="6" y="28" width="70" height="280" rx="3"/>
+          <text class="sch-ref" x="6" y="18">U1 · ESP32-S3</text>
+          <rect class="sch-w" x="330" y="28" width="84" height="280" rx="3"/>
+          <text class="sch-ref" x="414" y="18" text-anchor="end">U2 · BME280</text>
+          <!-- CS -->
+          <use class="sch-sym net-in" data-net="cs" href="#mcu-pin" x="96" y="60" transform="rotate(180 96 60)"/>
+          <text class="sch-pin net-in" data-net="cs" x="70" y="65" text-anchor="end">10</text>
+          <path class="sch-w net-in" data-net="cs" d="M96 60H310"/>
+          <use class="sch-sym net-in" data-net="cs" href="#mcu-pin" x="310" y="60"/>
+          <text class="sch-pin net-in" data-net="cs" x="336" y="65">CSB</text>
+          <text class="sch-val" x="200" y="52" text-anchor="middle">CS →</text>
+          <!-- MOSI -->
+          <use class="sch-sym net-sig2" data-net="mosi" href="#mcu-pin" x="96" y="105" transform="rotate(180 96 105)"/>
+          <text class="sch-pin net-sig2" data-net="mosi" x="70" y="110" text-anchor="end">11</text>
+          <path class="sch-w net-sig2" data-net="mosi" d="M96 105H310"/>
+          <use class="sch-sym net-sig2" data-net="mosi" href="#mcu-pin" x="310" y="105"/>
+          <text class="sch-pin net-sig2" data-net="mosi" x="336" y="110">SDA</text>
+          <text class="sch-val" x="200" y="97" text-anchor="middle">MOSI → SDI</text>
+          <!-- SCK -->
+          <use class="sch-sym net-sig" data-net="sck" href="#mcu-pin" x="96" y="150" transform="rotate(180 96 150)"/>
+          <text class="sch-pin net-sig" data-net="sck" x="70" y="155" text-anchor="end">12</text>
+          <path class="sch-w net-sig" data-net="sck" d="M96 150H310"/>
+          <use class="sch-sym net-sig" data-net="sck" href="#mcu-pin" x="310" y="150"/>
+          <text class="sch-pin net-sig" data-net="sck" x="336" y="155">SCL</text>
+          <text class="sch-val" x="200" y="142" text-anchor="middle">SCK →</text>
+          <!-- MISO -->
+          <use class="sch-sym net-sig3" data-net="miso" href="#mcu-pin" x="96" y="195" transform="rotate(180 96 195)"/>
+          <text class="sch-pin net-sig3" data-net="miso" x="70" y="200" text-anchor="end">13</text>
+          <path class="sch-w net-sig3" data-net="miso" d="M96 195H310"/>
+          <use class="sch-sym net-sig3" data-net="miso" href="#mcu-pin" x="310" y="195"/>
+          <text class="sch-pin net-sig3" data-net="miso" x="336" y="200">SDO</text>
+          <text class="sch-val" x="200" y="187" text-anchor="middle">MISO ← SDO</text>
+          <!-- power -->
+          <use class="sch-sym net-3v3" data-net="v33" href="#mcu-pin" x="96" y="245" transform="rotate(180 96 245)"/>
+          <text class="sch-pin net-3v3" data-net="v33" x="70" y="250" text-anchor="end">3V3</text>
+          <path class="sch-w net-3v3" data-net="v33" d="M96 245H310"/>
+          <use class="sch-sym net-3v3" data-net="v33" href="#mcu-pin" x="310" y="245"/>
+          <text class="sch-pin net-3v3" data-net="v33" x="336" y="250">VCC</text>
+          <use class="sch-sym net-gnd" data-net="gnd" href="#mcu-pin" x="96" y="290" transform="rotate(180 96 290)"/>
+          <text class="sch-pin net-gnd" data-net="gnd" x="70" y="295" text-anchor="end">GND</text>
+          <path class="sch-w net-gnd" data-net="gnd" d="M96 290H310"/>
+          <use class="sch-sym net-gnd" data-net="gnd" href="#mcu-pin" x="310" y="290"/>
+          <text class="sch-pin net-gnd" data-net="gnd" x="336" y="295">GND</text>
+          <text class="sch-val" x="200" y="324" text-anchor="middle">живлення модуля — 3,3 В</text>
+        </svg>
+      </div>
+      <div class="view" data-view="bb">
+        <svg id="bb-spi" class="kit-bench bb-spi" viewBox="-140 -360 1800 1080" role="img" aria-label="Макетка з YD-ESP32-S3: ліва гребінка в ряду i зі стовпчика 28 (3V3 у 28, GPIO10 у 43, GPIO11 у 44, GPIO12 у 45, GPIO13 у 46, GND у 49). Під макеткою модуль BME280 виводами вгору: VCC, GND, SCL, SDA, CSB, SDO під стовпчиками 36–41. Червоний дріт з j28 на VCC, чорний з GND модуля на нижню шину мінус, чорний з j49 на ту саму шину. Помаранчевий з j43 на CSB, синій з j44 на SDA, жовтий з j45 на SCL, фіолетовий з j46 на SDO."></svg>
+      </div>
+      <figcaption>Наведіть або торкніться дроту: той самий вузол підсвітиться на обох видах.</figcaption>
+    </figure>
+    <div class="note warn"><b>Живлення модуля.</b> Сама мікросхема BME280 витримує на живленні до 3,6&nbsp;В (абсолютний максимум 4,25&nbsp;В)<sup class="cite" data-fact="4-5-supply"></sup>. Поширені фіолетові модулі GY-BME280 з шістьма виводами часто не мають стабілізатора, і VCC іде прямо на датчик — такі живлять лише від 3V3. Бувають і модулі зі стабілізатором на 5&nbsp;В; подивіться, чи є на вашому біля VCC маленька мікросхема з трьома виводами, і що пише продавець<sup class="cite" data-fact="4-5-module-3v3"></sup>. Від 3V3 працюють обидва варіанти.</div>
+    <p class="small"><b>CSB під час увімкнення.</b> Якщо CSB опустити в LOW хоч раз, датчик до вимкнення живлення працює лише по SPI<sup class="cite" data-fact="4-5-csb-spi-lock"></sup>. На макетці це добре: GPIO10 керує CSB з першої транзакції. Але якщо потім захочете перевірити модуль по I²C, вимкніть і ввімкніть живлення. Виводи 3,3 і 5&nbsp;В двох плат, як і раніше, не з'єднуємо.</p>
+  </section>
+
+  <!-- ============================================================ 09 home lab -->
+  <section class="hs" id="lab">
+    <h2><span class="n">09</span> Домашнє завдання: BME280 по SPI</h2>
+    <div class="note"><b>LMS ще не опублікував домашнього завдання до уроку 4.5.</b> Поки що — практика на стенді, що йде прямо за уроком. Коли завдання з'явиться, цей розділ оновимо. ДЗ уроку 4.4 (поля T, RH і P на екрані годинника) — у <a href="../4-4/#lab">розділі 09 уроку 4.4</a>.</div>
+    <p><b>Практика:</b> повна ініціалізація BME280 по SPI на ESP32-S3, читання 8 байтів даних одним burst read, компенсація формулами Bosch і друк температури, тиску й вологості раз на секунду в монітор порту. Результат звірте з телефоном, кімнатним термометром чи найближчою метеостанцією.</p>
+    <p>Потрібно: YD-ESP32-S3, модуль BME280 (живлення 3,3&nbsp;В), макетка, 6 дротів, кабель USB-C. Бажано — логічний аналізатор на 4 канали.</p>
+    <ol>
+      <li>Зберіть схему розділу 08 при вимкненому USB.</li>
+      <li>Ініціалізуйте шину SPI2 (MOSI 11, MISO 13, SCLK 12, без DMA) і додайте пристрій: CS 10, режим 0, 1&nbsp;МГц.</li>
+      <li>Прочитайте 0xD0. <b>Прогноз:</b> що прийде, якщо переплутати MISO і MOSI? А якщо читати двома транзакціями?</li>
+      <li>Скиньте датчик: 0xB6 у 0xE0, зачекайте 2&nbsp;мс і дочекайтеся, поки біт 0 регістра 0xF3 (im_update) стане 0<sup class="cite" data-fact="4-5-startup-2ms"></sup>.</li>
+      <li>Прочитайте коефіцієнти: 26 байтів від 0x88 і 7 від 0xE1; dig_H1 — з 0xA1.</li>
+      <li>Запишіть 0xF2 = 0x05, 0xF5 = 0xA0, 0xF4 = 0x27 — у такому порядку.</li>
+      <li>Раз на секунду читайте 8 байтів від 0xF7 однією транзакцією і рахуйте T → P → H.</li>
+      <li>Перевірте код на прикладі Bosch з розділу 06: 519&nbsp;888 → 2508, t_fine 128&nbsp;422.</li>
+      <li>Заповніть таблицю нижче. Опційно: аналізатор на 4 лінії, декодер SPI (режим 0, MSB first, CS active low) — знайдіть 0xF7 і 8 байтів під одним CS.</li>
+    </ol>
+    <details class="more">
+      <summary>Ключовий код: src/main.c (ESP-IDF, довідка, а не готовий проєкт)</summary>
+<pre class="code"><code>#include &lt;stdint.h&gt;
+#include &lt;stdio.h&gt;
+#include &lt;string.h&gt;
+#include "driver/spi_master.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/task.h"
+
+// Модуль 4, урок 4.5, практика: BME280 по SPI2 ESP32-S3, друк T/P/H раз на секунду.
+#define PIN_CS   10   // → CSB
+#define PIN_MOSI 11   // → SDA (SDI)
+#define PIN_SCLK 12   // → SCL (SCK)
+#define PIN_MISO 13   // ← SDO
+#define SPI_HZ   (1000 * 1000)  // 1 МГц; датчик дозволяє до 10 МГц
+
+static spi_device_handle_t bme;
+static uint16_t T1, P1;
+static int16_t T2, T3, P2, P3, P4, P5, P6, P7, P8, P9, H2, H4, H5;
+static uint8_t H1, H3;
+static int8_t H6;
+static int32_t t_fine;
+
+// Читання n байтів від reg ОДНІЄЮ транзакцією: CS у LOW від адреси до останнього байта.
+static void bme_read(uint8_t reg, uint8_t *dst, size_t n) {
+    uint8_t tx[1 + 32] = {reg | 0x80};  // RW = 1; решта — фіктивні нулі
+    uint8_t rx[1 + 32];
+    spi_transaction_t t = {.length = (1 + n) * 8, .tx_buffer = tx, .rx_buffer = rx};
+    ESP_ERROR_CHECK(spi_device_transmit(bme, &amp;t));
+    memcpy(dst, rx + 1, n);  // rx[0] прийшов, поки йшла адреса, — пропускаємо
+}
+
+static void bme_write(uint8_t reg, uint8_t val) {
+    uint8_t tx[2] = {reg &amp; 0x7F, val};  // RW = 0
+    spi_transaction_t t = {.length = 16, .tx_buffer = tx};
+    ESP_ERROR_CHECK(spi_device_transmit(bme, &amp;t));
+}
+
+static void read_calib(void) {
+    uint8_t c[26], h[7];
+    bme_read(0x88, c, 26);
+    bme_read(0xE1, h, 7);
+    T1 = c[1] &lt;&lt; 8 | c[0];  T2 = c[3] &lt;&lt; 8 | c[2];  T3 = c[5] &lt;&lt; 8 | c[4];
+    P1 = c[7] &lt;&lt; 8 | c[6];  P2 = c[9] &lt;&lt; 8 | c[8];  P3 = c[11] &lt;&lt; 8 | c[10];
+    P4 = c[13] &lt;&lt; 8 | c[12]; P5 = c[15] &lt;&lt; 8 | c[14]; P6 = c[17] &lt;&lt; 8 | c[16];
+    P7 = c[19] &lt;&lt; 8 | c[18]; P8 = c[21] &lt;&lt; 8 | c[20]; P9 = c[23] &lt;&lt; 8 | c[22];
+    H1 = c[25];                                    // 0xA1 — з першого блоку!
+    H2 = h[1] &lt;&lt; 8 | h[0];
+    H3 = h[2];
+    H4 = (int16_t)((int8_t)h[3] * 16 | (h[4] &amp; 0x0F));
+    H5 = (int16_t)((int8_t)h[5] * 16 | (h[4] &gt;&gt; 4));
+    H6 = (int8_t)h[6];
+}
+
+// Формули Bosch, BME280 datasheet §4.2.3 (без змін, лише типи int32_t/int64_t)
+static int32_t comp_T(int32_t adc_T) {  // соті °C; рахує t_fine
+    int32_t var1 = ((((adc_T &gt;&gt; 3) - ((int32_t)T1 &lt;&lt; 1))) * ((int32_t)T2)) &gt;&gt; 11;
+    int32_t var2 = (((((adc_T &gt;&gt; 4) - ((int32_t)T1)) * ((adc_T &gt;&gt; 4) - ((int32_t)T1))) &gt;&gt; 12) * ((int32_t)T3)) &gt;&gt; 14;
+    t_fine = var1 + var2;
+    return (t_fine * 5 + 128) &gt;&gt; 8;
+}
+static uint32_t comp_P(int32_t adc_P) {  // Па у форматі Q24.8 (/256 = Па)
+    int64_t var1 = ((int64_t)t_fine) - 128000;
+    int64_t var2 = var1 * var1 * (int64_t)P6;
+    var2 = var2 + ((var1 * (int64_t)P5) &lt;&lt; 17);
+    var2 = var2 + (((int64_t)P4) &lt;&lt; 35);
+    var1 = ((var1 * var1 * (int64_t)P3) &gt;&gt; 8) + ((var1 * (int64_t)P2) &lt;&lt; 12);
+    var1 = (((((int64_t)1) &lt;&lt; 47) + var1)) * ((int64_t)P1) &gt;&gt; 33;
+    if (var1 == 0) return 0;  // ділення на нуль
+    int64_t p = 1048576 - adc_P;
+    p = (((p &lt;&lt; 31) - var2) * 3125) / var1;
+    var1 = (((int64_t)P9) * (p &gt;&gt; 13) * (p &gt;&gt; 13)) &gt;&gt; 25;
+    var2 = (((int64_t)P8) * p) &gt;&gt; 19;
+    p = ((p + var1 + var2) &gt;&gt; 8) + (((int64_t)P7) &lt;&lt; 4);
+    return (uint32_t)p;
+}
+static uint32_t comp_H(int32_t adc_H) {  // %RH у форматі Q22.10 (/1024 = %)
+    int32_t v = t_fine - ((int32_t)76800);
+    v = (((((adc_H &lt;&lt; 14) - (((int32_t)H4) &lt;&lt; 20) - (((int32_t)H5) * v)) + ((int32_t)16384)) &gt;&gt; 15) *
+         (((((((v * ((int32_t)H6)) &gt;&gt; 10) * (((v * ((int32_t)H3)) &gt;&gt; 11) + ((int32_t)32768))) &gt;&gt; 10) +
+            ((int32_t)2097152)) * ((int32_t)H2) + 8192) &gt;&gt; 14));
+    v = (v - (((((v &gt;&gt; 15) * (v &gt;&gt; 15)) &gt;&gt; 7) * ((int32_t)H1)) &gt;&gt; 4));
+    v = (v &lt; 0 ? 0 : v);
+    v = (v &gt; 419430400 ? 419430400 : v);
+    return (uint32_t)(v &gt;&gt; 12);
+}
+
+void app_main(void) {
+    spi_bus_config_t bus = {.mosi_io_num = PIN_MOSI, .miso_io_num = PIN_MISO, .sclk_io_num = PIN_SCLK,
+                            .quadwp_io_num = -1, .quadhd_io_num = -1};
+    ESP_ERROR_CHECK(spi_bus_initialize(SPI2_HOST, &amp;bus, SPI_DMA_DISABLED));  // ≤ 64 Б за раз — DMA не треба
+    spi_device_interface_config_t dev = {.mode = 0, .clock_speed_hz = SPI_HZ, .spics_io_num = PIN_CS, .queue_size = 1};
+    ESP_ERROR_CHECK(spi_bus_add_device(SPI2_HOST, &amp;dev, &amp;bme));
+
+    vTaskDelay(pdMS_TO_TICKS(2000));  // монітор порту встигає під'єднатися
+    uint8_t id;
+    bme_read(0xD0, &amp;id, 1);
+    printf("chip id 0x%02X (BME280 = 0x60)\n", id);
+
+    bme_write(0xE0, 0xB6);  // soft reset
+    uint8_t st;
+    do { vTaskDelay(pdMS_TO_TICKS(10)); bme_read(0xF3, &amp;st, 1); } while (st &amp; 0x01);  // im_update
+    read_calib();
+    bme_write(0xF2, 0x05);  // ctrl_hum: H ×16 (діє після запису 0xF4)
+    bme_write(0xF5, 0xA0);  // config: t_sb 1000 мс, фільтр вимкнено — ще в sleep
+    bme_write(0xF4, 0x27);  // ctrl_meas: T ×1, P ×1, normal — останнім
+
+    TickType_t wake = xTaskGetTickCount();
+    while (1) {
+        uint8_t d[8];
+        bme_read(0xF7, d, 8);  // P, T, H одним burst read
+        int32_t adc_P = (d[0] &lt;&lt; 12) | (d[1] &lt;&lt; 4) | (d[2] &gt;&gt; 4);
+        int32_t adc_T = (d[3] &lt;&lt; 12) | (d[4] &lt;&lt; 4) | (d[5] &gt;&gt; 4);
+        int32_t adc_H = (d[6] &lt;&lt; 8) | d[7];
+        int32_t t = comp_T(adc_T);  // ПЕРШОЮ: рахує t_fine
+        uint32_t p = comp_P(adc_P);
+        uint32_t h = comp_H(adc_H);
+        printf("T %ld.%02ld C  P %.2f hPa  RH %.1f %%\n", (long)(t / 100), (long)(t % 100 &lt; 0 ? -(t % 100) : t % 100),
+               p / 25600.0, h / 1024.0);
+        xTaskDelayUntil(&amp;wake, pdMS_TO_TICKS(1000));
+    }
+}</code></pre>
+      <p class="small"><code>src/CMakeLists.txt</code>: <code>idf_component_register(SRCS "main.c" REQUIRES esp_driver_spi)</code>. Друк T «цілі.соті» для від'ємних температур між 0 і −1&nbsp;°C загубить мінус — для кімнати не страшно. У Rust (esp-idf-hal) читання — це <code>dev.transaction(&amp;mut [Operation::Write(&amp;[0xF7]), Operation::Read(&amp;mut d)])</code>: драйвер сам тримає CS на обидві операції<sup class="cite" data-fact="4-5-hal-transaction"></sup>.</p>
+    </details>
+    <details class="more">
+      <summary>Очікуваний вигляд монітора (не запис із плати)</summary>
+<pre class="code"><code>chip id 0x60 (BME280 = 0x60)
+T 23.41 C  P 1001.87 hPa  RH 41.2 %
+T 23.42 C  P 1001.86 hPa  RH 41.2 %
+T 23.42 C  P 1001.88 hPa  RH 41.3 %</code></pre>
+      <p class="small">Числа умовні. Якщо chip id 0x00 або 0xFF — датчик не відповідає: перевірте живлення, SDO → GPIO13 і чи читаєте однією транзакцією. 0x58 — це BMP280, без вологості<sup class="cite" data-fact="4-5-chip-id"></sup>. 26,46&nbsp;°C і 820&nbsp;гПа «з прикладу» означали б, що датчик ще в sleep і в регістрах значення після скидання.</p>
+    </details>
+    <div class="note"><b>Чим звіряти тиск.</b> Метеосервіси зазвичай показують тиск, зведений до рівня моря, а датчик міряє тиск там, де стоїть. Біля рівня моря 1&nbsp;гПа — це ≈8,5&nbsp;м висоти: на 150&nbsp;м над морем датчик покаже приблизно на 18&nbsp;гПа менше<sup class="cite" data-fact="4-5-pa-per-cm"></sup>. Барометр телефона міряє так само, як BME280, тому з ним порівнювати чесніше. Точність самого датчика — ±1&nbsp;гПа, ±0,5&nbsp;°C, ±3&nbsp;%RH<sup class="cite" data-fact="4-5-accuracy"></sup>.</div>
+    <div class="tbl">
+    <table class="measure" data-key="4-5-bench">
+      <caption>Ваша таблиця: BME280 проти еталона</caption>
+      <thead><tr><th>Величина</th><th>Прогноз</th><th>BME280</th><th>Еталон (що саме)</th><th>Пояснення різниці</th></tr></thead>
+      <tbody>
+        <tr><th>chip ID</th><td data-col="pred"></td><td data-col="meas"></td><td data-col="ref"></td><td data-col="note"></td></tr>
+        <tr><th>Температура, °C</th><td data-col="pred"></td><td data-col="meas"></td><td data-col="ref"></td><td data-col="note"></td></tr>
+        <tr><th>Тиск, гПа</th><td data-col="pred"></td><td data-col="meas"></td><td data-col="ref"></td><td data-col="note"></td></tr>
+        <tr><th>Вологість, %RH</th><td data-col="pred"></td><td data-col="meas"></td><td data-col="ref"></td><td data-col="note"></td></tr>
+        <tr><th>Подих на датчик: зміна RH за 5 с</th><td data-col="pred"></td><td data-col="meas"></td><td data-col="ref"></td><td data-col="note"></td></tr>
+        <tr><th>Плату підняли на 1 м: зміна P, Па</th><td data-col="pred"></td><td data-col="meas"></td><td data-col="ref"></td><td data-col="note"></td></tr>
+      </tbody>
+    </table>
+    </div>
+    <p class="small">Таблиця зберігається лише у вашому браузері. Дроти переставляйте при вимкненому USB.</p>
+    <p><b>Розширення: що якщо…</b> перейти на forced mode і запускати вимір самій раз на секунду (тоді дані синхронні з читанням)? Увімкнути фільтр 4 (0xA8) і подивитися, як згладжується тиск, коли махаєте плату вгору-вниз? Вивести ті самі числа на екран годинника з уроку 4.3?</p>
+  </section>
+
+  <!-- ============================================================ 10 self-check -->
+  <section class="hs" id="check">
+    <h2><span class="n">10</span> Самоперевірка</h2>
+    <div class="quiz" data-src="4-5" data-mode="stepper"></div>
+  </section>
+
+  <!-- ============================================================ 11 cards -->
+  <section class="hs" id="cards">
+    <h2><span class="n">11</span> Картки уроку</h2>
+    <div class="deck-mini" data-deck="4-5" data-n="8"></div>
+  </section>
+
+  <!-- ============================================================ 12 team challenge -->
+  <section class="hs" id="challenge">
+    <h2><span class="n">12</span> Командний виклик</h2>
+    <article class="challenge">
+      <span class="tag">Командний виклик</span>
+      <h3>Скільки сантиметрів шуму</h3>
+      <dl>
+        <dt>Мета</dt><dd>На стенді з BME280 по SPI виміряйте шум тиску для трьох налаштувань: P×1 без фільтра, P×16 без фільтра і P×16 з фільтром 16 (normal, t_sb 0,5&nbsp;мс). Для кожного — 200 відліків на нерухомій платі: середньоквадратичне відхилення в Па і в сантиметрах висоти. Потім підніміть плату на 1&nbsp;м і перевірте, в якому з налаштувань це видно на графіку.</dd>
+        <dt>Здати</dt><dd>Таблиця «налаштування × байти ctrl_meas/config × шум, Па × шум, см × таблиця 12 Bosch», графік трьох рядів і підйому на 1&nbsp;м, висновок одним абзацом.</dd>
+        <dt>Ролі</dt><dd><ul><li><b>Збирач</b>: стенд і прошивка, де налаштування міняє один <code>#define</code>, вивід CSV у монітор;</li><li><b>Вимірювач</b>: 200 відліків на налаштування, підйом на 1&nbsp;м по рулетці;</li><li><b>Доповідач</b>: допис у «Командні виклики» з таблицею і графіком;</li><li><b>Скептик</b>: перевіряє, що config записано до ctrl_meas, і порівнює шум з таблицею 12.</li></ul></dd>
+        <dt>Критерії</dt><dd><details class="more"><summary>4 критерії по 0–2 бали</summary><p>Кожен 0–2 бали. <b>Налаштування:</b> 2 — усі три з правильними байтами, 1 — два, 0 — одне. <b>Шум:</b> 2 — RMS у Па і см для кожного з 200 відліків, 1 — на око з графіка, 0 — немає. <b>Порівняння:</b> 2 — з таблицею 12 і поясненням різниці, 1 — лише числа, 0 — немає. <b>Підйом на 1&nbsp;м:</b> 2 — видно, у якому налаштуванні і за скільки секунд фільтр «доїхав», 1 — лише «видно/не видно», 0 — немає.</p></details></dd>
+        <dt>Ускладнення</dt><dd>Додайте четверте налаштування — forced раз на секунду, усе ×1 — і порівняйте шум і час реакції з normal-режимами.</dd>
+        <dt>Термін</dt><dd>до суботи 10:00</dd>
+        <dt>Як здати</dt><dd>GitHub Discussions → «Командні виклики», тема «4.5 Скільки сантиметрів шуму · команда …».</dd>
+      </dl>
+    </article>
+  </section>
+
+  <!-- ============================================================ 13 in the call -->
+  <section class="hs" id="incall">
+    <h2><span class="n">13</span> На занятті</h2>
+    <p>Підготуйте до дзвінка: ESP32-S3 і модуль BME280 з шістьма дротами (розділ 08), лабораторію байта адреси і обидва віджети розділу 05 пройдені, логічний аналізатор — якщо є.</p>
+    <h3>План дзвінка</h3>
+    <ol class="callplan">
+      <li><span class="cp-t">0–12 хв</span><span class="cp-a">Збір, розминка, найменш зрозуміле з квитків уроку 4.4</span><span class="cp-r">усі</span></li>
+      <li><span class="cp-t">12–20 хв</span><span class="cp-a">Задача до теорії: «Датчик має 256 регістрів, а SPI дає лише байти. Як сказати, який регістр і що з ним робити, одним байтом?»</span><span class="cp-r">усі</span></li>
+      <li><span class="cp-t">20–32 хв</span><span class="cp-a">Лабораторія байта адреси: 0xF4 → 0x74, burst з 0xF7, ConcepTest 1</span><span class="cp-r">усі</span></li>
+      <li><span class="cp-t">32–45 хв</span><span class="cp-a">Карта регістрів, 0x05 / 0x27 / 0xA0, порядок запису, ConcepTest 2</span><span class="cp-r">усі</span></li>
+      <li><span class="cp-t">45–55 хв</span><span class="cp-a">Від байтів до °C: розібраний приклад 06, t_fine, Q24.8</span><span class="cp-r">усі</span></li>
+      <li><span class="cp-t">55–62 хв</span><span class="cp-a">Перерва; охочі лишають камеру на макетці</span></li>
+      <li><span class="cp-t">62–90 хв</span><span class="cp-a">Збираємо разом: chip ID, потім калібрування, потім T/P/H. POE: «читаємо двома транзакціями — що прийде?»</span><span class="cp-r">Збирач</span></li>
+      <li><span class="cp-t">90–98 хв</span><span class="cp-a">«Знайди несправність» із розділу 07</span><span class="cp-r">усі</span></li>
+      <li><span class="cp-t">98–108 хв</span><span class="cp-a">Видача виклику «Скільки сантиметрів шуму», ролі тижня</span><span class="cp-r">команди</span></li>
+      <li><span class="cp-t">108–120 хв</span><span class="cp-a">Квиток на вихід (розділ 14) і ролі на наступне заняття</span><span class="cp-r">усі</span></li>
+    </ol>
+    <div class="tnote">
+      <p><b>Продуктивна невдача (7 хв, до теорії):</b> «Програма надсилає 0xD0, потім окремим викликом приймає байт — і отримує 0x00. Дроти правильні, живлення є. Що не так?» Очікувано: «не той режим SPI», «датчик мертвий». Слова «CS піднявся між транзакціями» дайте лише після обговорення.</p>
+      <p><b>ConcepTest 1:</b> «Який байт піде першим, щоб записати 0x27 у ctrl_meas (0xF4)?» А — 0xF4; Б — 0x74; В — 0x27.</p>
+      <details class="t-spoiler"><summary>Відповідь і очікуваний розподіл</summary><p>Правильно Б: запис — RW = 0, 0xF4 &amp; 0x7F = 0x74. Очікувано багато А — «адреса є адреса». В — у тих, хто плутає керувальний байт і дані. Покажіть лабораторію.</p></details>
+      <p><b>ConcepTest 2:</b> «config = 0xA0. Чи увімкнено IIR-фільтр?» А — так, коефіцієнт 2; Б — ні; В — так, але лише для вологості.</p>
+      <details class="t-spoiler"><summary>Відповідь і очікуваний розподіл</summary><p>Правильно Б: біти 4:2 = 000. А — у тих, хто повірив LMS; В — у тих, хто не знає, що фільтр діє лише на P і T. Впишіть A0 у поле config.</p></details>
+      <p><b>POE (наживо, 8 хв):</b> Збирач міняє читання на дві транзакції. Стіна прогнозів: «що надрукує chip id?» Чесно: ми цього на платі не міряли; очікуємо 0x00 або 0xFF, бо після нового CS↓ датчик чекає керувальний байт і нічого не віддає.</p>
+    </div>
+  </section>
+
+  <!-- ============================================================ 14 exit -->
+  <section class="hs" id="exit">
+    <h2><span class="n">14</span> Квиток на вихід</h2>
+    <form class="exit-ticket" data-q="Поясніть одним реченням, чому температуру BME280 рахують раніше за тиск і вологість."></form>
+  </section>
+
+  <!-- ============================================================ 15 materials -->
+  <section class="hs" id="more">
+    <h2><span class="n">15</span> Матеріали</h2>
+    <h3>Глибше на сайті</h3>
+    <ul class="chips materials">
+      <li><a class="chip" href="../4-4/">Урок 4.4 · SPI</a></li>
+      <li><a class="chip" href="../4-3/">Урок 4.3 · регістри і дисплей</a></li>
+      <li><a class="chip" href="../4-1/">Урок 4.1 · UART</a></li>
+    </ul>
+    <h3>З LMS</h3>
+    <ul>
+      <li><a href="https://lms.beetroot.academy/studying/cmrtipdkx2h1d0813u8g0a6le/theory/cmruq1sataorq0813j2b91ibl">Урок 4.5 у LMS</a> (потрібен вхід).</li>
+      <li>Відео «Serial Communications Explained: UART, I2C, and SPI» (Electronoobs) — загальний огляд трьох інтерфейсів, не про BME280. Що шукати: як SPI вибирає пристрій через CS і чому він швидший за I²C.</li>
+      <li><a href="https://github.com/boschsensortec/BME280_SensorAPI">Bosch BME280 Sensor API</a> — офіційний драйвер; дивіться <code>bme280_soft_reset()</code>, <code>parse_humidity_calib_data()</code> і функції компенсації.</li>
+      <li><a href="https://randomnerdtutorials.com/esp32-bme280-arduino-ide-pressure-temperature-humidity/">Random Nerd Tutorials: ESP32 з BME280</a> — Arduino і бібліотека Adafruit, I²C; для порівняння результатів.</li>
+    </ul>
+    <h3>Документи</h3>
+    <ul>
+      <li><a href="https://www.bosch-sensortec.com/media/boschsensortec/downloads/datasheets/bst-bme280-ds002.pdf">BME280 datasheet</a> (BST-BME280-DS001-24): §4.2 компенсація, §5 регістри, §6.3 SPI, додаток B — час виміру і струм.</li>
+      <li><a href="https://docs.espressif.com/projects/esp-idf/en/stable/esp32s3/api-reference/peripherals/spi_master.html">ESP-IDF: SPI Master для ESP32-S3</a>. Що шукати: «SPI Transactions», «GPIO Matrix and IO_MUX», <code>SPI_TRANS_CS_KEEP_ACTIVE</code>.</li>
+      <li><a href="https://www.espressif.com/sites/default/files/documentation/esp32-s3_datasheet_en.pdf">ESP32-S3 datasheet</a>: Table 2-4 IO MUX Functions (FSPICS0, FSPID, FSPICLK, FSPIQ на GPIO10–13).</li>
+    </ul>
+    <details class="more">
+      <summary>Джерела: усі числа з посиланнями на даташити й документацію</summary>
+      <div id="sources">
+        <h3>Джерела</h3>
+      </div>
+    </details>
+    <p><span class="checked-stamp">✓ Перевірено 13.12.2026</span></p>
+    <details class="more">
+    <summary>Що виправлено порівняно з LMS (5 пунктів)</summary>
+    <ol class="fixlist">
+      <li>Читання регістра двома викликами <code>spi_device_transmit()</code> не працює: між ними CS піднімається, і BME280 закінчує обмін. Адреса і дані — в одній транзакції<sup class="cite" data-fact="lms-err-4-5-two-transactions"></sup>.</li>
+      <li>config = 0xA0 — це пауза 1000&nbsp;мс і фільтр <b>вимкнено</b>, а не «пауза 1&nbsp;с + фільтр»<sup class="cite" data-fact="lms-err-4-5-config-a0"></sup>.</li>
+      <li>dig_H1 лежить в 0xA1, а в 0xE1–0xE7 — лише dig_H2…H6<sup class="cite" data-fact="lms-err-4-5-dig-h1"></sup>.</li>
+      <li>У плані ініціалізації config записано після переходу в normal mode, хоча сам LMS радить навпаки; запис може бути проігноровано. Порядок: 0xF2, 0xF5, 0xF4<sup class="cite" data-fact="lms-err-4-5-config-order"></sup>.</li>
+      <li>MOSI GPIO23, MISO 19, SCLK 18 — виводи класичного ESP32; у ESP32-S3 GPIO23 немає, SPI2 — GPIO11, 13, 12, CS — GPIO10<sup class="cite" data-fact="lms-err-4-5-classic-pins"></sup>.</li>
+    </ol>
+    </details>
+  </section>
+
+  <!-- ============================================================ 16 discussion -->
+  <section class="hs" id="talk">
+    <h2><span class="n">16</span> Обговорення</h2>
+  </section>
+</main>
+<script src="../../assets/course.js" defer></script>
+<script src="../../assets/site-nav.js" defer></script>
+<script src="../../assets/study.js" defer></script>
+<script src="../../assets/quiz.js" defer></script>
+<script src="../../assets/flashcards.js" defer></script>
+<script src="../../assets/schem.js" defer></script>
+<script src="../../assets/kit.js" defer></script>
+<script>
+document.addEventListener('study:ready', () => {
+  'use strict';
+  const { $, $$ } = Study;
+  const setTxt = (el, s) => { if (el && el.textContent !== s) el.textContent = s; };
+  const NS = 'http://www.w3.org/2000/svg';
+  const mk = (tag, attrs, parent) => { const e = document.createElementNS(NS, tag); for (const k in attrs) e.setAttribute(k, attrs[k]); if (parent) parent.appendChild(e); return e; };
+  const comma = (x, d = 1) => x.toFixed(d).replace('.', ',').replace('-', '−');
+  const segPick = (sel, attr, fn) => $$(sel + ' button').forEach((b) => b.addEventListener('click', () => {
+    $$(sel + ' button').forEach((x) => x.setAttribute('aria-pressed', String(x === b)));
+    fn(b.dataset[attr]);
+  }));
+  const segSet = (sel, v) => $$(sel + ' button').forEach((x) => x.setAttribute('aria-pressed', String(x.dataset.v === String(v))));
+  const thou = (n) => String(Math.round(n)).replace(/\B(?=(\d{3})+(?!\d))/g, ' ').replace('-', '−');
+  const hex = (v) => '0x' + v.toString(16).toUpperCase().padStart(2, '0');
+  const hx = (v) => v.toString(16).toUpperCase().padStart(2, '0');
+  const bin = (v, n = 8) => v.toString(2).padStart(n, '0');
+
+  /* =====================================================================
+     Bosch BME280 integer compensation, ported 1:1 from BST-BME280-DS001-24 §4.2.3 (4-5-comp-t/p/h).
+     BigInt with explicit wrap to int32/int64 so it behaves like the C code. Checked in node against the
+     Bosch BMP280 example (t_fine 128422, T 2508, p 25767233 ≈ 100653 Pa) and against the §8.1 double formulas.
+     ===================================================================== */
+  const S32 = (x) => BigInt.asIntN(32, x), S64 = (x) => BigInt.asIntN(64, x), U32 = (x) => BigInt.asUintN(32, x);
+  function compT(adcT, c) {
+    const a = BigInt(adcT), T1 = BigInt(c.T1), T2 = BigInt(c.T2), T3 = BigInt(c.T3);
+    const var1 = S32(S32(S32((a >> 3n) - (T1 << 1n)) * T2) >> 11n);
+    const d = S32((a >> 4n) - T1);
+    const var2 = S32(S32(S32(S32(d * d) >> 12n) * T3) >> 14n);
+    const tFine = S32(var1 + var2);
+    return { T: Number(S32((tFine * 5n + 128n) >> 8n)), tFine: Number(tFine) };
+  }
+  function compP(adcP, tFine, c) {
+    const P = (k) => BigInt(c['P' + k]);
+    let var1 = S64(BigInt(tFine) - 128000n);
+    let var2 = S64(var1 * var1 * P(6));
+    var2 = S64(var2 + S64((var1 * P(5)) << 17n));
+    var2 = S64(var2 + (P(4) << 35n));
+    var1 = S64(S64((var1 * var1 * P(3)) >> 8n) + S64((var1 * P(2)) << 12n));
+    var1 = S64(S64(((1n << 47n) + var1) * P(1)) >> 33n);
+    if (var1 === 0n) return 0;
+    let p = S64(1048576n - BigInt(adcP));
+    p = S64(S64(S64(S64(p << 31n) - var2) * 3125n) / var1);
+    const v1 = S64(S64(P(9) * (p >> 13n) * (p >> 13n)) >> 25n);
+    const v2 = S64(S64(P(8) * p) >> 19n);
+    p = S64(S64(S64(p + v1 + v2) >> 8n) + (P(7) << 4n));
+    return Number(U32(p));
+  }
+  function compH(adcH, tFine, c) {
+    const H = (k) => BigInt(c['H' + k]);
+    let v = S32(BigInt(tFine) - 76800n);
+    const a = S32(S32(S32(S32(BigInt(adcH) << 14n) - S32(H(4) << 20n) - S32(H(5) * v)) + 16384n) >> 15n);
+    const b = S32(S32(S32(S32(S32(S32(v * H(6)) >> 10n) * S32(S32(S32(v * H(3)) >> 11n) + 32768n)) >> 10n) + 2097152n) * H(2) + 8192n) >> 14n;
+    v = S32(a * S32(b));
+    v = S32(v - S32(S32(S32(S32((v >> 15n) * (v >> 15n)) >> 7n) * H(1)) >> 4n));
+    if (v < 0n) v = 0n;
+    if (v > 419430400n) v = 419430400n;
+    return Number(U32(v >> 12n));
+  }
+
+  // Calibration: dig_T/P from the Bosch BMP280 example (4-5-comp-example), dig_H a plausible set (see the details box).
+  const CAL = { T1: 27504, T2: 26435, T3: -1000, P1: 36477, P2: -10685, P3: 3024, P4: 2855, P5: 140, P6: -7, P7: 15500, P8: -14600, P9: 6000,
+    H1: 75, H2: 362, H3: 0, H4: 313, H5: 50, H6: 30 };
+  const EX_BYTES = [0x65, 0x5A, 0xC0, 0x7E, 0xED, 0x00, 0x6F, 0x00];
+
+  // Simulated register file (4-5-memmap, 4-5-calib-map): calibration from CAL, id 0x60, LMS settings, example data.
+  const MEM = new Array(256).fill(null);
+  (() => {
+    const put16 = (a, v) => { const u = v & 0xffff; MEM[a] = u & 0xff; MEM[a + 1] = u >> 8; };
+    ['T1', 'T2', 'T3', 'P1', 'P2', 'P3', 'P4', 'P5', 'P6', 'P7', 'P8', 'P9'].forEach((k, i) => put16(0x88 + 2 * i, CAL[k]));
+    MEM[0xA0] = 0x00; MEM[0xA1] = CAL.H1;
+    put16(0xE1, CAL.H2); MEM[0xE3] = CAL.H3;
+    MEM[0xE4] = (CAL.H4 >> 4) & 0xff; MEM[0xE5] = ((CAL.H5 & 0x0f) << 4) | (CAL.H4 & 0x0f); MEM[0xE6] = (CAL.H5 >> 4) & 0xff; MEM[0xE7] = CAL.H6 & 0xff;
+    for (let a = 0xE8; a <= 0xF0; a++) MEM[a] = 0x00;
+    MEM[0xD0] = 0x60; MEM[0xE0] = 0x00; MEM[0xF2] = 0x05; MEM[0xF3] = 0x00; MEM[0xF4] = 0x27; MEM[0xF5] = 0xA0; MEM[0xF6] = 0x00;
+    EX_BYTES.forEach((b, i) => { MEM[0xF7 + i] = b; });
+  })();
+  // Round trip: the parser below is the same as in the reference C code (section 09, Bosch API style).
+  function parseCal(m) {
+    const u16 = (a) => m[a] | (m[a + 1] << 8), s16 = (a) => (u16(a) << 16) >> 16, s8 = (v) => (v << 24) >> 24;
+    return { T1: u16(0x88), T2: s16(0x8A), T3: s16(0x8C), P1: u16(0x8E), P2: s16(0x90), P3: s16(0x92), P4: s16(0x94), P5: s16(0x96), P6: s16(0x98),
+      P7: s16(0x9A), P8: s16(0x9C), P9: s16(0x9E), H1: m[0xA1], H2: s16(0xE1), H3: m[0xE3],
+      H4: (s8(m[0xE4]) * 16) | (m[0xE5] & 0x0f), H5: (s8(m[0xE6]) * 16) | (m[0xE5] >> 4), H6: s8(m[0xE7]) };
+  }
+  const CALR = parseCal(MEM);
+  if (Object.keys(CAL).some((k) => CAL[k] !== CALR[k])) console.warn('4-5: calibration round trip mismatch', CAL, CALR);
+
+  const OSV = [0, 1, 2, 4, 8, 16];                       // osrs code → ×n (4-5-osrs-codes)
+  const TSB = [0.5, 62.5, 125, 250, 500, 1000, 10, 20];  // t_sb code → ms (4-5-tsb)
+  const FILT = [0, 2, 4, 8, 16];                         // filter code → coefficient (4-5-filter)
+  const N75 = { 0: 1, 2: 2, 4: 5, 8: 11, 16: 22 };       // samples to 75 % (Table 6)
+
+  /* =====================================================================
+     LAB «байт адреси і одна транзакція» (#addr)
+     ===================================================================== */
+  const ab = { reg: 0xF2, op: 'r', n: 1, lms: false };
+  (() => {
+    const svg = $('#ab-svg');
+    const WRV = { 0xE0: 0xB6, 0xF2: 0x05, 0xF4: 0x27, 0xF5: 0xA0 };
+    const NAME = { 0xD0: 'id', 0xE0: 'reset', 0xF2: 'ctrl_hum', 0xF4: 'ctrl_meas', 0xF5: 'config', 0xF7: 'press_msb', 0x88: 'dig_T1 [7:0]' };
+    const L = 70, R = 712, Y = { cs: 34, sck: 82, mosi: 132, miso: 190 };
+    function paint() {
+      svg.textContent = '';
+      const write = ab.op === 'w';
+      const ctl = write ? ab.reg & 0x7f : ab.reg | 0x80;
+      const lms = ab.lms && !write;
+      // slots: {mo, mi, kind}; 'gap' = CS high between two transactions
+      const slots = [{ mo: hx(ctl), mi: '—', k: 'ctl' }];
+      let got = [];
+      if (write) slots.push({ mo: hx(WRV[ab.reg] ?? 0), mi: '—', k: 'd' });
+      else if (lms) { slots.push({ k: 'gap' }); slots.push({ mo: '00', mi: '??', k: 'bad' }); }
+      else {
+        for (let i = 0; i < ab.n; i++) { const a = ab.reg + i; const v = a <= 0xff ? MEM[a] : null; got.push(v); }
+        const show = got.length > 9 ? 8 : got.length;
+        for (let i = 0; i < show; i++) slots.push({ mo: '00', mi: got[i] == null ? '?' : hx(got[i]), k: 'd', a: ab.reg + i });
+        if (got.length > show) slots.push({ mo: '…', mi: `+${got.length - show}`, k: 'more' });
+      }
+      const w = Math.min(70, (R - L) / slots.length);
+      const x0 = L;
+      // row labels
+      [['CS', Y.cs], ['SCK', Y.sck], ['MOSI', Y.mosi], ['MISO', Y.miso]].forEach(([s, y]) => mk('text', { class: 'svg-m', x: L - 10, y: y + 5, 'text-anchor': 'end' }, svg).textContent = s);
+      // CS: high, low over a transaction, high in the gap
+      const hi = Y.cs - 12, lo = Y.cs + 12;
+      let d = `M${L - 6} ${hi}H${x0 + 2}V${lo}`;
+      let x = x0;
+      slots.forEach((s) => {
+        if (s.k === 'gap') d += `H${x + 6}V${hi}H${x + w - 6}V${lo}`;
+        x += w;
+      });
+      const xEnd = x0 + slots.length * w;
+      d += `H${xEnd - 2}V${hi}H${R}`;
+      mk('path', { d, fill: 'none', stroke: 'var(--teach)', 'stroke-width': 3, 'stroke-linejoin': 'round' }, svg);
+      // SCK: 8 pulses per byte slot (mode 0: idle LOW)
+      x = x0;
+      let ds = `M${L - 6} ${Y.sck + 10}`;
+      slots.forEach((s) => {
+        if (s.k === 'gap' || s.k === 'more') { x += w; return; }
+        const pw = (w - 8) / 8;
+        for (let i = 0; i < 8; i++) { const px = x + 4 + i * pw; ds += `M${px.toFixed(1)} ${Y.sck + 10}H${(px + pw / 2).toFixed(1)}V${Y.sck - 10}H${(px + pw).toFixed(1)}V${Y.sck + 10}`; }
+        x += w;
+      });
+      mk('path', { d: ds, fill: 'none', stroke: 'var(--nsig)', 'stroke-width': 1.8 }, svg);
+      // byte boxes
+      x = x0;
+      slots.forEach((s, i) => {
+        if (s.k === 'gap') {
+          mk('text', { class: 'svg-m', x: x + w / 2, y: Y.mosi + 4, 'text-anchor': 'middle', style: 'font-size:11px' }, svg).textContent = 'CS↑';
+          mk('text', { class: 'svg-m', x: x + w / 2, y: Y.miso + 4, 'text-anchor': 'middle', style: 'font-size:11px' }, svg).textContent = 'кінець';
+          x += w; return;
+        }
+        const box = (y, txt, col, op, cls) => {
+          mk('rect', { x: x + 3, y: y - 17, width: w - 6, height: 34, rx: 5, fill: col, 'fill-opacity': op, stroke: col, 'stroke-width': 1.5 }, svg);
+          mk('text', { class: cls || 'svg-x', x: x + w / 2, y: y + 5, 'text-anchor': 'middle' }, svg).textContent = txt;
+        };
+        box(Y.mosi, s.mo, s.k === 'ctl' ? 'var(--accent)' : 'var(--nsig2)', s.k === 'ctl' ? 0.25 : 0.1);
+        box(Y.miso, s.mi, s.k === 'bad' ? 'var(--bad)' : s.mi === '—' ? 'var(--line)' : 'var(--nsig3)', s.k === 'bad' ? 0.18 : 0.12);
+        if (s.a != null && (i < 4 || slots.length < 8)) mk('text', { class: 'svg-m', x: x + w / 2, y: Y.miso + 32, 'text-anchor': 'middle', style: 'font-size:11px' }, svg).textContent = hx(s.a);
+        x += w;
+      });
+      if (!write && !lms) mk('text', { class: 'svg-m', x: L, y: 244 }, svg).textContent = 'під байтами MISO — адреса, з якої датчик узяв байт';
+      // bit row of the control byte
+      $('#ab-bits').innerHTML = [...bin(ctl)].map((b, i) => `<span class="${i === 0 ? 'rw' : ''}">${b}<small>${i === 0 ? 'RW' : 'A' + (7 - i)}</small></span>`).join('');
+      // readouts
+      const nBytes = write ? 2 : lms ? 1 : 1 + ab.n;
+      setTxt($('#ab-ctl'), hex(ctl));
+      setTxt($('#ab-rw'), write ? '0 — запис' : '1 — читання');
+      setTxt($('#ab-len'), lms ? '8 + 8 (дві транзакції)' : String(nBytes * 8));
+      setTxt($('#ab-us'), lms ? '2 × 8 мкс' : `${nBytes * 8} мкс`);
+      let gotS = '—', note;
+      const ro = [0xD0, 0xF7, 0x88].includes(ab.reg);
+      if (write) gotS = 'нічого: це запис';
+      else if (lms) gotS = '0x00 або 0xFF';
+      else gotS = ab.n === 1 ? hex(got[0]) : `${ab.n} байт${ab.n < 5 ? 'и' : 'ів'}`;
+      setTxt($('#ab-got'), gotS);
+      if (lms) note = `Перша транзакція відправила ${hex(ctl)}, і CS піднявся — BME280 на цьому закінчив обмін. Друга транзакція почалася з 0x00, і датчик сприйняв його як новий керувальний байт: «запис у регістр 0x00». На MISO нічого не прийде; ESP32-S3 прочитає те, що лишилося на лінії, — найчастіше 0x00 або 0xFF.`;
+      else if (write && ro) note = `${hex(ab.reg)} (${NAME[ab.reg]}) — регістр лише для читання. Байт ${hex(ctl)} піде, датчик його прийме, але нічого не змінить.`;
+      else if (write) note = `Запис: старший біт знято, ${hex(ab.reg)} & 0x7F = ${hex(ctl)}. Далі байт даних ${hex(WRV[ab.reg])}${ab.reg === 0xE0 ? ' — команда скидання' : ''}. Поки CS у LOW, можна додати наступну пару «адреса + дані».`;
+      else if (ab.reg === 0xD0 && ab.n === 1) note = 'Chip ID: датчик повертає 0x60. Найпростіша перевірка, що SPI живий: 0x00 чи 0xFF означають, що датчик не відповідає, 0x58 — що це BMP280.';
+      else if (ab.reg === 0xF7 && ab.n === 8) note = 'Burst read: один керувальний байт 0xF7 і 8 фіктивних байтів. Адреса росте сама: F7, F8 … FE — тиск, температура, вологість з одного виміру.';
+      else if (ab.reg === 0x88 && ab.n === 26) note = 'Перший блок коефіцієнтів: 0x88…0xA1. Останній байт — dig_H1 (0x4B = 75 у нашому наборі); другий блок (7 байтів від 0xE1) читають окремо.';
+      else if (ab.n > 1) note = `Адреса росте сама від ${hex(ab.reg)}: датчик віддає ${ab.n} регістрів поспіль, поки CS у LOW.`;
+      else note = `Читання: ${hex(ab.reg)} | 0x80 = ${hex(ctl)}. Перший байт на MISO — сміття, бо датчик ще слухає адресу; дані — у другому.`;
+      setTxt($('#ab-note'), note);
+    }
+    segPick('#ab-reg', 'v', (v) => { ab.reg = +v; paint(); });
+    segPick('#ab-op', 'v', (v) => { ab.op = v; paint(); });
+    segPick('#ab-n', 'v', (v) => { ab.n = +v; paint(); });
+    segPick('#ab-lms', 'v', (v) => { ab.lms = v === '1'; paint(); });
+    paint();
+    Study.missions($('#ab-ms'), { key: 'addr', items: [
+      { id: 'w74', text: 'Покажіть запис у ctrl_meas (0xF4). Який байт піде першим?', hint: 'Запис — RW = 0: 0xF4 & 0x7F = 0x74.', check: () => ab.reg === 0xF4 && ab.op === 'w' },
+      { id: 'id', text: 'Прочитайте chip ID однією транзакцією.', hint: '0xD0, читати, 1 байт: прийде 0x60.', check: () => ab.reg === 0xD0 && ab.op === 'r' && !ab.lms && ab.n === 1 },
+      { id: 'burst', text: 'Заберіть усі дані одним burst read.', hint: '0xF7, читати, 8 байтів, одна транзакція: 9 байтів на MOSI, CS у LOW 72 мкс.', check: () => ab.reg === 0xF7 && ab.op === 'r' && ab.n === 8 && !ab.lms },
+      { id: 'lms', text: 'Прочитайте chip ID «як у LMS» — двома транзакціями. Що прийде?', hint: 'Між транзакціями CS↑: датчик закінчив обмін, на MISO нічого.', check: () => ab.reg === 0xD0 && ab.op === 'r' && ab.lms },
+      { id: 'cal', text: 'Прочитайте перший блок коефіцієнтів. Де в ньому dig_H1?', hint: '0x88, 26 байтів: останній, 0xA1.', check: () => ab.reg === 0x88 && ab.n === 26 && ab.op === 'r' && !ab.lms },
+    ] });
+  })();
+
+  /* =====================================================================
+     04 register map explorer (#rm-*) — 4-5-memmap, 4-5-calib-map, Table 18
+     ===================================================================== */
+  (() => {
+    const R = [];
+    const cal = (a, name, type, note) => R.push({ a, len: 2, k: 'calib', name, short: name, rw: 'лише читання', reset: 'свій для кожного датчика',
+      desc: `${name} [7:0] у ${hex(a)}, [15:8] у ${hex(a + 1)}; ${type}. ${note || ''}`.trim(), ex: () => `У нашому наборі: ${CAL[name.slice(4)]} = ${hex(MEM[a + 1])}${hx(MEM[a])}.` });
+    ['T1', 'T2', 'T3'].forEach((k, i) => cal(0x88 + 2 * i, 'dig_' + k, k === 'T1' ? 'без знаку (unsigned short)' : 'зі знаком (signed short)'));
+    ['P1', 'P2', 'P3', 'P4', 'P5', 'P6', 'P7', 'P8', 'P9'].forEach((k, i) => cal(0x8E + 2 * i, 'dig_' + k, k === 'P1' ? 'без знаку (unsigned short)' : 'зі знаком (signed short)'));
+    R.push({ a: 0xA0, len: 1, k: 'none', name: '—', short: '—', rw: 'лише читання', reset: '—', desc: 'У таблиці коефіцієнтів (Table 16) цього байта немає: у формулах він не бере участі. Але він у блоці 0x88…0xA1, тож читаємо його разом з іншими.' });
+    R.push({ a: 0xA1, len: 1, k: 'calib', name: 'dig_H1', short: 'dig_H1', rw: 'лише читання', reset: 'свій', desc: 'dig_H1 [7:0], без знаку (unsigned char). Лежить у ПЕРШОМУ блоці, а не в 0xE1, як пише LMS.', ex: () => `У нашому наборі: ${CAL.H1} = ${hex(MEM[0xA1])}.` });
+    R.push({ a: 0xD0, len: 1, k: 'id', name: 'id', short: 'id', rw: 'лише читання', reset: '0x60', desc: 'chip_id[7:0] = 0x60 для BME280 (BMP280 — 0x58). Можна читати одразу після power-on-reset.' });
+    R.push({ a: 0xE0, len: 1, k: 'id', name: 'reset', short: 'reset', rw: 'лише запис', reset: '0x00', desc: 'Запис 0xB6 — повне скидання, як після ввімкнення. Інші значення ігноруються, читається завжди 0x00.' });
+    R.push({ a: 0xE1, len: 2, k: 'calib', name: 'dig_H2', short: 'dig_H2', rw: 'лише читання', reset: 'свій', desc: 'dig_H2 [7:0] у 0xE1, [15:8] у 0xE2; зі знаком.', ex: () => `У нашому наборі: ${CAL.H2} = ${hex(MEM[0xE2])}${hx(MEM[0xE1])}.` });
+    R.push({ a: 0xE3, len: 1, k: 'calib', name: 'dig_H3', short: 'dig_H3', rw: 'лише читання', reset: 'свій', desc: 'dig_H3 [7:0], без знаку.', ex: () => `У нашому наборі: ${CAL.H3}.` });
+    R.push({ a: 0xE4, len: 1, k: 'calib', name: 'dig_H4 [11:4]', short: 'H4 hi', rw: 'лише читання', reset: 'свій', desc: 'Старші 8 біт dig_H4. Молодші 4 — у 0xE5[3:0]: dig_H4 = (int8_t)E4 · 16 | (E5 & 0x0F).', ex: () => `У нашому наборі: ${hex(MEM[0xE4])} · 16 + ${MEM[0xE5] & 15} = ${CAL.H4}.` });
+    R.push({ a: 0xE5, len: 1, k: 'calib', name: 'dig_H4 [3:0] · dig_H5 [3:0]', short: 'H4·H5', rw: 'лише читання', reset: 'свій', desc: 'Байт навпіл: молодший півбайт — dig_H4[3:0], старший — dig_H5[3:0].', ex: () => `У нашому наборі: ${hex(MEM[0xE5])} = ${bin(MEM[0xE5] >> 4, 4)} | ${bin(MEM[0xE5] & 15, 4)}.` });
+    R.push({ a: 0xE6, len: 1, k: 'calib', name: 'dig_H5 [11:4]', short: 'H5 hi', rw: 'лише читання', reset: 'свій', desc: 'Старші 8 біт dig_H5: dig_H5 = (int8_t)E6 · 16 | (E5 >> 4).', ex: () => `У нашому наборі: ${hex(MEM[0xE6])} · 16 + ${MEM[0xE5] >> 4} = ${CAL.H5}.` });
+    R.push({ a: 0xE7, len: 1, k: 'calib', name: 'dig_H6', short: 'dig_H6', rw: 'лише читання', reset: 'свій', desc: 'dig_H6 [7:0], зі знаком (signed char).', ex: () => `У нашому наборі: ${CAL.H6}.` });
+    R.push({ a: 0xF2, len: 1, k: 'ctrl', name: 'ctrl_hum', short: 'ctrl_hum', rw: 'читання і запис', reset: '0x00', desc: 'Біти 2:0 — osrs_h. Зміна діє лише після запису в ctrl_meas (0xF4).' });
+    R.push({ a: 0xF3, len: 1, k: 'ctrl', name: 'status', short: 'status', rw: 'лише читання', reset: '0x00', desc: 'Біт 3 measuring — 1, поки йде вимір; біт 0 im_update — 1, поки коефіцієнти копіюються з NVM (після скидання і перед кожним виміром).' });
+    R.push({ a: 0xF4, len: 1, k: 'ctrl', name: 'ctrl_meas', short: 'ctrl_meas', rw: 'читання і запис', reset: '0x00', desc: 'Біти 7:5 osrs_t, 4:2 osrs_p, 1:0 mode. Запис сюди вмикає режим і застосовує ctrl_hum — тому останнім.' });
+    R.push({ a: 0xF5, len: 1, k: 'ctrl', name: 'config', short: 'config', rw: 'читання і запис', reset: '0x00', desc: 'Біти 7:5 t_sb, 4:2 filter, 0 spi3w_en. У normal mode запис може бути проігноровано — пишіть у sleep.' });
+    const DATA = [['press_msb', 'up[19:12]', '0x80'], ['press_lsb', 'up[11:4]', '0x00'], ['press_xlsb', 'up[3:0] у бітах 7:4', '0x00'], ['temp_msb', 'ut[19:12]', '0x80'],
+      ['temp_lsb', 'ut[11:4]', '0x00'], ['temp_xlsb', 'ut[3:0] у бітах 7:4', '0x00'], ['hum_msb', 'uh[15:8]', '0x80'], ['hum_lsb', 'uh[7:0]', '0x00']];
+    DATA.forEach(([n, bits, rs], i) => R.push({ a: 0xF7 + i, len: 1, k: 'data', name: n, short: n.replace('press_', 'P ').replace('temp_', 'T ').replace('hum_', 'H '), rw: 'лише читання', reset: rs,
+      desc: `Сирі дані: ${bits}. Читати всі вісім одним burst read від 0xF7.`, ex: () => `У прикладі: ${hex(MEM[0xF7 + i])}.` }));
+    const grid = $('#rm-grid'), card = $('#rm-card');
+    grid.innerHTML = R.map((r, i) => `<button type="button" data-i="${i}" data-k="${r.k}" aria-pressed="false">${hx(r.a)}${r.len === 2 ? '/' + hx(r.a + 1) : ''}<small>${r.short}</small></button>`).join('');
+    function show(i) {
+      const r = R[i];
+      $$('#rm-grid button').forEach((b) => b.setAttribute('aria-pressed', String(+b.dataset.i === i)));
+      card.innerHTML = `<h4>${hex(r.a)}${r.len === 2 ? '…' + hex(r.a + 1) : ''} · ${r.name}</h4><p>${r.desc}</p><p class="small">Доступ: ${r.rw} · після скидання: ${r.reset}${r.ex ? ' · ' + r.ex() : ''}</p>`;
+    }
+    grid.addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) show(+b.dataset.i); });
+    show(R.findIndex((r) => r.a === 0xF5));
+  })();
+
+  /* =====================================================================
+     04 bitfield editors (#bf-*) — 4-5-ctrl-meas-bits, 4-5-osrs-codes, 4-5-tsb, 4-5-filter
+     ===================================================================== */
+  (() => {
+    const osOpts = (sel) => { sel.innerHTML = OSV.map((v, i) => `<option value="${i}">${bin(i, 3)} ${v ? '×' + v : 'пропуск'}</option>`).join(''); };
+    ['#bf-h', '#bf-t', '#bf-p'].forEach((s) => osOpts($(s)));
+    $('#bf-s').innerHTML = TSB.map((v, i) => `<option value="${i}">${bin(i, 3)} ${comma(v, v % 1 ? 1 : 0)} мс</option>`).join('');
+    $('#bf-f').innerHTML = [0, 1, 2, 3, 4].map((i) => `<option value="${i}">${bin(i, 3)} ${FILT[i] ? 'k = ' + FILT[i] : 'вимкнено'}</option>`).join('');
+    const PRE = { lms: [0x05, 0x27, 0xA0], weather: [0x01, 0x25, 0x00], indoor: [0x01, 0x57, 0x10], gaming: [0x00, 0x2F, 0x10] };
+    const st = { f2: 0x05, f4: 0x27, f5: 0xA0 };
+    const cl = (v) => Math.min(5, v);
+    function fromBytes() {
+      $('#bf-h').value = String(cl(st.f2 & 7));
+      $('#bf-t').value = String(cl(st.f4 >> 5)); $('#bf-p').value = String(cl((st.f4 >> 2) & 7)); $('#bf-m').value = String(st.f4 & 3);
+      $('#bf-s').value = String(st.f5 >> 5); $('#bf-f').value = String(Math.min(4, (st.f5 >> 2) & 7)); $('#bf-w').value = String(st.f5 & 1);
+    }
+    function fromFields() {
+      st.f2 = +$('#bf-h').value;
+      st.f4 = (+$('#bf-t').value << 5) | (+$('#bf-p').value << 2) | +$('#bf-m').value;
+      st.f5 = (+$('#bf-s').value << 5) | (+$('#bf-f').value << 2) | +$('#bf-w').value;
+    }
+    const cells = (v, map) => [...bin(v)].map((b, i) => { const bit = 7 - i, m = map.find((f) => bit <= f[0] && bit >= f[1]); return `<span class="${m ? m[2] : 'rs'}">${b}<small>${m ? m[3] : '—'}</small></span>`; }).join('');
+    function paint(skip) {
+      if (skip !== 'x2') $('#bf-x2').value = hex(st.f2);
+      if (skip !== 'x4') $('#bf-x4').value = hex(st.f4);
+      if (skip !== 'x5') $('#bf-x5').value = hex(st.f5);
+      $('#bf-b2').innerHTML = cells(st.f2, [[2, 0, 'f1', 'h']]);
+      $('#bf-b4').innerHTML = cells(st.f4, [[7, 5, 'f1', 't'], [4, 2, 'f2', 'p'], [1, 0, 'f3', 'm']]);
+      $('#bf-b5').innerHTML = cells(st.f5, [[7, 5, 'f1', 'sb'], [4, 2, 'f2', 'f'], [0, 0, 'f3', '3w']]);
+      const os = (c) => OSV[Math.min(5, c)], mode = st.f4 & 3, tsb = TSB[st.f5 >> 5], fk = FILT[Math.min(4, (st.f5 >> 2) & 7)];
+      const ox = (c) => os(c) ? '×' + os(c) : 'пропуск';
+      const modeS = mode === 3 ? 'normal' : mode === 0 ? 'sleep' : 'forced';
+      let out = `Вологість ${ox(st.f2 & 7)}, температура ${ox(st.f4 >> 5)}, тиск ${ox((st.f4 >> 2) & 7)}, режим ${modeS}; пауза ${comma(tsb, tsb % 1 ? 1 : 0)} мс${mode === 3 ? '' : ' (діє лише в normal)'}, фільтр ${fk ? 'k = ' + fk : '<b class="bad">вимкнено</b>'}${st.f5 & 1 ? ', <b class="bad">3-провідний SPI: SDO замовкне</b>' : ''}.`;
+      if (st.f5 === 0xA0) out += ' Це 0xA0 з LMS: «пауза 1 с + фільтр» — насправді без фільтра.';
+      if (!(st.f4 >> 5) && ((st.f4 >> 2) & 7 || st.f2 & 7)) out += ' <b class="bad">Без температури формули P і H не отримають t_fine.</b>';
+      $('#bf-out').innerHTML = out;
+      $('#bf-seq').innerHTML = `Порядок запису: 0xF2 ← ${hex(st.f2)}, 0xF5 ← ${hex(st.f5)}, 0xF4 ← ${hex(st.f4)}. На MOSI однією транзакцією: <code>CS↓ 72 ${hx(st.f2)} 75 ${hx(st.f5)} 74 ${hx(st.f4)} CS↑</code>.`;
+    }
+    ['#bf-h', '#bf-t', '#bf-p', '#bf-m', '#bf-s', '#bf-f', '#bf-w'].forEach((s) => $(s).addEventListener('change', () => { fromFields(); segSet('#bf-pre', null); paint(); }));
+    [['#bf-x2', 'f2', 'x2'], ['#bf-x4', 'f4', 'x4'], ['#bf-x5', 'f5', 'x5']].forEach(([s, k, tag]) => $(s).addEventListener('input', (e) => {
+      const v = parseInt(e.target.value.replace(/^0x/i, ''), 16);
+      const ok = /^(0x)?[0-9a-f]{1,2}$/i.test(e.target.value.trim()) && v >= 0 && v <= 255;
+      e.target.setAttribute('aria-invalid', String(!ok));
+      if (!ok) return;
+      st[k] = k === 'f2' ? v & 7 : v;
+      fromBytes(); segSet('#bf-pre', null); paint(tag);
+    }));
+    segPick('#bf-pre', 'v', (v) => { [st.f2, st.f4, st.f5] = PRE[v]; fromBytes(); paint(); });
+    fromBytes(); paint();
+  })();
+
+  /* =====================================================================
+     05 raw → physical pipeline (#w-pl)
+     ===================================================================== */
+  (() => {
+    const box = $('#pl-bytes');
+    const ADR = ['F7', 'F8', 'F9', 'FA', 'FB', 'FC', 'FD', 'FE'];
+    box.innerHTML = ADR.map((a, i) => `<label>0x${a}<input type="text" id="pl-b${i}" maxlength="2" autocomplete="off" spellcheck="false" aria-label="Байт 0x${a}"></label>`).join('');
+    const PRE = { ex: EX_BYTES, reset: [0x80, 0x00, 0x00, 0x80, 0x00, 0x00, 0x80, 0x00], noh: [0x65, 0x5A, 0xC0, 0x7E, 0xED, 0x00, 0x80, 0x00] };
+    let bytes = EX_BYTES.slice(), ord = 'tph', pre = 'ex';
+    const svg = $('#pl-svg');
+    const setInputs = () => bytes.forEach((b, i) => { const el = $('#pl-b' + i); el.value = hx(b); el.setAttribute('aria-invalid', 'false'); });
+    function paint() {
+      const d = bytes;
+      const adcP = (d[0] << 12) | (d[1] << 4) | (d[2] >> 4), adcT = (d[3] << 12) | (d[4] << 4) | (d[5] >> 4), adcH = (d[6] << 8) | d[7];
+      $('#pl-adc').textContent = `adc_P = 0x${hx(d[0])}<<12 | 0x${hx(d[1])}<<4 | 0x${hx(d[2])}>>4 = ${thou(adcP)}\nadc_T = 0x${hx(d[3])}<<12 | 0x${hx(d[4])}<<4 | 0x${hx(d[5])}>>4 = ${thou(adcT)}\nadc_H = 0x${hx(d[6])}<<8  | 0x${hx(d[7])}       = ${thou(adcH)}`;
+      const t = compT(adcT, CAL);
+      const tf = ord === 'tph' ? t.tFine : 0;
+      const pQ = compP(adcP, tf, CAL), hQ = compH(adcH, tf, CAL);
+      const ref = { p: compP(adcP, t.tFine, CAL), h: compH(adcH, t.tFine, CAL) };
+      setTxt($('#pl-t'), ord === 'tph' ? `${comma(t.T / 100, 2)} °C` : 'ще не рахували');
+      setTxt($('#pl-tf'), thou(tf));
+      setTxt($('#pl-p'), `${comma(pQ / 25600, 2)} гПа`);
+      setTxt($('#pl-h'), `${comma(hQ / 1024, 2)} %`);
+      $('#pl-pc').className = ord === 'tph' ? '' : 'bad';
+      $('#pl-hc').className = ord === 'tph' ? '' : 'bad';
+      // flow diagram
+      svg.textContent = '';
+      const defs = mk('defs', {}, svg);
+      const m = mk('marker', { id: 'pl-arr', viewBox: '0 0 10 10', refX: 8, refY: 5, markerWidth: 7, markerHeight: 7, orient: 'auto' }, defs);
+      mk('path', { d: 'M0 0L10 5L0 10z', fill: 'context-stroke' }, m);
+      const node = (x, y, w, h, l1, l2, col) => {
+        mk('rect', { x, y, width: w, height: h, rx: 8, fill: col, 'fill-opacity': 0.12, stroke: col, 'stroke-width': 1.5 }, svg);
+        mk('text', { class: 'svg-b', x: x + w / 2, y: y + 20, 'text-anchor': 'middle' }, svg).textContent = l1;
+        if (l2) mk('text', { class: 'svg-m', x: x + w / 2, y: y + 40, 'text-anchor': 'middle' }, svg).textContent = l2;
+      };
+      const arr = (d2, col, dash) => mk('path', { d: d2, fill: 'none', stroke: col, 'stroke-width': 2.5, 'marker-end': 'url(#pl-arr)', 'stroke-dasharray': dash || '' }, svg);
+      node(8, 10, 150, 52, 'adc_T', thou(adcT), 'var(--nsig3)');
+      node(8, 88, 150, 52, 'adc_P', thou(adcP), 'var(--nsig3)');
+      node(8, 166, 150, 52, 'adc_H', thou(adcH), 'var(--nsig3)');
+      node(250, 10, 190, 52, 'compensate_T', ord === 'tph' ? `T = ${t.T}` : 'пропущено', ord === 'tph' ? 'var(--accent)' : 'var(--line)');
+      node(250, 88, 190, 52, 'compensate_P', `Q24.8 = ${thou(pQ)}`, 'var(--accent)');
+      node(250, 166, 190, 52, 'compensate_H', `Q22.10 = ${thou(hQ)}`, 'var(--accent)');
+      node(532, 10, 180, 52, ord === 'tph' ? `${comma(t.T / 100, 2)} °C` : '—', '/100', 'var(--ok)');
+      node(532, 88, 180, 52, `${comma(pQ / 25600, 2)} гПа`, '/256 → Па, /25 600 → гПа', ord === 'tph' ? 'var(--ok)' : 'var(--bad)');
+      node(532, 166, 180, 52, `${comma(hQ / 1024, 2)} %RH`, '/1024', ord === 'tph' ? 'var(--ok)' : 'var(--bad)');
+      arr('M158 36H246', 'var(--muted)'); arr('M158 114H246', 'var(--muted)'); arr('M158 192H246', 'var(--muted)');
+      arr('M440 36H528', 'var(--muted)'); arr('M440 114H528', 'var(--muted)'); arr('M440 192H528', 'var(--muted)');
+      const tc = ord === 'tph' ? 'var(--teach)' : 'var(--bad)';
+      arr('M470 62V74H345V84', tc, ord === 'tph' ? '' : '6 4');
+      arr('M470 74V150H345V162', tc, ord === 'tph' ? '' : '6 4');
+      mk('text', { class: 'svg-m', x: 478, y: 84, fill: tc, style: `fill:${tc}` }, svg).textContent = ord === 'tph' ? `t_fine ${thou(t.tFine)}` : 't_fine = 0';
+      // note
+      let note;
+      const isReset = d[0] === 0x80 && !d[1] && !d[2] && d[3] === 0x80 && !d[4] && !d[5];
+      if (ord !== 'tph') note = `Без температури формули рахують так, ніби кристал має 0 °C. Тиск ${comma(pQ / 25600, 1)} замість ${comma(ref.p / 25600, 1)} гПа, вологість ${comma(hQ / 1024, 1)} замість ${comma(ref.h / 1024, 1)} % — правдоподібно, але неправильно.`;
+      else if (isReset) note = `Усі значення після скидання: 0x80000 у T і P, 0x8000 у H. Формули слухняно дають ${comma(t.T / 100, 2)} °C і ${comma(pQ / 25600, 1)} гПа — числа, схожі на справжні. Якщо бачите саме їх, датчик ще в sleep або вимір пропущено.`;
+      else if (adcH === 0x8000) note = `adc_H = 0x8000 — «вимір пропущено» (osrs_h = 000 або ctrl_hum не застосовано записом у ctrl_meas). Формула все одно дає ${comma(hQ / 1024, 1)} %, і це число не змінюється, хоч дихайте на датчик.`;
+      else if (pre === 'ex' && bytes.every((b, i) => b === EX_BYTES[i])) note = 'Приклад Bosch: t_fine = 128 422, T = 25,08 °C, тиск 100 653 Па. Змініть 0xFB (температура) і подивіться, як від t_fine зсуваються тиск і вологість, хоч їхні байти ті самі.';
+      else note = `t_fine = ${thou(t.tFine)} іде і в тиск, і у вологість. Байти тиску й вологості не змінювались? Порівняйте з прикладом: обидва числа все одно зсунулися, якщо змінилась температура.`;
+      setTxt($('#pl-note'), note);
+      pl.adcT = adcT; pl.ord = ord; pl.T = t.T;
+    }
+    const pl = {};
+    ADR.forEach((a, i) => $('#pl-b' + i).addEventListener('input', (e) => {
+      const ok = /^[0-9a-f]{1,2}$/i.test(e.target.value.trim());
+      e.target.setAttribute('aria-invalid', String(!ok));
+      if (!ok) return;
+      bytes[i] = parseInt(e.target.value, 16); segSet('#pl-pre', null); pre = null; paint();
+    }));
+    segPick('#pl-pre', 'v', (v) => { pre = v; bytes = PRE[v].slice(); setInputs(); paint(); });
+    segPick('#pl-ord', 'v', (v) => { ord = v; paint(); });
+    setInputs(); paint();
+  })();
+
+  /* =====================================================================
+     05 trade-off calculator (#w-tc) — 4-5-meas-time, 4-5-odr, 4-5-current, 4-5-iir-response, 4-5-noise, 4-5-recommended
+     ===================================================================== */
+  (() => {
+    const osSel = (s) => { $(s).innerHTML = OSV.map((v, i) => `<option value="${v}">${v ? '×' + v : 'пропуск'}</option>`).join(''); };
+    ['#tc-t', '#tc-p', '#tc-h'].forEach(osSel);
+    $('#tc-sb').innerHTML = TSB.map((v, i) => `<option value="${i}">${comma(v, v % 1 ? 1 : 0)}</option>`).join('');
+    $('#tc-f').innerHTML = FILT.map((v, i) => `<option value="${i}">${v ? 'k = ' + v : 'вимкнено'}</option>`).join('');
+    const PRE = {
+      lms: { t: 1, p: 1, h: 16, m: 'normal', sb: 5, fp: 1, f: 0 },
+      weather: { t: 1, p: 1, h: 1, m: 'forced', sb: 0, fp: 60, f: 0 },
+      indoor: { t: 2, p: 16, h: 1, m: 'normal', sb: 0, fp: 1, f: 4 },
+      gaming: { t: 1, p: 4, h: 0, m: 'normal', sb: 0, fp: 1, f: 4 },
+    };
+    // Table 12 (pressure RMS noise, Pa; columns: filter off, 2, 4, 8, 16), Table 11 (humidity), Table 14 (temperature)
+    const NP = { 1: [3.3, 1.9, 1.2, 0.9, 0.4], 2: [2.6, 1.5, 1.0, 0.6, 0.4], 4: [2.1, 1.2, 0.8, 0.5, 0.3], 8: [1.6, 1.0, 0.6, 0.4, 0.2], 16: [1.3, 0.8, 0.5, 0.4, 0.2] };
+    const NH = { 1: 0.07, 2: 0.05, 4: 0.04, 8: 0.03, 16: 0.02 }, NT = { 1: 0.005, 2: 0.004, 4: 0.003, 8: 0.003, 16: 0.002 };
+    const code = (v) => OSV.indexOf(v);
+    const svg = $('#tc-svg');
+    const fmtI = (i) => i >= 10 ? `${comma(i, 0)} мкА` : `${comma(i, i < 1 ? 2 : 1)} мкА`;
+    const fmtMs = (ms) => ms >= 1000 ? `${comma(ms / 1000, ms >= 10000 ? 0 : 1)} с` : `${comma(ms, ms < 10 ? 1 : 0)} мс`;
+    const tc = {};
+    function run() {
+      const t = +$('#tc-t').value, p = +$('#tc-p').value, h = +$('#tc-h').value, mode = $('#tc-m').value;
+      const sbi = +$('#tc-sb').value, fp = +$('#tc-fp').value, fi = +$('#tc-f').value;
+      $('#tc-sbl').style.display = mode === 'normal' ? '' : 'none'; $('#tc-fpl').style.display = mode === 'forced' ? '' : 'none';
+      const segT = t ? 2 * t : 0, segP = p ? 2 * p + 0.5 : 0, segH = h ? 2 * h + 0.5 : 0;
+      const tmT = 1 + segT + segP + segH;
+      const tmM = 1.25 + (t ? 2.3 * t : 0) + (p ? 2.3 * p + 0.575 : 0) + (h ? 2.3 * h + 0.575 : 0);
+      const idle = mode === 'normal' ? TSB[sbi] : fp * 1000 - tmT;
+      const odr = mode === 'normal' ? 1000 / (tmT + TSB[sbi]) : 1 / fp;
+      const iIdle = mode === 'normal' ? 0.2 : 0.1;
+      const cur = iIdle * (1 - tmT * odr / 1000) + odr / 1000 * (205 + (t ? 350 * 2 * t : 0) + (p ? 714 * (2 * p + 0.5) : 0) + (h ? 340 * (2 * h + 0.5) : 0));
+      const n75 = N75[FILT[fi]];
+      setTxt($('#tc-tm'), `${comma(tmT, tmT % 1 ? 1 : 0)} (${comma(tmM, 1)})`);
+      setTxt($('#tc-odr'), odr >= 0.5 ? comma(odr, odr < 10 ? 2 : 1) : `1/${thou(1 / odr)}`);
+      setTxt($('#tc-i'), fmtI(cur));
+      setTxt($('#tc-rt'), p ? fmtMs(1000 * n75 / odr) : '—');
+      setTxt($('#tc-np'), p ? `${comma(NP[p][fi], 1)} Па ≈ ${comma(NP[p][fi] * 8.5, 0)} см` : 'не міряємо');
+      setTxt($('#tc-nh'), h ? `${comma(NH[h], 2)} %RH` : 'не міряємо');
+      setTxt($('#tc-nt'), t ? `${comma(NT[t], 3)} °C` : 'не міряємо');
+      const f4 = (code(t) << 5) | (code(p) << 2) | (mode === 'normal' ? 3 : 1), f5 = mode === 'normal' ? (sbi << 5) | (fi << 2) : fi << 2;
+      setTxt($('#tc-bytes'), `${hex(f4)} / ${hex(f5)}`);
+      // cycle bar
+      svg.textContent = '';
+      const L = 12, R = 708, y = 30, hh = 30;
+      const shown = Math.min(idle, tmT * 3), brk = idle > shown;
+      const total = tmT + shown, k = (R - L) / total;
+      let x = L;
+      const seg = (len, col, lab) => {
+        if (len <= 0) return;
+        mk('rect', { x, y, width: Math.max(1, len * k), height: hh, fill: col, 'fill-opacity': 0.35, stroke: col }, svg);
+        if (len * k > 34) mk('text', { class: 'svg-m', x: x + len * k / 2, y: y + 20, 'text-anchor': 'middle' }, svg).textContent = lab;
+        x += len * k;
+      };
+      seg(1, 'var(--muted)', ''); seg(segT, 'var(--nsig)', 'T'); seg(segP, 'var(--nsig2)', 'P'); seg(segH, 'var(--nsig3)', 'H');
+      const xm = x;
+      seg(shown, 'var(--line)', mode === 'normal' ? `пауза ${fmtMs(TSB[sbi])}` : `sleep ${fmtMs(idle)}`);
+      if (brk) { const bx = xm + shown * k * 0.6; mk('path', { d: `M${bx - 6} ${y - 4}L${bx + 2} ${y + hh + 4}M${bx + 4} ${y - 4}L${bx + 12} ${y + hh + 4}`, stroke: 'var(--ink)', 'stroke-width': 2 }, svg); }
+      mk('text', { class: 'svg-m', x: L, y: 18 }, svg).textContent = `вимір ${comma(tmT, tmT % 1 ? 1 : 0)} мс`;
+      mk('text', { class: 'svg-m', x: L, y: 84 }, svg).textContent = mode === 'normal' ? `цикл ${fmtMs(tmT + TSB[sbi])}: нові дані ${comma(odr, odr < 10 ? 2 : 1)} раз${odr >= 2 && odr < 5 ? 'и' : odr >= 5 ? 'ів' : ''} за секунду` : `forced: один вимір кожні ${fp === 60 ? 'хвилину' : 'секунду'}, потім sleep`;
+      let note;
+      const pv = Object.keys(PRE).find((key) => { const q = PRE[key]; return q.t === t && q.p === p && q.h === h && q.m === mode && q.f === fi && (mode === 'normal' ? q.sb === sbi : q.fp === fp); });
+      if (!t && (p || h)) note = 'Температуру пропущено, а тиск чи вологість ні: формули P і H беруть t_fine з температури, тож вони рахуватимуть зі старою або хибною температурою.';
+      else if (pv === 'lms') note = 'Налаштування LMS: цикл 1038 мс — нові дані трохи рідше, ніж раз на секунду. Фільтр вимкнено, тож тиск шумить на ≈3,3 Па (≈28 см висоти). Вологість ×16 дає найменший шум, але займає 32,5 з 38 мс виміру.';
+      else if (pv === 'weather') note = 'Bosch для погоди: forced раз на хвилину, усе ×1, без фільтра — 0,16 мкА за даташитом. Датчик майже весь час спить.';
+      else if (pv === 'indoor') note = 'Bosch для навігації в приміщенні: 25 Гц, P×16 і фільтр 16 — шум 0,2 Па (менше 2 см), але реакція ≈0,9 с і 633 мкА.';
+      else if (pv === 'gaming') note = 'Bosch для ігор: 83 Гц, фільтр 16, реакція ≈0,3 с, вологість вимкнено. Той самий фільтр, що в навігації, реагує втричі швидше, бо відліків за секунду більше.';
+      else if (fi && mode === 'forced' && fp === 60) note = `Фільтр k = ${FILT[fi]} при одному вимірі на хвилину: до 75 % стрибка треба ${n75} вимірів, тобто ${n75} хв. Для рідких вимірів фільтр зазвичай вимикають.`;
+      else note = `Вимір ${comma(tmT, tmT % 1 ? 1 : 0)} мс; більше oversampling — довший вимір і більший струм, фільтр струму не додає, але сповільнює реакцію.`;
+      setTxt($('#tc-note'), note);
+      Object.assign(tc, { t, p, h, mode, sbi, fi, odr, tmT });
+    }
+    const set = (q) => { $('#tc-t').value = String(q.t); $('#tc-p').value = String(q.p); $('#tc-h').value = String(q.h); $('#tc-m').value = q.m; $('#tc-sb').value = String(q.sb); $('#tc-fp').value = String(q.fp); $('#tc-f').value = String(q.f); };
+    ['#tc-t', '#tc-p', '#tc-h', '#tc-m', '#tc-sb', '#tc-fp', '#tc-f'].forEach((s) => $(s).addEventListener('change', () => { segSet('#tc-pre', null); run(); }));
+    segPick('#tc-pre', 'v', (v) => { set(PRE[v]); run(); });
+    set(PRE.lms); run();
+  })();
+
+  /* =====================================================================
+     08 Kit bench. ESP32-S3 header at column 28 (left header in row i): 3V3 in 28, GPIO10…13 in 43…46, GND in 49.
+     The BME280 module (page-local drawing, GY-BME280 6-pin) sits under the board, pins up, VCC…SDO under columns 36…41.
+     Bottom «−» rail: module GND straight up at column 37, ESP GND from j49 (both on the right half of the split rail).
+     ===================================================================== */
+  const K = window.Kit, KP = K.P;
+  const NETCOL = { 'net-gnd': 'ngnd', 'net-sig': 'nsig', 'net-sig2': 'nsig2', 'net-sig3': 'nsig3', 'net-in': 'teach', 'net-3v3': 'n33' };
+  const SANS = 'Arial, Helvetica, sans-serif';
+  const BME_PINS = ['VCC', 'GND', 'SCL', 'SDA', 'CSB', 'SDO'];
+  function bmeModule(parent, ox, oy) {
+    const g = mk('g', { class: 'bme', transform: `translate(${ox.toFixed(1)} ${oy.toFixed(1)})` }, parent);
+    mk('title', {}, g).textContent = 'Модуль BME280 (GY-BME280), виводи вгору: VCC, GND, SCL, SDA, CSB, SDO';
+    const W = 5 * KP + 60, x0 = -30, y0 = -26, H = 5.4 * KP;
+    mk('rect', { x: x0, y: y0, width: W, height: H, rx: 8, fill: '#5b2a86', stroke: '#3b1660', 'stroke-width': 2, filter: 'url(#kit-shadow-lo)' }, g);
+    mk('rect', { x: -12, y: -12, width: 5 * KP + 24, height: 24, rx: 2, fill: '#0b0b0c' }, g);
+    const pins = {};
+    BME_PINS.forEach((s, i) => {
+      mk('rect', { x: i * KP - 4, y: -4, width: 8, height: 8, fill: '#d6b14a' }, g);
+      const t = mk('text', { x: i * KP, y: 28, fill: '#f2f2f2', 'font-size': 11, 'font-family': SANS, 'font-weight': 700, 'text-anchor': 'middle' }, g);
+      t.textContent = s;
+      pins[s] = { x: ox + i * KP, y: oy };
+    });
+    // sensor: small metal can with the vent hole
+    const cx = 2.5 * KP, cy = 3.2 * KP;
+    mk('rect', { x: cx - 16, y: cy - 16, width: 32, height: 32, rx: 3, fill: '#cfd2d6', stroke: '#8d9096' }, g);
+    mk('circle', { cx: cx + 8, cy: cy - 8, r: 3, fill: '#4a4c50' }, g);
+    mk('text', { x: cx, y: cy + 34, fill: '#e9dcff', 'font-size': 10, 'font-family': SANS, 'font-weight': 700, 'text-anchor': 'middle' }, g).textContent = 'BME280';
+    mk('circle', { cx: x0 + 14, cy: y0 + H - 14, r: 7, fill: '#2a0f45', stroke: '#c9b0e8' }, g);
+    mk('circle', { cx: x0 + W - 14, cy: y0 + H - 14, r: 7, fill: '#2a0f45', stroke: '#c9b0e8' }, g);
+    return { g, pins };
+  }
+
+  function bench(svg, { nets = false, fault = null } = {}) {
+    const bb = K.part('breadboard', { parent: svg, title: 'Макетка WB-102, шини розірвані між стовпчиками 31 і 33' });
+    const H = (c, r) => bb.hole(c, r), A = (n) => bb.at(n), J = (c) => A('j' + c);
+    const out = { bb, wire: {} };
+    const strips = mk('g', { class: 'kb-strips' }, svg);
+    const p0 = H(28, 'i');
+    out.esp = K.part('esp32s3', { parent: svg, x: p0.x, y: p0.y, rot: -90, title: 'Плата YD-ESP32-S3 у макетці: 3V3 у стовпчику 28, GPIO10–13 у 43–46, GND у 49 (ряд i)' });
+    const pinCol = (name) => 28 + Math.round((out.esp.pins[name].x - p0.x) / KP);
+    const C = { v33: pinCol('3V3'), g10: pinCol('GPIO10'), g11: pinCol('GPIO11'), g12: pinCol('GPIO12'), g13: pinCol('GPIO13'), gnd: pinCol('GND') };
+    const strip = (net, cls, c) => {
+      if (!nets) return;
+      const a = H(c, 'f');
+      mk('rect', { class: `kb-strip ${cls}`, 'data-net': net, x: a.x - 0.42 * KP, y: a.y - 0.42 * KP, width: 0.84 * KP, height: 4.84 * KP, rx: 8 }, strips);
+    };
+    const rail = (net, cls, side, sgn, c1, c2) => {
+      if (!nets) return;
+      const a = bb.rail(side, sgn, c1), b = bb.rail(side, sgn, c2);
+      mk('rect', { class: `kb-strip ${cls}`, 'data-net': net, x: a.x - 0.42 * KP, y: a.y - 0.42 * KP, width: b.x - a.x + 0.84 * KP, height: 0.84 * KP, rx: 8 }, strips);
+    };
+    rail('gnd', 'net-gnd', 'bottom', '-', 33, 61);
+    strip('gnd', 'net-gnd', C.gnd); strip('v33', 'net-3v3', C.v33);
+    strip('cs', 'net-in', C.g10); strip('mosi', 'net-sig2', C.g11); strip('sck', 'net-sig', C.g12); strip('miso', 'net-sig3', C.g13);
+    const w = (pts, col, net, cls) => {
+      const g = K.route(svg, pts, col);
+      if (nets) { g.dataset.net = net; g.style.color = `var(--${NETCOL[cls]})`; }
+      return g;
+    };
+    const railY = A('bottom-' + C.gnd).y;
+    const oy = railY + 6.2 * KP, ox = J(36).x;
+    out.bme = bmeModule(svg, ox, oy);
+    const P = out.bme.pins;
+    const lane = (k) => railY + (1.3 + 0.75 * k) * KP;
+    const via = (from, to, k) => [from, { x: from.x, y: lane(k) }, { x: to.x, y: lane(k) }, to];
+    out.wire.v33 = w(via(J(C.v33), P.VCC, 0), 'red', 'v33', 'net-3v3');
+    out.wire.bgnd = w([P.GND, A('bottom-37')], 'black', 'gnd', 'net-gnd');
+    out.wire.gnd = w([J(C.gnd), A('bottom-' + C.gnd)], 'black', 'gnd', 'net-gnd');
+    out.wire.miso = w(via(J(C.g13), fault === 'swap' ? P.SDA : P.SDO, 1), 'purple', 'miso', 'net-sig3');
+    out.wire.cs = w(via(J(C.g10), P.CSB, 2), 'orange', 'cs', 'net-in');
+    out.wire.mosi = w(via(J(C.g11), fault === 'swap' ? P.SDO : P.SDA, 3), 'blue', 'mosi', 'net-sig2');
+    out.wire.sck = w(via(J(C.g12), P.SCL, 4), 'yellow', 'sck', 'net-sig');
+    const x0 = A('a17').x, x1 = A('a58').x, yT = A('a1').y - KP * 5.6, yB = oy + 5.4 * KP;
+    svg.setAttribute('viewBox', `${x0.toFixed(0)} ${yT.toFixed(0)} ${(x1 - x0).toFixed(0)} ${(yB - yT).toFixed(0)}`);
+    svg.style.overflow = 'hidden';
+    return out;
+  }
+  bench($('#bb-spi'), { nets: true });
+
+  /* cite links point into the collapsed source list: open it first */
+  const openTarget = () => {
+    const id = decodeURIComponent(location.hash.slice(1));
+    const el = id && document.getElementById(id);
+    const d = el && el.closest('details');
+    if (d && !d.open) { d.open = true; el.scrollIntoView(); }
+  };
+  window.addEventListener('hashchange', openTarget);
+  document.addEventListener('click', (e) => {
+    const a = e.target.closest('.cite a[href^="#src-"]');
+    if (a) { const d = document.getElementById(a.getAttribute('href').slice(1))?.closest('details'); if (d) d.open = true; }
+  });
+  openTarget();
+
+  /* =====================================================================
+     07 «Знайди несправність» (#hunt-bme): the firmware; exactly one fault per case.
+     ===================================================================== */
+  {
+    const hkCode = (stage, file, rows) => {
+      const box = document.createElement('div');
+      box.className = 'hk-code';
+      box.innerHTML = `<div class="hk-h">${file}</div><pre>` + rows.map((r) => {
+        const [txt, k] = Array.isArray(r) ? r : [r, null];
+        return `<span class="hk-l"${k == null ? '' : ` data-hunt="${k}"`}>${txt || ' '}</span>`;
+      }).join('') + '</pre>';
+      stage.appendChild(box);
+    };
+    Study.hunt($('#hunt-bme'), { key: '4-5', cases: [
+      { title: 'chip id 0x00',
+        symptom: 'Дроти перевірено мультиметром, живлення 3,3&nbsp;В є, режим 0, 1&nbsp;МГц. Програма друкує <code>chip id 0x00</code>, а аналізатор показує 0xD0 на MOSI і окремо, після підйому CS, ще один байт.',
+        build(st) {
+          hkCode(st, 'src/main.c', ['static uint8_t bme_read_reg(uint8_t reg) {', ['    uint8_t tx = reg | 0x80, rx = 0;', 1], '    spi_transaction_t a = {.length = 8, .tx_buffer = &amp;tx};', ['    spi_device_transmit(bme, &amp;a);              // адреса', 0], '    spi_transaction_t b = {.length = 8, .rx_buffer = &amp;rx};', ['    spi_device_transmit(bme, &amp;b);              // дані', 0], '    return rx;', '}', ['spi_device_interface_config_t dev = {.mode = 0, .clock_speed_hz = 1000000, ...};', 2]]);
+        },
+        options: ['Адреса і дані у двох транзакціях: між ними CS піднімається', 'Для читання треба reg &amp; 0x7F', 'BME280 потребує режиму 1'],
+        answer: 0,
+        explain: 'Драйвер піднімає CS після кожної транзакції, і BME280 на цьому закінчує обмін<sup class="cite" data-fact="4-5-csb-frame"></sup>. Друга транзакція починається з нового керувального байта, даних немає. Одна транзакція: <code>tx = {reg | 0x80, 0}</code>, <code>.length = 16</code>, дані в <code>rx[1]</code>. Так помиляється приклад LMS<sup class="cite" data-fact="lms-err-4-5-two-transactions"></sup>.' },
+      { title: 'Вологість застигла',
+        symptom: 'Температура і тиск живі, а вологість завжди та сама — 70,4&nbsp;%, навіть коли дихаєте на датчик. У сирих байтах 0xFD/0xFE стоїть <code>80 00</code>.',
+        build(st) {
+          hkCode(st, 'src/main.c, ініціалізація', [['bme_write(0xF5, 0xA0);  // config: t_sb 1000 мс', 1], ['bme_write(0xF4, 0x27);  // ctrl_meas: T ×1, P ×1, normal', 0], ['bme_write(0xF2, 0x05);  // ctrl_hum: H ×16', 0], '', ['uint32_t h = comp_H(adc_H);', 2]]);
+        },
+        options: ['ctrl_hum записано після ctrl_meas, і він так і не застосувався', 'config треба писати після ctrl_meas', 'comp_H викликано раніше за comp_T'],
+        answer: 0,
+        explain: 'Зміни в ctrl_hum діють лише після запису в ctrl_meas<sup class="cite" data-fact="4-5-ctrl-hum-latch"></sup>. Тут 0xF2 записано останнім, тому osrs_h лишився 000, вимір вологості пропускається, а в регістрах 0x8000<sup class="cite" data-fact="4-5-raw-format"></sup>. Порядок: 0xF2, 0xF5, 0xF4.' },
+      { title: 'Тиск 257 672 гПа',
+        symptom: 'Температура 23,4&nbsp;°C — правдоподібна, вологість теж. А тиск у моніторі — <code>P 257672 hPa</code>, і він повільно змінюється разом із висотою.',
+        build(st) {
+          hkCode(st, 'src/main.c, цикл', [['int32_t t = comp_T(adc_T);', 1], ['uint32_t p = comp_P(adc_P);       // BME280_compensate_P_int64', 2], 'uint32_t h = comp_H(adc_H);', ['printf("P %lu hPa\\n", (unsigned long)(p / 100));', 0], 'printf("RH %.1f %%\\n", h / 1024.0);']);
+        },
+        options: ['64-бітна формула дає Па × 256 (Q24.8), а не Па: ділити треба на 25 600', 'comp_P треба викликати перед comp_T', 'Тиск у BME280 зі знаком, треба int32_t'],
+        answer: 0,
+        explain: 'BME280_compensate_P_int64 повертає Па у форматі Q24.8: 24 674 867 / 256 = 96 386,2 Па<sup class="cite" data-fact="4-5-comp-p"></sup>. /100 дає «гектопаскалі × 256». Правильно: <code>p / 25600.0</code> гПа або <code>p / 256</code> Па.' },
+      { title: 'Вологість 0 %',
+        symptom: 'chip id 0x60, температура і тиск збігаються з телефоном, а вологість — 0,0&nbsp;% або дивні числа, які не залежать від подиху.',
+        build(st) {
+          hkCode(st, 'src/main.c, read_calib()', ['uint8_t c[26], h[7];', ['bme_read(0x88, c, 26);', 1], 'bme_read(0xE1, h, 7);', ['H1 = h[0];                          // «0xE1–0xE7: dig_H1…H6»', 0], ['H2 = h[2] &lt;&lt; 8 | h[1];', 0], ['H6 = (int8_t)h[6];', 2]]);
+        },
+        options: ['dig_H1 лежить у 0xA1 (c[25]), а з ним зсунуто й решту коефіцієнтів', 'Блок від 0x88 треба читати 32 байти', 'dig_H6 без знаку'],
+        answer: 0,
+        explain: 'dig_H1 — останній байт першого блоку, 0xA1; у 0xE1–0xE7 лише dig_H2…H6, а dig_H4 і dig_H5 ділять 0xE5<sup class="cite" data-fact="4-5-calib-map"></sup>. Мапа «0xE1–0xE7 = dig_H1…H6» з LMS зсуває всі коефіцієнти вологості<sup class="cite" data-fact="lms-err-4-5-dig-h1"></sup>. Правильно: <code>H1 = c[25]; H2 = h[1] &lt;&lt; 8 | h[0];</code> і далі, як у розділі 04.' },
+    ] });
+  }
+});
+</script>
+</body>
+</html>

@@ -1,0 +1,301 @@
+{
+ "deck": "4-2",
+ "title": "Урок 4.2 · I²C: синхронний послідовний інтерфейс з адресацією",
+ "lesson": "4-2",
+ "version": 1,
+ "verified": "2026-12-13",
+ "cards": [
+  {
+   "id": "4-2-001",
+   "type": "term",
+   "front": "I²C",
+   "en": "Inter-Integrated Circuit (TWI)",
+   "back": "Синхронна послідовна шина з двох ліній, SDA і SCL, на яких паралельно висять багато пристроїв. Майстер дає такт і на початку кожного обміну називає адресу.",
+   "tags": [
+    "term",
+    "i2c"
+   ],
+   "fact": "4-2-i2c-bus-lines",
+   "ref": "lessons/4-2/#why"
+  },
+  {
+   "id": "4-2-002",
+   "type": "term",
+   "front": "SDA і SCL",
+   "en": "serial data, serial clock",
+   "back": "SDA — дані (двонапрямлена), SCL — такт від майстра. Обидві з підтяжкою до живлення; у спокої обидві HIGH.",
+   "tags": [
+    "term",
+    "i2c"
+   ],
+   "fact": "4-2-i2c-bus-lines",
+   "ref": "lessons/4-2/#why"
+  },
+  {
+   "id": "4-2-003",
+   "type": "term",
+   "front": "Відкритий стік",
+   "en": "open drain",
+   "back": "Вихід, що може лише притиснути лінію до 0 або відпустити її. Одиницю дає підтяжка. Тому кілька пристроїв на одному дроті не сваряться.",
+   "tags": [
+    "term",
+    "open-drain"
+   ],
+   "fact": "4-2-i2c-bus-lines",
+   "ref": "lessons/4-2/#open-drain"
+  },
+  {
+   "id": "4-2-004",
+   "type": "term",
+   "front": "START і STOP",
+   "en": "START / STOP condition",
+   "back": "START — SDA падає, поки SCL HIGH; STOP — SDA зростає, поки SCL HIGH. Усі інші зміни SDA — лише при низькому SCL.",
+   "tags": [
+    "term",
+    "frame"
+   ],
+   "fact": "4-2-i2c-start-stop",
+   "ref": "lessons/4-2/#frame-i2c"
+  },
+  {
+   "id": "4-2-005",
+   "type": "term",
+   "front": "Повторний START (Sr)",
+   "en": "repeated START",
+   "back": "START без попереднього STOP: майстер не відпускає шину і змінює напрямок або адресата. Типово — між записом номера регістру і читанням.",
+   "tags": [
+    "term",
+    "frame"
+   ],
+   "fact": "4-2-i2c-start-stop",
+   "ref": "lessons/4-2/#frame-i2c"
+  },
+  {
+   "id": "4-2-006",
+   "type": "term",
+   "front": "ACK і NACK",
+   "en": "acknowledge / not acknowledge",
+   "back": "9-й такт кожного байта: приймач притискає SDA до 0 — ACK. SDA лишилася в 1 — NACK: немає адреси, зайнятий або «досить» від майстра-приймача.",
+   "tags": [
+    "term",
+    "frame"
+   ],
+   "fact": "4-2-i2c-ack",
+   "ref": "lessons/4-2/#frame-i2c"
+  },
+  {
+   "id": "4-2-007",
+   "type": "term",
+   "front": "7-бітна адреса",
+   "en": "7-bit address",
+   "back": "Адреса пристрою I²C: 7 біт, за ними біт R/W. Для пристроїв — 0x08–0x77, решта зарезервована.",
+   "tags": [
+    "term",
+    "address"
+   ],
+   "fact": "4-2-i2c-reserved",
+   "ref": "lessons/4-2/#addr"
+  },
+  {
+   "id": "4-2-008",
+   "type": "term",
+   "front": "Сканер I²C",
+   "en": "I²C scanner",
+   "back": "Програма, що для кожної адреси 0x08–0x77 шле START, адресу з W і STOP і записує, хто відповів ACK.",
+   "tags": [
+    "term",
+    "scanner"
+   ],
+   "fact": "4-2-idf-i2c-master-api",
+   "ref": "lessons/4-2/#poe"
+  },
+  {
+   "id": "4-2-009",
+   "type": "term",
+   "front": "Розтягування такту",
+   "en": "clock stretching",
+   "back": "Пристрій тримає SCL у LOW, щоб майстер почекав. Можливість необов'язкова, більшість пристроїв її не мають.",
+   "tags": [
+    "term",
+    "i2c"
+   ],
+   "fact": "4-2-i2c-clock-stretch",
+   "ref": "lessons/4-2/#open-drain"
+  },
+  {
+   "id": "4-2-010",
+   "type": "basic",
+   "front": "Даташит SSD1306: адреса «0x78». Що писати в device_address ESP-IDF?",
+   "back": "0x3C: 0x78 — це адреса, зсунута разом із бітом R/W. Зсуньте праворуч на 1.",
+   "tags": [
+    "address"
+   ],
+   "fact": "4-2-ssd1306-i2c",
+   "ref": "lessons/4-2/#addr"
+  },
+  {
+   "id": "4-2-011",
+   "type": "basic",
+   "front": "Які адреси знайде сканер на шині з OLED і модулем Tiny RTC?",
+   "back": "0x3C (SSD1306), 0x50 (EEPROM AT24C32) і 0x68 (DS1307) — три адреси на два модулі.",
+   "tags": [
+    "scanner"
+   ],
+   "fact": "4-2-at24c32-addr",
+   "ref": "lessons/4-2/#poe"
+  },
+  {
+   "id": "4-2-012",
+   "type": "basic",
+   "front": "Що повертає Wire.endTransmission()?",
+   "back": "0 — успіх, 1 — не вмістилося в буфер, 2 — NACK на адресі, 3 — NACK на даних, 4 — інша помилка, 5 — тайм-аут.",
+   "tags": [
+    "arduino"
+   ],
+   "fact": "4-2-wire-endtx-codes",
+   "ref": "lessons/4-2/#frame-i2c"
+  },
+  {
+   "id": "4-2-013",
+   "type": "basic",
+   "front": "Межа часу наростання фронту в Standard і Fast mode?",
+   "back": "1000 нс на 100 кГц і 300 нс на 400 кГц; ємність лінії — до 400 пФ.",
+   "tags": [
+    "pullup"
+   ],
+   "fact": "4-2-i2c-rise-cb",
+   "ref": "lessons/4-2/#speed"
+  },
+  {
+   "id": "4-2-014",
+   "type": "basic",
+   "front": "Яка найбільша частота шини з DS1307?",
+   "back": "100 кГц: DS1307 працює лише в Standard-mode.",
+   "tags": [
+    "ds1307"
+   ],
+   "fact": "4-2-ds1307-supply-speed",
+   "ref": "lessons/4-2/#speed"
+  },
+  {
+   "id": "4-2-015",
+   "type": "basic",
+   "front": "Виводи I²C для ESP32-S3 у цьому курсі?",
+   "back": "GPIO8 — SDA, GPIO9 — SCL, як Wire в Arduino-ESP32 для S3. В ESP-IDF виводи задаєте самі, через матрицю GPIO підходить майже будь-який.",
+   "tags": [
+    "esp32-s3"
+   ],
+   "fact": "core-s3-i2c-default-pins",
+   "ref": "lessons/4-2/#circuit"
+  },
+  {
+   "id": "4-2-016",
+   "type": "basic",
+   "front": "Які три значення плану SSD1306 різні для 128×64 і 128×32?",
+   "back": "Multiplex A8 3F / 1F, COM pins DA 12 / 02 і (за бібліотекою Adafruit) контраст 81 CF / 8F.",
+   "tags": [
+    "ssd1306"
+   ],
+   "fact": "4-2-ssd1306-lib-init",
+   "ref": "lessons/4-2/#lab"
+  },
+  {
+   "id": "4-2-017",
+   "type": "why",
+   "front": "Чому виходи I²C — відкритий стік, а не push-pull?",
+   "back": "Бо на одній лінії кілька пристроїв: push-pull, що дає 1, і інший, що дає 0, утворили б коротке замикання. З відкритим стоком 0 просто перемагає, а 1 — коли всі відпустили.",
+   "tags": [
+    "open-drain"
+   ],
+   "fact": "4-2-i2c-bus-lines",
+   "ref": "lessons/4-2/#open-drain"
+  },
+  {
+   "id": "4-2-018",
+   "type": "why",
+   "front": "Чому завелика підтяжка погано, а замала — теж?",
+   "back": "Велика — фронт R·C наростає надто повільно і не встигає за тактом. Мала — у нулі тече забагато струму, і пристрій не гарантує низький рівень (≈3 мА максимум).",
+   "tags": [
+    "pullup"
+   ],
+   "fact": "4-2-i2c-rp-formula",
+   "ref": "lessons/4-2/#speed"
+  },
+  {
+   "id": "4-2-019",
+   "type": "why",
+   "front": "Навіщо повторний START при читанні регістру?",
+   "back": "Щоб записати номер регістру і одразу, не віддаючи шину, перейти на читання. Інший майстер не втрутиться між цими частинами.",
+   "tags": [
+    "frame"
+   ],
+   "fact": "4-2-i2c-address-rw",
+   "ref": "lessons/4-2/#frame-i2c"
+  },
+  {
+   "id": "4-2-020",
+   "type": "why",
+   "front": "Чому сканер не бачить конфлікту адрес DS1307 і MPU-6050?",
+   "back": "Сканер перевіряє лише, що хтось відповів ACK. Двоє на 0x68 відповідають одночасно, і це виглядає як одна адреса; дані ж будуть змішані.",
+   "tags": [
+    "scanner"
+   ],
+   "fact": "4-2-mpu6050-addr",
+   "ref": "lessons/4-2/#mistakes"
+  },
+  {
+   "id": "4-2-021",
+   "type": "why",
+   "front": "Чому модуль Tiny RTC живимо від 5 В, а підтяжки шини — до 3,3 В?",
+   "back": "DS1307 працює лише від 4,5–5,5 В, а HIGH на вході бачить уже від 2,2 В. Виводи ESP32-S3 5 В не витримують, тож шина має бути на 3,3 В.",
+   "tags": [
+    "ds1307",
+    "levels"
+   ],
+   "fact": "4-2-ds1307-supply-speed",
+   "ref": "lessons/4-2/#circuit"
+  },
+  {
+   "id": "4-2-022",
+   "type": "debug",
+   "front": "Сканер знаходить 0x3C, а запис у дисплей за адресою з даташита дає помилку.",
+   "back": "У коді «8-бітна» адреса 0x78. Потрібна 7-бітна 0x3C.",
+   "tags": [
+    "debug",
+    "address"
+   ],
+   "fact": "4-2-ssd1306-i2c"
+  },
+  {
+   "id": "4-2-023",
+   "type": "debug",
+   "front": "Усі байти плану SSD1306 отримують ACK, але екран темний. Control byte 0x00 є.",
+   "back": "Не ввімкнено помножувач напруги: бракує 8D 14 перед AF.",
+   "tags": [
+    "debug",
+    "ssd1306"
+   ],
+   "fact": "4-2-ssd1306-chargepump"
+  },
+  {
+   "id": "4-2-024",
+   "type": "cloze",
+   "text": "Транзакція I²C: {{c1::START}}, адреса + {{c2::R/W}}, {{c3::ACK}}, байти даних, {{c4::STOP}}.",
+   "extra": "Кожен байт — 9 тактів SCL.",
+   "tags": [
+    "frame"
+   ],
+   "fact": "4-2-i2c-address-rw"
+  },
+  {
+   "id": "4-2-025",
+   "type": "cloze",
+   "text": "Час наростання фронту I²C: t_r = {{c1::0,8473}} · R · C; межа {{c2::300 нс}} на 400 кГц.",
+   "extra": "Між 30 % і 70 % живлення.",
+   "tags": [
+    "pullup"
+   ],
+   "fact": "4-2-i2c-rp-formula"
+  }
+ ]
+}

@@ -1,0 +1,1265 @@
+<!doctype html>
+<html lang="uk">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Урок 4.4 · SPI: швидка шина для дисплеїв, датчиків і карт пам'яті</title>
+<meta name="description" content="SPI на ESP32-S3: чотири лінії MOSI, MISO, SCLK і CS, повнодуплексний обмін через регістри зсуву, режими CPOL/CPHA 0–3, виводи SPI2 (FSPI) через IO_MUX, ціна транзакції в драйвері spi_master, STM32F411 Black Pill як ведений і домашнє завдання: BME280 по SPI на екрані годинника з уроку 4.3.">
+<link rel="icon" href="../../favicon.svg" type="image/svg+xml">
+<link rel="icon" href="../../favicon-32.png" sizes="32x32" type="image/png">
+<link rel="apple-touch-icon" href="../../apple-touch-icon.png">
+<link rel="manifest" href="../../manifest.webmanifest">
+<meta name="theme-color" content="#f4f0e8">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Literata:opsz,wght@7..72,600..750&family=Onest:wght@400..700&family=JetBrains+Mono:wght@400..700&display=swap">
+<link rel="stylesheet" href="../../assets/study.css">
+<link rel="stylesheet" href="../../site-nav.css">
+<script src="../../site-theme.js"></script>
+<style>
+/* Page widgets only; colours come from study.css tokens. */
+.svg-t { fill: var(--ink); font: 500 13px var(--f-body); }
+.svg-m { fill: var(--muted); font: 500 13px var(--f-mono); }
+.svg-b { fill: var(--ink); font: 600 14px var(--f-body); }
+#why figure .svg-t, #why figure .svg-m { font-size: 15px; }
+.cnt { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin: 10px 0 0; }
+@media (min-width: 640px) { .cnt { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+.cnt div { border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; background: var(--panel); min-width: 0; }
+.cnt span { display: block; font-size: 13px; color: var(--muted); line-height: 1.3; }
+.cnt b { font: 600 19px var(--f-mono); overflow-wrap: anywhere; }
+.cnt .ok b { color: var(--ok); } .cnt .bad b { color: var(--bad); }
+pre.code { font-size: 13px; }
+.seg { display: inline-flex; flex-wrap: wrap; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+.seg button { min-height: 42px; padding: 8px 12px; border: 0; background: var(--panel); color: var(--ink); font: 600 15px var(--f-mono); cursor: pointer; }
+.seg button + button { border-left: 1px solid var(--line); }
+.seg button[aria-pressed="true"] { background: var(--accent); color: var(--accent-ink); }
+.seg-row { display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: center; margin: 0 0 10px; }
+.seg-row > span { font-size: 14px; color: var(--muted); }
+.fixlist li { margin: 6px 0; }
+.tbl-modes td, .tbl-modes th { padding: 6px 8px; border-bottom: 1px solid var(--line); text-align: left; vertical-align: top; }
+.tbl-modes { border-collapse: collapse; width: 100%; font-size: 15px; }
+.tbl-wrap { overflow-x: auto; }
+.tbl-modes code { white-space: nowrap; }
+.tbl-modes td.n { font-family: var(--f-mono); white-space: nowrap; }
+.calc { display: grid; gap: 10px 14px; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); align-items: end; margin: 8px 0; }
+.calc label { display: grid; gap: 4px; font-size: 14px; color: var(--muted); }
+.calc input, .calc select { min-height: 42px; padding: 6px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); color: var(--ink); font: 500 16px var(--f-mono); width: 100%; box-sizing: border-box; }
+.calc-out { margin: 6px 0 0; font-size: 15px; }
+.calc-out b.ok, .lab-note b.ok { color: var(--ok); } .calc-out b.bad, .lab-note b.bad { color: var(--bad); }
+.wsvg { display: block; width: 100%; height: auto; border: 1px solid var(--line); border-radius: 10px; background: var(--panel); }
+.bitrow { display: flex; flex-wrap: wrap; gap: 4px; margin: 8px 0 0; font: 600 14px var(--f-mono); align-items: center; }
+.bitrow > b { font: 600 13px var(--f-body); color: var(--muted); min-width: 9.5em; }
+.bitrow span { display: inline-grid; place-items: center; min-width: 30px; padding: 4px 6px; border: 1px solid var(--line); border-radius: 6px; background: var(--panel); }
+.bitrow span small { display: block; font: 500 11px var(--f-mono); color: var(--muted); }
+.bitrow .ok { border-color: var(--ok); }
+.bitrow .err { background: color-mix(in srgb, var(--bad) 16%, var(--panel)); border-color: var(--bad); }
+.bitrow .race { background: color-mix(in srgb, var(--accent) 18%, var(--panel)); border-color: var(--accent); }
+
+/* ---------- full-duplex exchange (shift registers) ---------- */
+.xreg-wrap { display: grid; gap: 6px; margin: 8px 0 0; }
+.xreg-h { font: 600 13px var(--f-body); color: var(--muted); margin: 4px 0 0; }
+.xreg { display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); gap: 4px; max-width: 460px; }
+.xreg span { display: grid; place-items: center; min-height: 40px; border: 2px solid var(--line); border-radius: 6px; font: 700 17px var(--f-mono); background: var(--panel); }
+.xreg span.m { border-color: var(--nsig2); background: color-mix(in srgb, var(--nsig2) 14%, var(--panel)); }
+.xreg span.s { border-color: var(--nsig3); background: color-mix(in srgb, var(--nsig3) 14%, var(--panel)); }
+.xreg span.u { color: var(--muted); border-style: dashed; }
+.xwire { font: 500 13px var(--f-mono); color: var(--muted); margin: 0; }
+.ulog { margin: 10px 0 0; min-height: 110px; max-height: 190px; overflow: auto; padding: 8px 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--sunk); color: var(--ink); font: 13px/1.5 var(--f-mono); white-space: pre-wrap; }
+.btn-row { display: flex; flex-wrap: wrap; gap: 8px 10px; align-items: center; margin: 10px 0 0; }
+
+/* ---------- «Знайди несправність» code panel (same as 4.1) ---------- */
+.hk-code { margin-top: 8px; border: 1px solid var(--line); border-radius: 8px; background: var(--sunk); overflow: hidden; }
+.hk-h { padding: 5px 12px; border-bottom: 1px solid var(--line); font: 600 13px var(--f-mono); color: var(--muted); }
+.hk-code pre { margin: 0; padding: 8px 0; border: 0; border-radius: 0; background: none; box-shadow: none; max-width: none; color: var(--ink); font: 14px/1.55 var(--f-mono); font-variant-ligatures: none; overflow-x: auto; }
+.hk-l { display: block; padding: 0 12px; border-left: 3px solid transparent; white-space: pre; }
+.hn-stage .hk-l[data-hunt] { border-left-color: var(--line-strong); }
+.hn-stage .hk-l[data-hunt]:hover, .hn-stage .hk-l[data-hunt]:focus-visible { filter: none; background: color-mix(in srgb, var(--focus, var(--accent)) 12%, transparent); }
+.hn-stage .hk-l.hn-hit { filter: none; border-left-color: var(--bad); background: color-mix(in srgb, var(--bad) 14%, transparent); }
+.hn-stage .hk-l.hn-found { filter: none; border-left-color: var(--ok); background: color-mix(in srgb, var(--ok) 16%, transparent); }
+</style>
+</head>
+<body data-lesson="4-4">
+<nav class="site-nav" aria-label="Навігація сайтом" data-page="lesson:4-4">
+  <a class="sn-home" href="../../"><img src="../../favicon.svg" alt="">← Карта курсу</a>
+</nav>
+<main class="hub">
+
+  <!-- ============================================================ 00 header -->
+  <header id="top">
+    <p class="eyebrow">Модуль 4 · Урок 4.4 · пн 14.12</p>
+    <h1>SPI: швидка шина <span>для дисплеїв, датчиків і карт пам'яті</span></h1>
+    <p class="lead">Чотири дроти, тактовий сигнал від ведучого і жодних адрес. Розберемося, чому в SPI кожен такт — це обмін, а не передача, навіщо «порожні» байти при читанні, що таке режими CPOL/CPHA і яке сміття виходить, коли вони не збігаються. Подивимося, які виводи SPI має саме ESP32-S3 і скільки насправді коштує одна транзакція. У домашньому завданні BME280 по SPI додає температуру, вологість і тиск на екран годинника з уроку 4.3.</p>
+    <ul class="chips" aria-label="Про урок">
+      <li><span class="chip"><span class="k">≈</span> 35 хв читання</span></li>
+      <li><a class="chip" href="#lab">Потрібно: ESP32-S3, модуль BME280 із 6 виводами, стенд годинника з ДЗ 4.3</a></li>
+      <li><a class="chip" href="../4-3/">Спершу: урок 4.3 · регістри I²C</a></li>
+      <li><a class="chip" href="../4-1/">Урок 4.1 · UART</a></li>
+    </ul>
+    <div class="actions">
+      <a class="btn primary" href="#check">Я це знаю → до самоперевірки</a>
+    </div>
+  </header>
+
+  <!-- ============================================================ lab: SPI mode explorer (not a section.hs: the TOC skips it) -->
+  <section class="lab wide" id="modes" aria-labelledby="modes-h">
+    <header class="lab-head"><h2 id="modes-h">Лабораторія · режими SPI на дроті</h2><p>Виберіть режим ведучого (ESP32-S3) і веденого (датчика) та байти, якими вони обмінюються. Подивіться, на якому фронті SCLK кожна сторона читає, коли міняє дані і що прочитає кожна, якщо режими не збігаються.</p></header>
+    <div class="lab-stage">
+      <svg id="md-svg" class="wsvg" viewBox="0 0 720 300" role="img" aria-label="Часова діаграма одного байта SPI: рядки CS, SCLK, MOSI і MISO. На MOSI кружечками позначено моменти, коли ведений читає біт, на MISO — коли читає ведучий. Зелений кружечок — біт прочитано правильно, червоний — не той біт, жовтий — дані міняються саме в мить читання."></svg>
+      <div class="bitrow" id="md-bs" aria-live="polite"></div>
+      <div class="bitrow" id="md-bm" aria-live="polite"></div>
+    </div>
+    <div class="lab-ctl">
+      <div class="seg" role="group" aria-label="Режим ведучого" id="md-m">
+        <button type="button" data-v="0" aria-pressed="true">ведучий 0</button>
+        <button type="button" data-v="1" aria-pressed="false">1</button>
+        <button type="button" data-v="2" aria-pressed="false">2</button>
+        <button type="button" data-v="3" aria-pressed="false">3</button>
+      </div>
+      <div class="seg" role="group" aria-label="Режим веденого" id="md-s">
+        <button type="button" data-v="0" aria-pressed="true">ведений 0</button>
+        <button type="button" data-v="1" aria-pressed="false">1</button>
+        <button type="button" data-v="2" aria-pressed="false">2</button>
+        <button type="button" data-v="3" aria-pressed="false">3</button>
+      </div>
+      <div class="seg" role="group" aria-label="Байт ведучого на MOSI" id="md-tx">
+        <button type="button" data-v="208" aria-pressed="true">MOSI 0xD0</button>
+        <button type="button" data-v="165" aria-pressed="false">0xA5</button>
+        <button type="button" data-v="0" aria-pressed="false">0x00</button>
+      </div>
+      <div class="seg" role="group" aria-label="Байт веденого на MISO" id="md-rx">
+        <button type="button" data-v="96" aria-pressed="true">MISO 0x60</button>
+        <button type="button" data-v="90" aria-pressed="false">0x5A</button>
+        <button type="button" data-v="255" aria-pressed="false">0xFF</button>
+      </div>
+    </div>
+    <div class="lab-read">
+      <div><b>Ведучий</b><output id="md-mm">—</output></div>
+      <div><b>Ведений</b><output id="md-sm">—</output></div>
+      <div><b>Ведений прочитав</b><output id="md-sr">—</output></div>
+      <div><b>Ведучий прочитав</b><output id="md-mr">—</output></div>
+    </div>
+    <p class="lab-note" id="md-note" aria-live="polite"></p>
+    <p class="lab-note"><b>Це модель, а не запис аналізатора.</b> Кожна сторона читає лінію на «своєму» фронті і виставляє новий біт на протилежному; при CPHA&nbsp;=&nbsp;0 перший біт з'являється одразу після спаду CS<sup class="cite" data-fact="4-4-spi-cpol-cpha"></sup>. Коли читання і зміна припадають на один фронт, результат вирішують наносекунди затримок, тож справжня плата може прочитати будь-який із двох показаних варіантів. BME280 сам підлаштовується під режим 0 чи 3 за рівнем SCK у мить спаду CS<sup class="cite" data-fact="4-4-bme280-spi"></sup>; тут ведений режим не змінює.</p>
+    <div class="missions" id="md-ms"></div>
+  </section>
+
+  <!-- ============================================================ 01 why -->
+  <section class="hs" id="why">
+    <h2><span class="n">01</span> Навіщо це</h2>
+    <p>I²C з уроків 4.2–4.3 економить дроти: два на всю шину, адреси й підтвердження. За це платимо швидкістю — сотні кілогерц — і тим, що фронт піднімає резистор підтяжки. Дисплею з тисячами пікселів, карті пам'яті чи flash цього мало. SPI робить навпаки: окремий дріт даних у кожен бік, тактовий сигнал від ведучого, свій дріт вибору (CS) для кожного пристрою, а виходи активно тягнуть лінію і вгору, і вниз. Тому SPI в ESP32-S3 працює до 80&nbsp;МГц<sup class="cite" data-fact="4-4-s3-spi-controllers"></sup>, а BME280 — до 10&nbsp;МГц<sup class="cite" data-fact="4-4-bme280-spi"></sup>, у 25 разів швидше за I²C на 400&nbsp;кГц.</p>
+    <figure>
+      <svg viewBox="0 0 360 190" role="img" aria-label="Ведучий ESP32-S3 ліворуч і два ведені праворуч. Лінії SCLK, MOSI і MISO спільні для обох ведених, а лінія CS у кожного своя: CS1 до першого, CS2 до другого.">
+        <defs><marker id="w-arr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="var(--muted)"/></marker></defs>
+        <rect x="6" y="14" width="96" height="160" rx="8" fill="var(--panel)" stroke="var(--line-strong)"/>
+        <text class="svg-b" x="54" y="36" text-anchor="middle">ESP32-S3</text>
+        <text class="svg-m" x="96" y="64" text-anchor="end">SCLK</text>
+        <text class="svg-m" x="96" y="88" text-anchor="end">MOSI</text>
+        <text class="svg-m" x="96" y="112" text-anchor="end">MISO</text>
+        <text class="svg-m" x="96" y="140" text-anchor="end">CS1</text>
+        <text class="svg-m" x="96" y="164" text-anchor="end">CS2</text>
+        <rect x="244" y="14" width="110" height="70" rx="8" fill="var(--panel)" stroke="var(--line-strong)"/>
+        <text class="svg-b" x="299" y="54" text-anchor="middle">ведений 1</text>
+        <rect x="244" y="104" width="110" height="70" rx="8" fill="var(--panel)" stroke="var(--line-strong)"/>
+        <text class="svg-b" x="299" y="144" text-anchor="middle">ведений 2</text>
+        <path d="M102 60H170V30H240M170 60V120H240" fill="none" stroke="var(--nsig)" stroke-width="2.5"/>
+        <path d="M102 84H184V44H240M184 84V134H240" fill="none" stroke="var(--nsig2)" stroke-width="2.5"/>
+        <path d="M240 58H198V108" fill="none" stroke="var(--nsig3)" stroke-width="2.5"/>
+        <path d="M240 148H198V108H108" fill="none" stroke="var(--nsig3)" stroke-width="2.5" marker-end="url(#w-arr)"/>
+        <path d="M102 136H150V72H240" fill="none" stroke="var(--teach)" stroke-width="2.5" stroke-dasharray="6 4"/>
+        <path d="M102 160H240" fill="none" stroke="var(--teach)" stroke-width="2.5" stroke-dasharray="6 4"/>
+      </svg>
+      <figcaption>Спільні SCLK, MOSI і MISO, а CS — свій для кожного веденого. Говорить лише той, чий CS опущено.</figcaption>
+    </figure>
+  </section>
+
+  <!-- ============================================================ 02 goals -->
+  <section class="hs" id="goals">
+    <h2><span class="n">02</span> Після уроку ви зможете</h2>
+    <ul>
+      <li><b>назвати</b> чотири лінії SPI, хто ними керує і як вони підписані на модулі BME280;</li>
+      <li><b>пояснити</b>, чому SPI завжди обмінюється, а не просто передає, і навіщо при читанні шлють «порожній» байт;</li>
+      <li><b>розрізнити</b> режими 0–3 за рівнем SCLK у спокої та фронтом читання й показати, що виходить, коли режими різні;</li>
+      <li><b>вибрати</b> виводи SPI2 ESP32-S3 через IO_MUX так, щоб вони не зачепили I²C годинника;</li>
+      <li><b>оцінити</b> тривалість транзакції: скільки займає сам обмін на дроті, а скільки — драйвер;</li>
+      <li><b>прочитати</b> ідентифікатор BME280 однією транзакцією й додати T, RH і P на екран годинника з логом через ESP_LOGx.</li>
+    </ul>
+  </section>
+
+  <!-- ============================================================ «Коротко» -->
+  <aside class="tldr" aria-labelledby="tldr-h">
+    <h2 class="tldr-h" id="tldr-h">Коротко</h2>
+    <p class="tldr-time">≈ 10 хв основне · віджети й практика — ще ≈ 40 хв</p>
+    <ol>
+      <li>SCLK і MOSI веде ведучий, MISO — вибраний ведений, CS (активний LOW) — свій для кожного веденого. <a href="#ideas">→ 04</a></li>
+      <li>Кожен такт — обмін: біт іде на MOSI і одночасно приходить біт з MISO. Щоб отримати байт, треба відправити байт, хоч і порожній. <a href="#ideas">→ 04</a></li>
+      <li>Ідентифікатор BME280: CS↓, 0xD0, 0x00, CS↑ — другий прийнятий байт дорівнює 0x60. CS не піднімається між байтами. <a href="#poe">→ 05</a></li>
+      <li>Mode 0: SCLK у спокої LOW, читання на ↑, зміна на ↓. Режими ведучого й веденого мусять збігатися, інакше біти зсуваються. <a href="#modes">→ лабораторія</a></li>
+      <li>ESP32-S3: SPI2 (FSPI) через IO_MUX — GPIO12 SCLK, 11 MOSI, 13 MISO, 10 CS. VSPI і GPIO23 — це класичний ESP32. <a href="#ideas">→ 04</a></li>
+      <li>Транзакція драйвера коштує ≈9–26&nbsp;мкс сама по собі; для кількох байтів це більше, ніж обмін на дроті. <a href="#poe">→ 05</a></li>
+    </ol>
+  </aside>
+
+  <!-- ============================================================ 03 warm-up -->
+  <section class="hs" id="warmup">
+    <h2><span class="n">03</span> Розминка: згадаймо</h2>
+    <div class="quiz" data-mode="warmup" data-from="auto" data-n="3"></div>
+  </section>
+
+  <!-- ============================================================ 04 ideas -->
+  <section class="hs" id="ideas">
+    <h2><span class="n">04</span> Головні ідеї</h2>
+
+    <article class="idea">
+      <h3>Чотири лінії і хто ними керує</h3>
+      <ul>
+        <li><b>SCLK</b> (serial clock) — такт. Його завжди генерує ведучий (master): немає такту — немає обміну.</li>
+        <li><b>MOSI</b> (master out, slave in) — дані від ведучого до веденого. На модулях BME280 цей вивід підписано <b>SDA</b> або SDI.</li>
+        <li><b>MISO</b> (master in, slave out) — дані від веденого до ведучого. На BME280 — <b>SDO</b>.</li>
+        <li><b>CS</b> (chip select, також SS, NSS, CSB) — вибір пристрою, активний низьким рівнем. Поки CS у HIGH, ведений ігнорує такти, а його MISO в третьому стані<sup class="cite" data-fact="4-4-bme280-spi"></sup>.</li>
+      </ul>
+      <p>На відміну від UART, тут дроти <b>не перехрещуються</b>: MOSI ведучого йде на MOSI (SDI) веденого. Назви дано з погляду шини, а не плати. Адрес немає: пристрій вибирають дротом CS. Тому кожен новий ведений коштує ще один вивід — або їх ставлять ланцюжком, якщо мікросхеми це вміють<sup class="cite" data-fact="4-4-hc595-cascade"></sup>.</p>
+      <div class="panel">
+        <div class="ph"><h3>Планувальник шини</h3><span class="small">ESP32-S3 SPI2, кілька ведених</span></div>
+        <div class="pb">
+          <div class="seg-row"><span>Ведених:</span>
+            <div class="seg" role="group" aria-label="Кількість ведених" id="bp-n">
+              <button type="button" data-v="1" aria-pressed="false">1</button>
+              <button type="button" data-v="2" aria-pressed="true">2</button>
+              <button type="button" data-v="3" aria-pressed="false">3</button>
+              <button type="button" data-v="4" aria-pressed="false">4</button>
+            </div>
+            <span>Як з'єднати:</span>
+            <div class="seg" role="group" aria-label="Топологія" id="bp-t">
+              <button type="button" data-v="cs" aria-pressed="true">окремі CS</button>
+              <button type="button" data-v="chain" aria-pressed="false">ланцюжок</button>
+            </div>
+          </div>
+          <svg id="bp-svg" class="wsvg" viewBox="0 0 720 300" role="img" aria-label="Схема шини: ESP32-S3 ліворуч, ведені праворуч, лінії SCLK, MOSI, MISO і CS між ними."></svg>
+          <div class="cnt" aria-live="polite">
+            <div><span>Сигнальних дротів</span><b id="bp-w">–</b></div>
+            <div><span>Виводи ESP32-S3</span><b id="bp-p" style="font-size:14px">–</b></div>
+            <div><span>Транзакцій на оновлення всіх</span><b id="bp-tr">–</b></div>
+            <div><span>Тактів SCLK (по байту кожному)</span><b id="bp-c">–</b></div>
+          </div>
+          <p class="calc-out" id="bp-out" aria-live="polite"></p>
+        </div>
+      </div>
+      <p class="key"><b>Головне</b>SCLK і MOSI — від ведучого, MISO — від вибраного веденого, CS — свій для кожного. Дроти не перехрещуються.</p>
+    </article>
+
+    <article class="idea">
+      <h3>Обмін, а не передача</h3>
+      <p>Усередині і ведучого, і веденого стоїть 8-бітний регістр зсуву. Разом вони утворюють кільце: на кожен такт ведучий виштовхує старший біт на MOSI, а ведений — свій старший біт на MISO, і кожен вбирає біт іншого. Через 8 тактів регістри помінялися вмістом<sup class="cite" data-fact="4-4-spi-full-duplex"></sup>. Отже SPI завжди повнодуплексний: передати байт без прийому неможливо, і прийняти — теж.</p>
+      <p>Звідси протокол читання регістра BME280<sup class="cite" data-fact="4-4-bme280-spi-rw"></sup>:</p>
+      <ol>
+        <li>CS↓ — транзакція почалась.</li>
+        <li>Ведучий шле <b>керуючий байт</b>: адреса регістра з бітом 7 = 1 (читання). Для 0xD0 це просто 0xD0. Байт, що прийшов у цей час з MISO, нічого не означає — ведений ще не знає, що його питають.</li>
+        <li>Ведучий шле <b>порожній байт</b> 0x00 лише заради 8 тактів. Тепер з MISO приходить вміст регістра — <b>0x60</b> для BME280<sup class="cite" data-fact="4-4-bme280-chip-id"></sup>. Ще порожні байти — ще регістри: адреса збільшується сама.</li>
+        <li>CS↑ — кінець. Наступний байт після нового CS↓ ведений знову сприйме як керуючий.</li>
+      </ol>
+      <p>Для запису біт 7 скидають: регістр 0xF4 пишуть керуючим байтом 0x74, за ним — значення<sup class="cite" data-fact="4-4-bme280-spi-rw"></sup>. Як обмін іде біт за бітом і що буде, якщо CS піднімається між байтами, — у розділі 05.</p>
+      <p class="key"><b>Головне</b>Щоб отримати N байтів, ведучий мусить відправити N байтів. Уся операція — одна транзакція з CS у LOW від першого до останнього байта.</p>
+    </article>
+
+    <article class="idea">
+      <h3>Режими CPOL і CPHA</h3>
+      <p>Дві сторони мають домовитися, на якому фронті SCLK читати біт і на якому міняти. Це задають два біти. <b>CPOL</b> — рівень SCLK у спокої: 0 — LOW, 1 — HIGH. <b>CPHA</b> — на якому фронті читають: 0 — на першому після спаду CS, 1 — на другому<sup class="cite" data-fact="4-4-spi-cpol-cpha"></sup>. Міняють дані завжди на протилежному фронті, тож лінія стоїть спокійно в мить читання. Пара (CPOL, CPHA) і є номер режиму<sup class="cite" data-fact="4-4-idf-spi-mode-field"></sup>:</p>
+      <div class="tbl-wrap"><table class="tbl-modes">
+        <thead><tr><th>Режим</th><th>CPOL, CPHA</th><th>SCLK у спокої</th><th>Читають</th><th>Міняють</th></tr></thead>
+        <tbody>
+          <tr><td class="n">0</td><td class="n">0, 0</td><td>LOW</td><td>↑ наростаючий</td><td>↓ спадний (перший біт — одразу після CS↓)</td></tr>
+          <tr><td class="n">1</td><td class="n">0, 1</td><td>LOW</td><td>↓ спадний</td><td>↑ наростаючий</td></tr>
+          <tr><td class="n">2</td><td class="n">1, 0</td><td>HIGH</td><td>↓ спадний</td><td>↑ наростаючий (перший біт — одразу після CS↓)</td></tr>
+          <tr><td class="n">3</td><td class="n">1, 1</td><td>HIGH</td><td>↑ наростаючий</td><td>↓ спадний</td></tr>
+        </tbody>
+      </table></div>
+      <p>BME280 працює в режимах 0 і 3: в обох він читає SDI на наростаючому фронті і змінює SDO на спадному, а який із двох, визначає сам за рівнем SCK у мить спаду CS<sup class="cite" data-fact="4-4-bme280-spi"></sup>. Беремо Mode 0 — це <code>.mode = 0</code> у драйвері ESP-IDF.</p>
+      <p>У текстовій діаграмі LMS для Mode 0 написано, що MOSI «виставляється на LOW→HIGH, читається на HIGH→LOW». Навпаки: у Mode 0 обидві сторони читають на наростаючому фронті, а новий біт виставляють на спадному<sup class="cite" data-fact="lms-err-4-4-mode0-edges"></sup>. Перевірте в лабораторії вгорі.</p>
+      <p class="key"><b>Головне</b>Режим — це не швидкість, а домовленість про фронти. Ведучий і ведений мусять мати однаковий режим<sup class="cite" data-fact="4-4-spi-cpol-cpha"></sup>.</p>
+    </article>
+
+    <article class="idea">
+      <h3>SPI в ESP32-S3: SPI2, IO_MUX і матриця GPIO</h3>
+      <p>У ESP32-S3 чотири контролери SPI. SPI0 і SPI1 зайняті flash і PSRAM (GPIO26–32, на N16R8 ще 33–37)<sup class="cite" data-fact="s3-flash-pins"></sup><sup class="cite" data-fact="s3-octal-pins"></sup>, для своїх пристроїв лишаються <b>SPI2</b> і <b>SPI3</b>. Обидва як ведучі працюють до 80&nbsp;МГц<sup class="cite" data-fact="4-4-s3-spi-controllers"></sup>. В ESP-IDF це <code>SPI2_HOST</code> і <code>SPI3_HOST</code>; у даташиті сигнали SPI2 звуться FSPI.</p>
+      <p>Сигнал можна вивести на вивід двома шляхами. <b>IO_MUX</b> — прямий дріт від контролера до кількох фіксованих виводів. <b>Матриця GPIO</b> — комутатор, що виведе сигнал на майже будь-який GPIO<sup class="cite" data-fact="s3-gpio-matrix"></sup>, але додає затримку. Фіксовані виводи має лише SPI2<sup class="cite" data-fact="4-4-s3-spi2-iomux-pins"></sup>:</p>
+      <div class="tbl-wrap"><table class="tbl-modes">
+        <thead><tr><th>Сигнал SPI2</th><th>Назва в даташиті</th><th>GPIO</th><th>Що ще на цьому виводі в курсі</th></tr></thead>
+        <tbody>
+          <tr><td>SCLK</td><td class="n">FSPICLK</td><td class="n">12</td><td>вільний</td></tr>
+          <tr><td>MOSI</td><td class="n">FSPID</td><td class="n">11</td><td>вільний</td></tr>
+          <tr><td>MISO</td><td class="n">FSPIQ</td><td class="n">13</td><td>вільний<sup class="cite" data-fact="wroom-gpio13-14-free"></sup></td></tr>
+          <tr><td>CS0</td><td class="n">FSPICS0</td><td class="n">10</td><td>вільний</td></tr>
+          <tr><td>WP (лише Quad)</td><td class="n">FSPIWP</td><td class="n">14</td><td>не потрібен: <code>quadwp_io_num = -1</code></td></tr>
+          <tr><td>HD (лише Quad)</td><td class="n">FSPIHD</td><td class="n">9</td><td><b>SCL шини I²C</b> з уроків 4.2–4.3<sup class="cite" data-fact="core-s3-i2c-default-pins"></sup>: <code>quadhd_io_num = -1</code></td></tr>
+        </tbody>
+      </table></div>
+      <p>Тобто GPIO10–13 не чіпають ні I²C (GPIO8/9), ні світлодіод GPIO15, ні кнопку GPIO21, ні UART GPIO17/18. Єдина пастка — GPIO9: він FSPIHD, але в звичайному чотирипровідному SPI цей сигнал не використовується, і в конфігурації шини його ставлять −1.</p>
+      <p>LMS дає «типові піни VSPI: SCLK 18, MISO 19, MOSI 23, CS 5». Це класичний ESP32: назв HSPI і VSPI в ESP32-S3 немає, а GPIO23 не існує взагалі<sup class="cite" data-fact="lms-err-4-4-vspi-pins"></sup>. «До 100&nbsp;МГц» теж ні: 80&nbsp;МГц як ведучий<sup class="cite" data-fact="lms-err-4-4-spi-100mhz"></sup>. Цифра «SPI3 через матрицю ≈26&nbsp;МГц» — теж із класичного ESP32. Для S3 ESP-IDF пише, що до 40&nbsp;МГц матриця GPIO поводиться так само, як IO_MUX<sup class="cite" data-fact="4-4-idf-gpio-matrix-40mhz"></sup><sup class="cite" data-fact="lms-err-4-4-matrix-26mhz"></sup>. Для BME280 на 1–10&nbsp;МГц підійде будь-який вільний вивід; IO_MUX знадобиться для дисплея на 40–80&nbsp;МГц.</p>
+      <p>Драйвер <code>spi_master</code> пропонує два види транзакцій. <b>Через переривання</b> (<code>spi_device_transmit</code>): задача засинає, поки йде обмін, але черга й перемикання контексту коштують часу. <b>Опитування</b> (<code>spi_device_polling_transmit</code>): процесор чекає в циклі, зате транзакція коротша. ESP-IDF дає порядок: ≈24–26&nbsp;мкс через переривання проти ≈9–11&nbsp;мкс опитуванням, на транзакцію з одним байтом<sup class="cite" data-fact="4-4-idf-trans-duration"></sup>. DMA потрібен для довгих передач (кадр дисплея): буфер тоді має лежати у внутрішній RAM і бути вирівняним на 4 байти<sup class="cite" data-fact="4-4-idf-dma-buffers"></sup>. «Максимум 4092 байти» з LMS — це лише значення <code>max_transfer_sz</code> за замовчуванням<sup class="cite" data-fact="lms-err-4-4-dma-4092"></sup>.</p>
+      <p class="key"><b>Головне</b>На ESP32-S3: <code>SPI2_HOST</code>, SCLK&nbsp;12, MOSI&nbsp;11, MISO&nbsp;13, CS&nbsp;10, WP і HD = −1. Для коротких читань датчика беріть транзакцію опитуванням.</p>
+    </article>
+
+    <details class="more">
+      <summary>Детальніше: STM32F411 Black Pill як ведений SPI</summary>
+      <p>LMS показує ведений на STM32F4 Discovery. У Black Pill той самий SPI1 на тих самих виводах: <b>PA4 — NSS</b>, <b>PA5 — SCK</b>, <b>PA6 — MISO</b>, <b>PA7 — MOSI</b>, альтернативна функція AF5<sup class="cite" data-fact="4-4-f411-spi1-pins"></sup>. З'єднання з ESP32-S3: GPIO12 → PA5, GPIO11 → PA7, GPIO13 ← PA6, GPIO10 → PA4 і спільна GND (як в уроці 4.1, лінії 3V3 не з'єднуємо).</p>
+      <p>LMS налаштовує виводи як «SCLK — AF input pull-down, MOSI — AF input pull-down, MISO — AF output push-pull, CS — AF input pull-down». У режимі альтернативної функції вхід чи вихід вирішує сама периферія, а не GPIO<sup class="cite" data-fact="4-4-f4-gpio-af"></sup>: у HAL усі чотири — <code>GPIO_MODE_AF_PP</code> з <code>GPIO_AF5_SPI1</code>, і SPI1 у режимі веденого сам робить MOSI входом, а MISO виходом<sup class="cite" data-fact="4-4-f411-spi-slave"></sup>. Вибір лишається лише в підтяжці. NSS ведений вважає вибраним, поки там LOW<sup class="cite" data-fact="4-4-f411-spi-slave"></sup>, тому підтяжка NSS — <b>вгору</b>: з підтяжкою вниз від'єднаний ведучий означатиме «вибрано», і ведений ловитиме шум на SCK як такти<sup class="cite" data-fact="lms-err-4-4-stm32-pins"></sup>. SCK для Mode 0 можна підтягнути вниз (його рівень спокою), MOSI — без підтяжки або вниз.</p>
+<pre class="code"><code>/* HAL_SPI_MspInit: SPI1 ведений на PA4–PA7 (Black Pill) */
+GPIO_InitStruct.Pin = GPIO_PIN_5 | GPIO_PIN_6 | GPIO_PIN_7;   // SCK, MISO, MOSI
+GPIO_InitStruct.Mode = GPIO_MODE_AF_PP;                       // напрямок вибирає SPI1
+GPIO_InitStruct.Pull = GPIO_NOPULL;
+GPIO_InitStruct.Speed = GPIO_SPEED_FREQ_VERY_HIGH;
+GPIO_InitStruct.Alternate = GPIO_AF5_SPI1;
+HAL_GPIO_Init(GPIOA, &amp;GPIO_InitStruct);
+GPIO_InitStruct.Pin = GPIO_PIN_4;                             // NSS
+GPIO_InitStruct.Pull = GPIO_PULLUP;                           // без ведучого — «не вибрано»
+HAL_GPIO_Init(GPIOA, &amp;GPIO_InitStruct);
+
+/* MX_SPI1_Init: режим і формат такі самі, як у ведучого */
+hspi1.Init.Mode = SPI_MODE_SLAVE;
+hspi1.Init.Direction = SPI_DIRECTION_2LINES;
+hspi1.Init.DataSize = SPI_DATASIZE_8BIT;
+hspi1.Init.CLKPolarity = SPI_POLARITY_LOW;    // CPOL = 0
+hspi1.Init.CLKPhase = SPI_PHASE_1EDGE;        // CPHA = 0 → Mode 0
+hspi1.Init.NSS = SPI_NSS_HARD_INPUT;          // апаратний NSS на PA4
+hspi1.Init.FirstBit = SPI_FIRSTBIT_MSB;</code></pre>
+      <p class="small">Дільник швидкості в режимі веденого не діє: такт задає ведучий, але не швидше за f<sub>PCLK</sub>/2<sup class="cite" data-fact="4-4-f411-spi-slave"></sup>. PA4–PA7 у F411 — FT-виводи, як PA2/PA3 з уроку 4.1<sup class="cite" data-fact="4-1-f411-ft-pins"></sup>. Ведений не може «заговорити» першим: відповідь треба покласти в регістр даних до того, як ведучий почне такти.</p>
+    </details>
+
+    <details class="more">
+      <summary>Детальніше: SPI, I²C і UART поруч (і що не так у таблиці LMS)</summary>
+      <div class="tbl-wrap"><table class="tbl-modes">
+        <thead><tr><th></th><th>SPI</th><th>I²C</th><th>UART</th></tr></thead>
+        <tbody>
+          <tr><th>Лінії</th><td>SCLK, MOSI, MISO + CS на кожного</td><td>SDA, SCL з підтяжками</td><td>TX, RX, GND</td></tr>
+          <tr><th>Такт</th><td>від ведучого</td><td>від ведучого</td><td>немає, швидкість домовлена</td></tr>
+          <tr><th>Напрямок</th><td>повний дуплекс</td><td>напівдуплекс</td><td>повний дуплекс</td></tr>
+          <tr><th>Вибір пристрою</th><td>дріт CS</td><td>7-бітна адреса: 112 звичайних</td><td>немає: дві рівноправні сторони</td></tr>
+          <tr><th>Типова швидкість</th><td>1–80&nbsp;МГц на ESP32-S3</td><td>100 / 400&nbsp;кГц</td><td>9600 – 115&nbsp;200 бод і вище</td></tr>
+          <tr><th>Відстань</th><td>в межах плати, десятки сантиметрів</td><td>в межах плати: ємність лінії до 400&nbsp;пФ</td><td>в межах плати на 3,3&nbsp;В; RS-232/RS-485 — далі</td></tr>
+        </tbody>
+      </table></div>
+      <p>Чотири виправлення до таблиці LMS. «I²C до 128 пристроїв»: 7 біт дають 128 адрес, але 16 зарезервовано — лишається 112<sup class="cite" data-fact="4-4-i2c-reserved"></sup><sup class="cite" data-fact="lms-err-4-4-i2c-128"></sup>, а реальну межу ставить ємність. «I²C до 10&nbsp;м завдяки open-drain»: якраз через open-drain фронт піднімає резистор, і ємність лінії, не більша за 400&nbsp;пФ, його затягує; для довгих ліній знижують частоту або ставлять буфери<sup class="cite" data-fact="4-4-i2c-400pf"></sup><sup class="cite" data-fact="lms-err-4-4-i2c-10m"></sup>. «UART до 15&nbsp;м»: це межа кабелю RS-232 з рівнями ±5…15&nbsp;В через перетворювач, а не виводів 3,3&nbsp;В<sup class="cite" data-fact="4-4-rs232-15m"></sup><sup class="cite" data-fact="lms-err-4-4-uart-15m"></sup>. «UART — Master-Slave»: у UART немає ведучого, обидві сторони передають, коли хочуть<sup class="cite" data-fact="lms-err-4-4-uart-master"></sup>. Сантиметри для SPI — оцінка, а не норма: на десятках мегагерц довгий дріт до датчика дає дзвін на фронтах, тож на макетці тримайтеся 1–10&nbsp;МГц і коротких дротів.</p>
+    </details>
+  </section>
+
+  <!-- ============================================================ 05 POE -->
+  <section class="hs" id="poe">
+    <h2><span class="n">05</span> Спрогнозуйте → перевірте → поясніть</h2>
+
+    <div class="predict" data-ok="1" data-gate="w-xc"
+         data-why="Драйвер ESP-IDF вважає транзакцією все між CS↓ і CS↑. Два виклики — дві транзакції: між ними CS піднімається, і BME280 закінчує читання. Байт 0x00 у другій транзакції він сприймає як новий керуючий байт (запис), а на MISO в цей час нічого осмисленого немає. Читати треба однією транзакцією з двох байтів.">
+      <span class="tag">Спрогнозуйте</span>
+      <p>Програма читає ідентифікатор BME280 двома викликами: <code>spi_device_polling_transmit()</code> з байтом 0xD0, потім ще одним — з байтом 0x00, і бере те, що прийшло в другому. Що вона отримає?</p>
+      <div class="opts">
+        <button class="opt">0x60, бо 0xD0 уже надіслано</button>
+        <button class="opt">Не 0x60: між викликами CS піднявся, і BME280 почав усе спочатку</button>
+        <button class="opt">0xD0 — ведений повертає те, що отримав</button>
+      </div>
+      <div class="fb" aria-live="polite"></div>
+    </div>
+    <div class="gated panel wide" id="w-xc">
+      <div class="ph"><h3>Два регістри зсуву: читаємо ідентифікатор</h3><span class="small">ведучий шле 0xD0, потім 0x00; ведений BME280</span></div>
+      <div class="pb">
+        <div class="seg-row"><span>CS між байтами:</span>
+          <div class="seg" role="group" aria-label="CS між байтами" id="xc-cs">
+            <button type="button" data-v="keep" aria-pressed="true">тримати LOW</button>
+            <button type="button" data-v="rel" aria-pressed="false">підняти (два виклики)</button>
+          </div>
+        </div>
+        <div class="xreg-wrap">
+          <p class="xreg-h">Ведучий ESP32-S3 · старший біт ліворуч іде на MOSI</p>
+          <div class="xreg" id="xc-m" aria-label="Регістр зсуву ведучого"></div>
+          <p class="xwire">MOSI ↓ старший біт ведучого входить справа у веденого · MISO ↑ старший біт веденого входить справа у ведучого</p>
+          <p class="xreg-h">Ведений BME280</p>
+          <div class="xreg" id="xc-s" aria-label="Регістр зсуву веденого"></div>
+        </div>
+        <div class="btn-row">
+          <button type="button" class="btn" id="xc-step">Один такт</button>
+          <button type="button" class="btn" id="xc-byte">Увесь байт</button>
+          <button type="button" class="btn ghost" id="xc-reset">Спочатку</button>
+        </div>
+        <div class="cnt" aria-live="polite">
+          <div><span>Байт</span><b id="xc-b">–</b></div>
+          <div><span>Такт</span><b id="xc-k">–</b></div>
+          <div><span>CS</span><b id="xc-csv">–</b></div>
+          <div id="xc-rc"><span>Ведучий отримав</span><b id="xc-rx">–</b></div>
+        </div>
+        <pre class="ulog" id="xc-log" aria-live="polite"></pre>
+      </div>
+    </div>
+
+    <div class="predict" data-ok="1" data-gate="w-tb"
+         data-why="На 10 МГц біт триває 0,1 мкс, і 9 байтів (керуючий + 8 даних) — це 72 такти, 7,2 мкс. Але транзакція через переривання сама по собі коштує ≈24 мкс: налаштувати регістри, поставити в чергу, розбудити задачу. Разом ≈30 мкс, і три чверті цього часу — драйвер, а не дріт.">
+      <span class="tag">Спрогнозуйте</span>
+      <p>BME280 віддає вимірювання 8 байтами підряд. Читаємо їх однією транзакцією через переривання (<code>spi_device_transmit</code>, без DMA) на 10&nbsp;МГц. Скільки це займе?</p>
+      <div class="opts">
+        <button class="opt">≈7 мкс: 72 такти по 0,1 мкс</button>
+        <button class="opt">≈30 мкс: більшу частину часу займає драйвер</button>
+        <button class="opt">≈1 мс: SPI як I²C</button>
+      </div>
+      <div class="fb" aria-live="polite"></div>
+    </div>
+    <div class="gated panel wide" id="w-tb">
+      <div class="ph"><h3>Бюджет часу транзакції</h3><span class="small">модель: накладні з довідки ESP-IDF + 8 тактів на байт</span></div>
+      <div class="pb">
+        <div class="seg-row"><span>SCLK:</span>
+          <div class="seg" role="group" aria-label="Частота SCLK" id="tb-f">
+            <button type="button" data-v="1" aria-pressed="false">1 МГц</button>
+            <button type="button" data-v="5" aria-pressed="false">5</button>
+            <button type="button" data-v="10" aria-pressed="true">10</button>
+            <button type="button" data-v="20" aria-pressed="false">20</button>
+            <button type="button" data-v="40" aria-pressed="false">40</button>
+            <button type="button" data-v="80" aria-pressed="false">80</button>
+          </div>
+        </div>
+        <div class="seg-row"><span>Транзакція:</span>
+          <div class="seg" role="group" aria-label="Вид транзакції" id="tb-m">
+            <button type="button" data-v="int_dma" aria-pressed="false">переривання + DMA</button>
+            <button type="button" data-v="int_cpu" aria-pressed="true">переривання</button>
+            <button type="button" data-v="poll_dma" aria-pressed="false">опитування + DMA</button>
+            <button type="button" data-v="poll_cpu" aria-pressed="false">опитування</button>
+          </div>
+        </div>
+        <div class="seg-row"><span>Виводи:</span>
+          <div class="seg" role="group" aria-label="Маршрут сигналів" id="tb-r">
+            <button type="button" data-v="iomux" aria-pressed="true">IO_MUX (10–13)</button>
+            <button type="button" data-v="matrix" aria-pressed="false">матриця GPIO</button>
+          </div>
+        </div>
+        <div class="calc">
+          <label>Байтів у транзакції <input type="number" id="tb-n" value="9" min="1" max="65536" inputmode="numeric"></label>
+        </div>
+        <svg id="tb-svg" class="wsvg" viewBox="0 0 720 96" role="img" aria-label="Смуга часу транзакції: ліва частина — накладні драйвера, права — обмін на дроті, у масштабі."></svg>
+        <div class="cnt" aria-live="polite">
+          <div><span>Біт</span><b id="tb-bit">–</b></div>
+          <div><span>Обмін на дроті</span><b id="tb-d">–</b></div>
+          <div><span>Накладні драйвера</span><b id="tb-o">–</b></div>
+          <div><span>Разом</span><b id="tb-t">–</b></div>
+          <div><span>Байтів за секунду</span><b id="tb-bps">–</b></div>
+          <div><span>Частка драйвера</span><b id="tb-sh">–</b></div>
+          <div><span>Ті самі байти по I²C 400&nbsp;кГц</span><b id="tb-i2c">–</b></div>
+          <div id="tb-wc"><span>Перевірка</span><b id="tb-w">–</b></div>
+        </div>
+        <p class="small" id="tb-note" aria-live="polite"></p>
+        <p class="small">Накладні — це табличні 9–26&nbsp;мкс ESP-IDF мінус 1&nbsp;мкс самого байта на 8&nbsp;МГц<sup class="cite" data-fact="4-4-idf-trans-duration"></sup>. Частоту процесора для цих вимірювань довідка не вказує, тож це порядок величини, а не обіцянка. I²C рахуємо як 9 тактів на байт плюс START, адресу, регістр, повторний START і адресу.</p>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============================================================ 06 worked → faded → independent -->
+  <section class="hs" id="example">
+    <h2><span class="n">06</span> Розбираємо приклад: скільки коштує вимірювання BME280</h2>
+    <p>Температура, тиск і вологість BME280 лежать у восьми регістрах підряд, від 0xF7 до 0xFE. Що всередині, розберемо в уроці 4.5. Тут порахуємо, що відбувається на дроті.</p>
+    <span class="tag ex-label">Розібраний приклад</span>
+    <ol class="worked">
+      <li><b>Керуючий байт:</b> <span class="formula">0xF7 | 0x80 = 0xF7</span><span class="why">чому так: біт 7 — RW, для читання 1; у 0xF7 він уже 1<sup class="cite" data-fact="4-4-bme280-spi-rw"></sup>.</span></li>
+      <li><b>Байтів на дроті:</b> <span class="formula">1 + 8 = 9 → 72 такти SCLK</span><span class="why">чому так: керуючий байт плюс 8 порожніх 0x00, на які прийдуть дані; адреса збільшується сама.</span></li>
+      <li><b>Обмін на 5 МГц:</b> <span class="formula">72 × 0,2 мкс = 14,4 мкс</span><span class="why">чому 0,2: період SCLK 1/5&nbsp;МГц.</span></li>
+      <li><b>З драйвером (опитування):</b> <span class="formula">≈ 9 + 14,4 ≈ 23 мкс</span><span class="why">чому так: транзакція опитуванням коштує ≈9–11&nbsp;мкс сама по собі<sup class="cite" data-fact="4-4-idf-trans-duration"></sup>. Раз на секунду — це 0,002&nbsp;% часу процесора.</span></li>
+    </ol>
+    <span class="tag ex-label">Доробіть самі</span>
+    <ol class="faded">
+      <li><b>Задача:</b> читаємо ідентифікатор: 0xD0 і один порожній байт, SCLK 1&nbsp;МГц.</li>
+      <li>
+        <div class="try" data-ans="16" data-tol="0.001" data-unit="тактів" data-dec="0">
+          <span class="tag">Ваша черга</span>
+          <p>Скільки тактів SCLK триває ця транзакція?</p>
+          <details><summary>Підказка</summary>Два байти по 8 біт; на кожен біт — один такт.</details>
+        </div>
+      </li>
+      <li>
+        <div class="try" data-ans="16" data-tol="0.01" data-unit="мкс" data-dec="0">
+          <span class="tag">Ваша черга</span>
+          <p>Скільки мікросекунд іде обмін на дроті (без драйвера)?</p>
+          <details><summary>Підказка</summary>Один такт на 1&nbsp;МГц — 1&nbsp;мкс.</details>
+        </div>
+      </li>
+    </ol>
+    <div class="try" data-ans="116" data-tol="0.001" data-unit="" data-dec="0">
+      <span class="tag">Самостійно</span>
+      <h4>Яким керуючим байтом записати значення в регістр 0xF4? Введіть десяткове число (0x74 = 116, 0xF4 = 244).</h4>
+      <details><summary>Підказка</summary>Для запису біт 7 скидають: 0xF4 &amp; 0x7F.</details>
+    </div>
+    <p class="note tip">Висновок: для датчика, який читаємо раз на секунду, частота SCLK майже нічого не змінює — 1&nbsp;МГц чи 10&nbsp;МГц, різниця в мікросекундах. Висока частота потрібна дисплею: кадр 320×240 у 16-бітному кольорі — це 153&nbsp;600 байтів.</p>
+  </section>
+
+  <!-- ============================================================ 07 misconceptions -->
+  <section class="hs" id="mistakes">
+    <h2><span class="n">07</span> Типові помилки</h2>
+    <div class="myths">
+      <div class="myth">
+        <p class="seems">MOSI і MISO перехрещують, як TX і RX в UART.</p>
+        <p class="truth">MOSI ведучого — на MOSI (SDI, на модулі «SDA») веденого, MISO — на MISO (SDO). Назви з погляду шини, однакові на обох кінцях.</p>
+        <p class="test">Таблиця з'єднань у розділі 08.</p>
+      </div>
+      <div class="myth">
+        <p class="seems">Регістр можна прочитати двома викликами: спершу надіслати адресу, потім окремо прийняти дані.</p>
+        <p class="truth">Кожен виклик — окрема транзакція з CS↓…CS↑<sup class="cite" data-fact="4-4-idf-transaction-cs"></sup>. Після CS↑ BME280 забуває адресу. Читайте однією транзакцією з N+1 байтів.</p>
+        <p class="test">Віджет «Два регістри зсуву» в розділі 05.</p>
+      </div>
+      <div class="myth">
+        <p class="seems">Режим SPI — це щось на кшталт швидкості, і будь-який «майже» підійде.</p>
+        <p class="truth">Режим — це фронти. Чужий режим зсуває біти на один або робить читання в мить зміни даних: виходить 0xC0 чи 0x30 замість 0x60.</p>
+        <p class="test">Лабораторія вгорі: ведучий 1, ведений 0.</p>
+      </div>
+      <div class="myth">
+        <p class="seems">SPI на ESP32 — це VSPI на GPIO18, 19, 23 і 5.</p>
+        <p class="truth">Так на класичному ESP32. На S3 — SPI2 (FSPI): GPIO12, 11, 13, 10 через IO_MUX, а GPIO23 немає<sup class="cite" data-fact="lms-err-4-4-vspi-pins"></sup>.</p>
+        <p class="test">Таблиця виводів SPI2 у розділі 04.</p>
+      </div>
+      <div class="myth">
+        <p class="seems">Вища частота SCLK — швидше читаємо датчик.</p>
+        <p class="truth">Для кількох байтів час з'їдає драйвер (≈9–26&nbsp;мкс на транзакцію)<sup class="cite" data-fact="4-4-idf-trans-duration"></sup>, а BME280 понад 10&nbsp;МГц не працює взагалі<sup class="cite" data-fact="4-4-bme280-spi"></sup>.</p>
+        <p class="test">«Бюджет часу транзакції» в розділі 05.</p>
+      </div>
+    </div>
+    <!-- «Знайди несправність»: firmware fragments, exactly one fault per case (Study.hunt, script below) -->
+    <div class="hunt" id="hunt-spi"></div>
+  </section>
+
+  <!-- ============================================================ 08 circuit -->
+  <section class="hs" id="circuit">
+    <h2><span class="n">08</span> Схема і макетка</h2>
+    <p>До стенду годинника з ДЗ 4.3 (SSD1306 і DS1307 на I²C, GPIO8 — SDA, GPIO9 — SCL) додаємо модуль BME280 із шістьма виводами. На таких модулях виводи підписано під I²C, але для SPI вони означають ось що:</p>
+    <div class="tbl-wrap"><table class="tbl-modes">
+      <thead><tr><th>Вивід модуля</th><th>Роль у SPI</th><th>ESP32-S3</th><th>Колір на схемі</th></tr></thead>
+      <tbody>
+        <tr><td class="n">VCC / VIN</td><td>живлення</td><td class="n">3V3</td><td>червоний</td></tr>
+        <tr><td class="n">GND</td><td>земля</td><td class="n">GND</td><td>чорний</td></tr>
+        <tr><td class="n">SCL</td><td>SCK — такт</td><td class="n">GPIO12</td><td>синій</td></tr>
+        <tr><td class="n">SDA</td><td>SDI — MOSI</td><td class="n">GPIO11</td><td>зелений</td></tr>
+        <tr><td class="n">SDO</td><td>MISO</td><td class="n">GPIO13</td><td>фіолетовий</td></tr>
+        <tr><td class="n">CSB</td><td>CS, активний LOW</td><td class="n">GPIO10</td><td>жовтий</td></tr>
+      </tbody>
+    </table></div>
+    <figure>
+      <svg viewBox="0 0 440 330" role="img" aria-label="Схема: ліворуч U1 ESP32-S3. GPIO12 з'єднано з SCL модуля BME280, GPIO11 — з SDA, GPIO13 — з SDO, GPIO10 — з CSB; 3V3 і GND — з VCC і GND модуля. Нижче GPIO8 (SDA) і GPIO9 (SCL) ідуть на шину I²C до SSD1306 і DS1307 з уроку 4.3.">
+        <rect class="sch-w" x="6" y="28" width="70" height="290" rx="3"/>
+        <text class="sch-ref" x="6" y="18">U1 · ESP32-S3</text>
+        <rect x="290" y="20" width="144" height="190" rx="8" fill="none" stroke="var(--line-strong)" stroke-dasharray="6 5"/>
+        <text class="sch-ref" x="426" y="40" text-anchor="end">BME280 (модуль)</text>
+        <!-- 3V3 -->
+        <use class="sch-sym net-3v3" href="#mcu-pin" x="96" y="56" transform="rotate(180 96 56)"/>
+        <text class="sch-pin net-3v3" x="70" y="61" text-anchor="end">3V3</text>
+        <path class="sch-w net-3v3" d="M96 56H310"/>
+        <text class="sch-pin net-3v3" x="318" y="61">VCC</text>
+        <!-- SCLK -->
+        <use class="sch-sym net-sig" href="#mcu-pin" x="96" y="84" transform="rotate(180 96 84)"/>
+        <text class="sch-pin net-sig" x="70" y="89" text-anchor="end">12</text>
+        <path class="sch-w net-sig" d="M96 84H310"/>
+        <text class="sch-pin net-sig" x="318" y="89">SCL·SCK</text>
+        <text class="sch-val" x="200" y="78" text-anchor="middle">SCLK</text>
+        <!-- MOSI -->
+        <use class="sch-sym net-sig2" href="#mcu-pin" x="96" y="112" transform="rotate(180 96 112)"/>
+        <text class="sch-pin net-sig2" x="70" y="117" text-anchor="end">11</text>
+        <path class="sch-w net-sig2" d="M96 112H310"/>
+        <text class="sch-pin net-sig2" x="318" y="117">SDA·SDI</text>
+        <text class="sch-val" x="200" y="106" text-anchor="middle">MOSI →</text>
+        <!-- MISO -->
+        <use class="sch-sym net-sig3" href="#mcu-pin" x="96" y="140" transform="rotate(180 96 140)"/>
+        <text class="sch-pin net-sig3" x="70" y="145" text-anchor="end">13</text>
+        <path class="sch-w net-sig3" d="M96 140H310"/>
+        <text class="sch-pin net-sig3" x="318" y="145">SDO</text>
+        <text class="sch-val" x="200" y="134" text-anchor="middle">← MISO</text>
+        <!-- CS -->
+        <use class="sch-sym" href="#mcu-pin" x="96" y="168" transform="rotate(180 96 168)" style="color:var(--teach)"/>
+        <text class="sch-pin" x="70" y="173" text-anchor="end" style="fill:var(--teach)">10</text>
+        <path class="sch-w" d="M96 168H310" style="stroke:var(--teach)"/>
+        <text class="sch-pin" x="318" y="173" style="fill:var(--teach)">CSB</text>
+        <text class="sch-val" x="200" y="162" text-anchor="middle">CS</text>
+        <!-- GND -->
+        <use class="sch-sym net-gnd" href="#mcu-pin" x="96" y="196" transform="rotate(180 96 196)"/>
+        <text class="sch-pin net-gnd" x="70" y="201" text-anchor="end">GND</text>
+        <path class="sch-w net-gnd" d="M96 196H310"/>
+        <text class="sch-pin net-gnd" x="318" y="201">GND</text>
+        <!-- I2C from 4.3 -->
+        <rect x="200" y="232" width="234" height="86" rx="8" fill="none" stroke="var(--line-strong)" stroke-dasharray="6 5"/>
+        <text class="sch-ref" x="426" y="252" text-anchor="end">з ДЗ 4.3: I²C</text>
+        <use class="sch-sym" href="#mcu-pin" x="96" y="262" transform="rotate(180 96 262)"/>
+        <text class="sch-pin" x="70" y="267" text-anchor="end">8</text>
+        <path class="sch-w" d="M96 262H214"/>
+        <text class="sch-pin" x="220" y="275">SDA → SSD1306, DS1307</text>
+        <use class="sch-sym" href="#mcu-pin" x="96" y="296" transform="rotate(180 96 296)"/>
+        <text class="sch-pin" x="70" y="301" text-anchor="end">9</text>
+        <path class="sch-w" d="M96 296H214"/>
+        <text class="sch-pin" x="220" y="305">SCL → SSD1306, DS1307</text>
+      </svg>
+      <figcaption>SPI на GPIO10–13 і I²C на GPIO8/9 — дві окремі шини, вони не заважають одна одній. GPIO9 (FSPIHD) у SPI не використовуємо.</figcaption>
+    </figure>
+    <ul>
+      <li><b>Живлення — 3,3&nbsp;В.</b> BME280 витримує до 3,6&nbsp;В<sup class="cite" data-fact="4-4-bme280-interface-select"></sup>. Модулі з написом «5V» мають свій стабілізатор і перетворювач рівнів; їх теж живіть від 3V3, якщо продавець не пише іншого, бо на виводах ESP32-S3 не має з'явитися 5&nbsp;В<sup class="cite" data-fact="s3-not-5v-tolerant"></sup>.</li>
+      <li><b>CSB вибирає інтерфейс.</b> Щойно CSB раз опустився в LOW, I²C у датчику вимикається до наступного ввімкнення живлення<sup class="cite" data-fact="4-4-bme280-interface-select"></sup>. Тому, якщо переходите з I²C на SPI чи назад, вимкніть і ввімкніть живлення, а не лише RST.</li>
+      <li><b>Модулі з чотирма виводами</b> (VCC, GND, SCL, SDA) — тільки I²C: CSB там уже притягнутий до живлення. Для цього ДЗ потрібен модуль із шістьма.</li>
+      <li><b>0x58 замість 0x60</b> — у вас BMP280: тиск і температура є, вологості немає<sup class="cite" data-fact="4-4-bme280-chip-id"></sup>. Такі модулі часто продають як «BME280».</li>
+    </ul>
+    <p class="small">Дроти SPI тримайте короткими (до 10–15&nbsp;см на макетці) і з'єднуйте при вимкненому живленні. Якщо на модулі є перемичка або резистор вибору адреси I²C на SDO — у режимі SPI він не заважає, SDO керує датчик.</p>
+  </section>
+
+  <!-- ============================================================ 09 home lab -->
+  <section class="hs" id="lab">
+    <h2><span class="n">09</span> Домашнє завдання: BME280 по SPI на екрані годинника</h2>
+    <p>Завдання LMS: зчитати з BME280 температуру (°C), вологість (%RH) і тиск (гПа); додати до виводу на екран з попереднього ДЗ (годинник 4.3) три поля T, RH, P, наприклад «T: 23.4°C RH: 45% P: 1013 hPa»; оновлювати дані BME280 не частіше ніж раз на секунду, окремим таймером чи міткою часу, без <code>delay()</code>; якщо в 4.3 був DS18B20 — показати обидві температури; продублювати всі значення з екрана в лог. Код і демонстрація — на GitHub, у назві репозиторію, гілки чи коміту — номер модуля й уроку, посилання — у LMS.</p>
+    <p>Потрібно: стенд годинника з ДЗ 4.3 (ESP32-S3, SSD1306, DS1307), модуль BME280 із шістьма виводами, шість дротів «тато–мама». Бажано — логічний аналізатор на GPIO10–13.</p>
+    <div class="note"><b>Стан коду.</b> Проєкту для цього ДЗ у репозиторії ще немає. Нижче — план і опорні фрагменти для ESP-IDF 6.1, а не готова програма: їх не прошивали.</div>
+    <h3>План</h3>
+    <ol>
+      <li><b>Окремо від годинника.</b> Новий проєкт, лише BME280 на SPI2. Прошийте читання ідентифікатора: монітор має показати <code>chip_id = 0x60</code>. Якщо 0x00 чи 0xFF — дроти або живлення; 0x58 — BMP280; щось інше — режим чи частота (розділ 07).</li>
+      <li><b>Прогноз:</b> запишіть, що прочитаєте, якщо поставити <code>.mode = 1</code>. Перевірте й поверніть 0.</li>
+      <li><b>Вимірювання.</b> Налаштування датчика й формули компенсації — тема уроку 4.5 (у середу). Не чекаючи її, можна взяти Bosch BME280 Sensor API: вона просить лише дві функції — прочитати й записати регістри, а біт 7 для SPI виставляє сама<sup class="cite" data-fact="4-4-bosch-api-spi"></sup>. Наші <code>bme_read()</code> і <code>bme_write()</code> нижче для цього й призначені.</li>
+      <li><b>Інтеграція.</b> Перенесіть код у проєкт годинника. Головний цикл без <code>delay()</code>: годинник опитується як у 4.3, BME280 — коли від останнього читання минула секунда (мітка <code>esp_timer_get_time()</code>)<sup class="cite" data-fact="3-4-idf-esp-timer"></sup>.</li>
+      <li><b>Екран.</b> Додайте рядки T, RH, P під час і дату; з DS18B20 — дві температури з підписами (наприклад «T1» і «T2»).</li>
+      <li><b>Лог.</b> Кожне оновлення екрана — один рядок <code>ESP_LOGI</code> з тими самими значеннями.</li>
+      <li>Заповніть таблицю нижче.</li>
+    </ol>
+    <h3>З'єднання</h3>
+    <p>GPIO12 → SCL (SCK), GPIO11 → SDA (SDI), GPIO13 ← SDO, GPIO10 → CSB, 3V3 → VCC, GND → GND. I²C годинника лишається на GPIO8/9. Таблиця й схема — у розділі 08.</p>
+    <details class="more">
+      <summary>Опорний код: шина SPI2, пристрій у Mode 0, читання однією транзакцією (C, ESP-IDF)</summary>
+<pre class="code"><code>#include &lt;string.h&gt;
+#include "driver/spi_master.h"
+#include "esp_log.h"
+
+#define PIN_SCLK  12   // FSPICLK, IO_MUX
+#define PIN_MOSI  11   // FSPID   → SDA (SDI) модуля
+#define PIN_MISO  13   // FSPIQ   ← SDO
+#define PIN_CS    10   // FSPICS0 → CSB
+#define BME_HZ    (1 * 1000 * 1000)   // 1 МГц: з великим запасом до межі 10 МГц
+
+static const char *TAG = "clock";
+static spi_device_handle_t bme;
+
+static void bme_spi_init(void) {
+    spi_bus_config_t bus = {
+        .sclk_io_num = PIN_SCLK,
+        .mosi_io_num = PIN_MOSI,
+        .miso_io_num = PIN_MISO,
+        .quadwp_io_num = -1,   // GPIO14 не потрібен
+        .quadhd_io_num = -1,   // GPIO9 — це SCL шини I²C годинника!
+        .max_transfer_sz = 32,
+    };
+    // Без DMA: наші транзакції коротші за 64-байтне FIFO
+    ESP_ERROR_CHECK(spi_bus_initialize(SPI2_HOST, &amp;bus, SPI_DMA_DISABLED));
+    spi_device_interface_config_t dev = {
+        .clock_speed_hz = BME_HZ,
+        .mode = 0,              // CPOL 0, CPHA 0
+        .spics_io_num = PIN_CS, // CS опускає і піднімає драйвер, на кожну транзакцію
+        .queue_size = 1,
+    };
+    ESP_ERROR_CHECK(spi_bus_add_device(SPI2_HOST, &amp;dev, &amp;bme));
+}
+
+// Прочитати n регістрів підряд, починаючи з reg. ОДНА транзакція: CS у LOW на всі n + 1 байтів.
+static esp_err_t bme_read(uint8_t reg, uint8_t *out, size_t n) {
+    uint8_t tx[32] = {0}, rx[32];
+    if (n &gt; sizeof(tx) - 1) return ESP_ERR_INVALID_SIZE;
+    tx[0] = reg | 0x80;                       // біт 7 = 1: читання; далі — порожні 0x00
+    spi_transaction_t t = {
+        .length = 8 * (n + 1),                // у БІТАХ
+        .tx_buffer = tx,
+        .rx_buffer = rx,
+    };
+    esp_err_t err = spi_device_polling_transmit(bme, &amp;t);
+    if (err == ESP_OK) memcpy(out, rx + 1, n); // rx[0] прийшов разом з адресою — сміття
+    return err;
+}
+
+static esp_err_t bme_write(uint8_t reg, uint8_t val) {
+    spi_transaction_t t = {
+        .length = 16,
+        .flags = SPI_TRANS_USE_TXDATA,         // 2 байти — прямо в структурі, без буфера
+        .tx_data = { reg &amp; 0x7F, val },        // біт 7 = 0: запис
+    };
+    return spi_device_polling_transmit(bme, &amp;t);
+}
+
+// у app_main після bme_spi_init():
+//     uint8_t id = 0;
+//     ESP_ERROR_CHECK(bme_read(0xD0, &amp;id, 1));
+//     ESP_LOGI(TAG, "chip_id = 0x%02X (BME280 = 0x60)", id);</code></pre>
+      <p class="small"><code>src/CMakeLists.txt</code>: <code>idf_component_register(SRCS "main.c" REQUIRES esp_driver_spi esp_timer)</code> плюс компоненти, які вже потрібні годиннику з 4.3. Поля <code>mode</code> і <code>spics_io_num</code> описано в <code>spi_master.h</code><sup class="cite" data-fact="4-4-idf-spi-mode-field"></sup>.</p>
+    </details>
+    <details class="more">
+      <summary>Головний цикл без delay() і лог усіх значень</summary>
+<pre class="code"><code>#include "esp_timer.h"
+
+#define BME_PERIOD_US  (1000 * 1000)   // BME280 — не частіше ніж раз на секунду
+#define RTC_PERIOD_US  (200 * 1000)    // годинник опитуємо 5 разів на секунду, малюємо, коли змінилась секунда
+
+void app_main(void) {
+    /* ... ініціалізація I²C, SSD1306, DS1307 з ДЗ 4.3 ... */
+    bme_spi_init();
+    int64_t last_bme = -BME_PERIOD_US, last_rtc = 0;   // перше читання BME280 — одразу
+    float t_c = 0, rh = 0, p_hpa = 0;
+    while (1) {
+        int64_t now = esp_timer_get_time();            // мікросекунди від старту
+        if (now - last_bme &gt;= BME_PERIOD_US) {
+            last_bme = now;
+            bme_measure(&amp;t_c, &amp;rh, &amp;p_hpa);         // ваша функція: Bosch API або код з уроку 4.5
+        }
+        if (now - last_rtc &gt;= RTC_PERIOD_US) {
+            last_rtc = now;
+            if (rtc_read_time(&amp;tm_now) &amp;&amp; tm_now.sec != shown_sec) {  // як у 4.3
+                shown_sec = tm_now.sec;
+                draw_screen(&amp;tm_now, t_c, rh, p_hpa);
+                ESP_LOGI(TAG, "%02d:%02d:%02d %s %02d.%02d.%04d | T: %.1f C RH: %.0f %% P: %.0f hPa",
+                         tm_now.hour, tm_now.min, tm_now.sec, tm_now.wday_name,
+                         tm_now.day, tm_now.month, tm_now.year, t_c, rh, p_hpa);
+            }
+        }
+        vTaskDelay(1);   // віддати процесор на 1 тік; темп задають мітки часу, а не пауза
+    }
+}</code></pre>
+      <p class="small">Імена <code>rtc_read_time</code>, <code>draw_screen</code>, <code>tm_now</code>, <code>shown_sec</code> — з вашого коду 4.3, тут вони для прикладу. <code>vTaskDelay(1)</code> — не <code>delay(1000)</code>: цикл не стоїть секунду, а лише дає попрацювати іншим задачам (інакше може спрацювати сторожовий таймер задач). Рядок логу виглядає як <code>I (5012) clock: 14:03:27 Mon 14.12.2026 | T: 23.4 C RH: 45 % P: 1013 hPa</code>: у дужках мілісекунди від старту<sup class="cite" data-fact="4-4-idf-log"></sup>. Друкуємо раз на секунду, разом з оновленням екрана, — не частіше. ESP_LOGx не викликають з переривань<sup class="cite" data-fact="4-4-idf-log"></sup>.</p>
+    </details>
+    <details class="more">
+      <summary>Те саме читання ідентифікатора на Rust (esp-idf-svc)</summary>
+<pre class="code"><code>use esp_idf_svc::hal::{
+    peripherals::Peripherals,
+    spi::{config::{Config, MODE_0}, SpiDeviceDriver, SpiDriver, SpiDriverConfig},
+    units::Hertz,
+};
+
+let p = Peripherals::take()?;
+// SPI2: SCLK = GPIO12, MOSI = GPIO11, MISO = GPIO13
+let bus = SpiDriver::new(p.spi2, p.pins.gpio12, p.pins.gpio11, Some(p.pins.gpio13), &amp;SpiDriverConfig::new())?;
+let mut bme = SpiDeviceDriver::new(&amp;bus, Some(p.pins.gpio10),
+    &amp;Config::new().baudrate(Hertz(1_000_000)).data_mode(MODE_0))?;
+let mut rx = [0u8; 2];
+bme.transfer(&amp;mut rx, &amp;[0xD0, 0x00])?;   // одна транзакція: CS у LOW на обидва байти
+log::info!("chip_id = 0x{:02X}", rx[1]);</code></pre>
+      <p class="small">Не зібрано: це ескіз на API esp-idf-hal 0.47, яким користуються наші Rust-проєкти.</p>
+    </details>
+    <div class="tbl">
+    <table class="measure" data-key="4-4-bme">
+      <caption>Ваша таблиця: що бачимо на стенді</caption>
+      <thead><tr><th>Випадок</th><th>Прогноз</th><th>Монітор (chip_id або значення)</th><th>Екран</th><th>Пояснення</th></tr></thead>
+      <tbody>
+        <tr><th>Mode 0, 1 МГц, дроти правильно</th><td data-col="pred"></td><td data-col="log"></td><td data-col="scr"></td><td data-col="note"></td></tr>
+        <tr><th>Mode 1 замість 0</th><td data-col="pred"></td><td data-col="log"></td><td data-col="scr"></td><td data-col="note"></td></tr>
+        <tr><th>Читання двома транзакціями</th><td data-col="pred"></td><td data-col="log"></td><td data-col="scr"></td><td data-col="note"></td></tr>
+        <tr><th>Від'єднано SDO (MISO)</th><td data-col="pred"></td><td data-col="log"></td><td data-col="scr"></td><td data-col="note"></td></tr>
+        <tr><th>Подих на датчик</th><td data-col="pred"></td><td data-col="log"></td><td data-col="scr"></td><td data-col="note"></td></tr>
+        <tr><th>Тривалість транзакції (esp_timer до й після), мкс</th><td data-col="pred"></td><td data-col="log"></td><td data-col="scr"></td><td data-col="note"></td></tr>
+      </tbody>
+    </table>
+    </div>
+    <p class="small">Таблиця зберігається лише у вашому браузері. Дроти переставляйте при вимкненому живленні.</p>
+    <p><b>Розширення: що якщо…</b> читати всі вісім регістрів вимірювання однією транзакцією з 9 байтів, а не трьома? Перейти на <code>spi_device_transmit</code> і поміряти різницю з опитуванням? Повісити на ту саму шину другий пристрій з CS на GPIO14?</p>
+  </section>
+
+  <!-- ============================================================ 10 self-check -->
+  <section class="hs" id="check">
+    <h2><span class="n">10</span> Самоперевірка</h2>
+    <div class="quiz" data-src="4-4" data-mode="stepper"></div>
+  </section>
+
+  <!-- ============================================================ 11 cards -->
+  <section class="hs" id="cards">
+    <h2><span class="n">11</span> Картки уроку</h2>
+    <div class="deck-mini" data-deck="4-4" data-n="8"></div>
+  </section>
+
+  <!-- ============================================================ 12 team challenge -->
+  <section class="hs" id="challenge">
+    <h2><span class="n">12</span> Командний виклик</h2>
+    <article class="challenge">
+      <span class="tag">Командний виклик</span>
+      <h3>Скільки коштує одна транзакція SPI</h3>
+      <dl>
+        <dt>Мета</dt><dd>Поміряйте, скільки часу займає читання ідентифікатора BME280 (2 байти) і всіх восьми регістрів вимірювання (9 байтів) на 1, 5 і 10&nbsp;МГц, через <code>spi_device_transmit</code> і <code>spi_device_polling_transmit</code>. Час — <code>esp_timer_get_time()</code> до й після, середнє зі 100 повторів.</dd>
+        <dt>Здати</dt><dd>Таблиця «частота × байтів × вид транзакції × мкс», порівняння з моделлю з розділу 05, знімок аналізатора однієї транзакції з видимим CS і висновок одним абзацом: що з'їдає час.</dd>
+        <dt>Ролі</dt><dd><ul><li><b>Збирач</b>: стенд і прошивка, де частоту й вид транзакції міняє по одному <code>#define</code>;</li><li><b>Вимірювач</b>: 100 повторів на кожну комбінацію, аналізатор на CS і SCLK;</li><li><b>Доповідач</b>: допис у «Командні виклики» з таблицею;</li><li><b>Скептик</b>: перевіряє, чи не міряє таймер ще й друк у лог, і чи збігаються такти на аналізаторі з 8 × байтів.</li></ul></dd>
+        <dt>Критерії</dt><dd><details class="more"><summary>4 критерії по 0–2 бали</summary><p>Кожен 0–2 бали. <b>Покриття:</b> 2 — усі 12 комбінацій, 1 — половина, 0 — менше. <b>Повтори:</b> 2 — середнє зі 100, 1 — з кількох, 0 — по одному. <b>Аналізатор:</b> 2 — видно CS↓, 16 чи 72 такти і CS↑, 1 — просто знімок, 0 — немає. <b>Висновок:</b> 2 — розділяє час дроту й драйвера і порівнює з моделлю, 1 — лише цифри, 0 — немає.</p></details></dd>
+        <dt>Ускладнення</dt><dd>Захопіть шину <code>spi_device_acquire_bus()</code> і зробіть 10 транзакцій опитуванням поспіль: на скільки зменшився час однієї?</dd>
+        <dt>Термін</dt><dd>до середи 10:00</dd>
+        <dt>Як здати</dt><dd>GitHub Discussions → «Командні виклики», тема «4.4 Скільки коштує транзакція SPI · команда …».</dd>
+      </dl>
+    </article>
+  </section>
+
+  <!-- ============================================================ 13 in the call -->
+  <section class="hs" id="incall">
+    <h2><span class="n">13</span> На занятті</h2>
+    <p>Підготуйте до дзвінка: стенд годинника з ДЗ 4.3, модуль BME280 із шістьма виводами і шість дротів, пройдені лабораторія режимів і обидва віджети розділу 05.</p>
+    <h3>План дзвінка</h3>
+    <ol class="callplan">
+      <li><span class="cp-t">0–15 хв</span><span class="cp-a">Збір, розминка, найменш зрозуміле з квитків уроку 4.3</span><span class="cp-r">усі</span></li>
+      <li><span class="cp-t">15–22 хв</span><span class="cp-a">Задача до теорії: «Як прочитати байт із пристрою, якщо шина вміє лише обмінюватися?» Кожен пише версію в чат</span><span class="cp-r">усі</span></li>
+      <li><span class="cp-t">22–35 хв</span><span class="cp-a">Чотири лінії, планувальник шини, регістри зсуву; ConcepTest 1</span><span class="cp-r">усі</span></li>
+      <li><span class="cp-t">35–48 хв</span><span class="cp-a">Лабораторія режимів: Mode 0 і 3, потім різні режими; ConcepTest 2</span><span class="cp-r">усі</span></li>
+      <li><span class="cp-t">48–55 хв</span><span class="cp-a">SPI2 на ESP32-S3: IO_MUX, GPIO9 і I²C, транзакції драйвера</span><span class="cp-r">усі</span></li>
+      <li><span class="cp-t">55–62 хв</span><span class="cp-a">Перерва; охочі лишають камеру на макетці</span></li>
+      <li><span class="cp-t">62–90 хв</span><span class="cp-a">Збираємо разом: BME280 на SPI2, читання ідентифікатора. POE: «два виклики замість одного — що прочитаємо?»</span><span class="cp-r">Збирач</span></li>
+      <li><span class="cp-t">90–97 хв</span><span class="cp-a">«Знайди несправність» із розділу 07</span><span class="cp-r">усі</span></li>
+      <li><span class="cp-t">97–108 хв</span><span class="cp-a">Видача виклику «Скільки коштує одна транзакція SPI», ролі тижня</span><span class="cp-r">команди</span></li>
+      <li><span class="cp-t">108–120 хв</span><span class="cp-a">Квиток на вихід (розділ 14) і план ДЗ з годинником</span><span class="cp-r">усі</span></li>
+    </ol>
+    <div class="tnote">
+      <p><b>Продуктивна невдача (7 хв, до теорії):</b> «На шині SPI є лише дріт від ведучого до веденого і дріт назад. Ведучий хоче прочитати регістр 0xD0. Що саме він має робити такт за тактом?» Очікувано: «надіслати адресу і чекати відповіді», як в I²C. Слова «обмін» і «порожній байт» дайте лише після обговорення.</p>
+      <p><b>ConcepTest 1:</b> «Ведучий відправив 3 байти в одній транзакції. Скільки байтів він прийняв?» А — 0; Б — 3; В — залежить від веденого.</p>
+      <details class="t-spoiler"><summary>Відповідь і очікуваний розподіл</summary><p>Правильно Б: кожен такт — і відправка, і прийом. Чи є в прийнятих байтах сенс, залежить від веденого, тому частина обере В. Покажіть віджет регістрів зсуву.</p></details>
+      <p><b>ConcepTest 2:</b> «Ведучий у Mode 0, ведений у Mode 3. Чи прочитає ведений MOSI правильно?» А — так; Б — ні, біти зсунуться; В — ні, буде повне сміття.</p>
+      <details class="t-spoiler"><summary>Відповідь і очікуваний розподіл</summary><p>Правильно А: обидва режими читають на наростаючому фронті. А от ведучий на MISO отримає байт, зсунутий на біт, бо ведений у Mode 3 виставляє перший біт лише на першому спадному фронті. Покажіть у лабораторії.</p></details>
+      <p><b>POE (наживо, 8 хв):</b> Збирач розбиває читання на два виклики. Стіна прогнозів: «що надрукує монітор?» Чесно: ми цього не міряли; очікуємо будь-що, крім 0x60, найчастіше 0x00 чи 0xFF.</p>
+    </div>
+  </section>
+
+  <!-- ============================================================ 14 exit -->
+  <section class="hs" id="exit">
+    <h2><span class="n">14</span> Квиток на вихід</h2>
+    <form class="exit-ticket" data-q="Поясніть одним реченням, навіщо при читанні регістра по SPI ведучий шле байт 0x00."></form>
+  </section>
+
+  <!-- ============================================================ 15 materials -->
+  <section class="hs" id="more">
+    <h2><span class="n">15</span> Матеріали</h2>
+    <h3>Глибше на сайті</h3>
+    <ul class="chips materials">
+      <li><a class="chip" href="../4-3/">Урок 4.3 · регістри I²C і годинник</a></li>
+      <li><a class="chip" href="../4-5/">Урок 4.5 · BME280 по SPI глибше</a></li>
+      <li><a class="chip" href="../4-1/">Урок 4.1 · UART</a></li>
+    </ul>
+    <h3>З LMS</h3>
+    <ul>
+      <li><a href="https://lms.beetroot.academy/studying/cmrtipdkx2h1d0813u8g0a6le/theory/cmruq1saqaorm0813hhtuhnfs">Урок 4.4 у LMS</a> (потрібен вхід).</li>
+      <li>Відео Ben Eater «SPI: The serial peripheral interface». Що шукати: BME280, підключений до 6502, програмний SPI (bit-banging), режими CPOL/CPHA на осцилографі, ідентифікатор 0x60.</li>
+      <li>Відео Rohde &amp; Schwarz «Understanding SPI»: окремі CS проти ланцюжка (daisy chain).</li>
+      <li><a href="https://docs.espressif.com/projects/esp-idf/en/stable/esp32s3/api-reference/peripherals/spi_master.html">ESP-IDF: SPI Master Driver для ESP32-S3</a>. Що шукати: «GPIO Matrix and IO_MUX», «Transaction Duration», «Bus Acquiring».</li>
+    </ul>
+    <h3>Документи</h3>
+    <ul>
+      <li><a href="https://www.bosch-sensortec.com/media/boschsensortec/downloads/datasheets/bst-bme280-ds002.pdf">BME280 datasheet</a>: §6.1 вибір інтерфейсу, §6.3 SPI, Table 34 таймінги, §5.4.1 регістр 0xD0.</li>
+      <li><a href="https://www.espressif.com/sites/default/files/documentation/esp32-s3_datasheet_en.pdf">ESP32-S3 datasheet</a>: §4.2.1.5 SPI, Table 2-3 сигнали FSPI через IO_MUX.</li>
+      <li><a href="https://www.st.com/resource/en/reference_manual/rm0383-stm32f411xce-advanced-armbased-32bit-mcus-stmicroelectronics.pdf">RM0383</a>, розділ 20 SPI: CPOL/CPHA, NSS, налаштування веденого.</li>
+      <li><a href="https://www.st.com/resource/en/datasheet/stm32f411ce.pdf">STM32F411xC/E datasheet</a>: Table 9, AF5 = SPI1 на PA4–PA7.</li>
+      <li><a href="https://github.com/boschsensortec/BME280_SensorAPI">Bosch BME280 Sensor API</a> — для вимірювань у ДЗ.</li>
+    </ul>
+    <details class="more">
+      <summary>Джерела: усі числа з посиланнями на даташити й документацію</summary>
+      <div id="sources">
+        <h3>Джерела</h3>
+      </div>
+    </details>
+    <p><span class="checked-stamp">✓ Перевірено 13.12.2026</span></p>
+    <details class="more">
+    <summary>Що виправлено порівняно з LMS (9 пунктів)</summary>
+    <ol class="fixlist">
+      <li>«VSPI: SCLK 18, MISO 19, MOSI 23, CS 5» — класичний ESP32. На S3 немає VSPI і GPIO23; SPI2 (FSPI) через IO_MUX — GPIO12, 11, 13, 10<sup class="cite" data-fact="lms-err-4-4-vspi-pins"></sup>.</li>
+      <li>SPI ESP32-S3 «до 100&nbsp;МГц»: як ведучий — до 80&nbsp;МГц, як ведений — до 60&nbsp;МГц<sup class="cite" data-fact="lms-err-4-4-spi-100mhz"></sup>.</li>
+      <li>«SPI3 через матрицю ≈26&nbsp;МГц» — цифра класичного ESP32; для S3 до 40&nbsp;МГц матриця поводиться як IO_MUX<sup class="cite" data-fact="lms-err-4-4-matrix-26mhz"></sup>.</li>
+      <li>Діаграма Mode 0: читають на наростаючому фронті, міняють на спадному, а не навпаки<sup class="cite" data-fact="lms-err-4-4-mode0-edges"></sup>.</li>
+      <li>Ведений на STM32: в AF-режимі напрямок вибирає SPI, а не GPIO; NSS підтягують вгору<sup class="cite" data-fact="lms-err-4-4-stm32-pins"></sup>.</li>
+      <li>I²C «до 128 пристроїв»: 112 звичайних адрес<sup class="cite" data-fact="lms-err-4-4-i2c-128"></sup>.</li>
+      <li>I²C «до 10&nbsp;м завдяки open-drain»: open-drain і ємність до 400&nbsp;пФ якраз обмежують довжину<sup class="cite" data-fact="lms-err-4-4-i2c-10m"></sup>.</li>
+      <li>UART «до 15&nbsp;м» — це RS-232 з перетворювачем рівнів; і в UART немає Master-Slave<sup class="cite" data-fact="lms-err-4-4-uart-15m"></sup><sup class="cite" data-fact="lms-err-4-4-uart-master"></sup>.</li>
+      <li>«Максимум 4092 байти на DMA-операцію» — лише значення <code>max_transfer_sz</code> за замовчуванням<sup class="cite" data-fact="lms-err-4-4-dma-4092"></sup>.</li>
+    </ol>
+    </details>
+  </section>
+
+  <!-- ============================================================ 16 discussion -->
+  <section class="hs" id="talk">
+    <h2><span class="n">16</span> Обговорення</h2>
+  </section>
+</main>
+<script src="../../assets/course.js" defer></script>
+<script src="../../assets/site-nav.js" defer></script>
+<script src="../../assets/study.js" defer></script>
+<script src="../../assets/quiz.js" defer></script>
+<script src="../../assets/flashcards.js" defer></script>
+<script src="../../assets/schem.js" defer></script>
+<script>
+document.addEventListener('study:ready', () => {
+  'use strict';
+  const { $, $$ } = Study;
+  const setTxt = (el, s) => { if (el && el.textContent !== s) el.textContent = s; };
+  const NS = 'http://www.w3.org/2000/svg';
+  const mk = (tag, attrs, parent) => { const e = document.createElementNS(NS, tag); for (const k in attrs) e.setAttribute(k, attrs[k]); if (parent) parent.appendChild(e); return e; };
+  const comma = (x, d = 1) => x.toFixed(d).replace('.', ',').replace('-', '−');
+  const segPick = (sel, attr, fn) => $$(sel + ' button').forEach((b) => b.addEventListener('click', () => {
+    $$(sel + ' button').forEach((x) => x.setAttribute('aria-pressed', String(x === b)));
+    fn(b.dataset[attr]);
+  }));
+  const thou = (n) => String(Math.round(n)).replace(/\B(?=(\d{3})+(?!\d))/g, ' ');
+  const hex = (v) => '0x' + v.toString(16).toUpperCase().padStart(2, '0');
+  const fmtUs = (us) => us < 1 ? `${comma(us * 1000, us < 0.1 ? 1 : 0)} нс` : us >= 1000 ? `${comma(us / 1000, us >= 1e4 ? 1 : 2)} мс` : us >= 10 ? `${comma(us, 1)} мкс` : `${comma(us, 2)} мкс`;
+
+  /* =====================================================================
+     SPI model (4-4-spi-cpol-cpha). One byte, CS falls at t = 0, 16 SCLK edges at t = 1…16 (half periods), CS rises at 17.
+     A device in mode m reads on rising edges when CPOL = CPHA (modes 0, 3), on falling ones otherwise (modes 1, 2),
+     and changes its output on the opposite edges. With CPHA = 0 bit 0 (MSB) is on the line right after CS falls and
+     every «change» edge moves to the next bit; with CPHA = 1 the first change edge puts bit 0 out.
+     ===================================================================== */
+  const MODES = [{ cpol: 0, cpha: 0 }, { cpol: 0, cpha: 1 }, { cpol: 1, cpha: 0 }, { cpol: 1, cpha: 1 }];
+  const readsRising = (m) => MODES[m].cpol === MODES[m].cpha;
+  const edgesOf = (cpol) => Array.from({ length: 16 }, (_, i) => ({ t: i + 1, rise: cpol === 0 ? (i + 1) % 2 === 1 : (i + 1) % 2 === 0 }));
+  // index of the bit a transmitter in mode m has on the line at time t (incl: the change at exactly t already happened)
+  function txIdx(E, m, t, incl) {
+    const rr = readsRising(m);
+    let n = 0;
+    for (const e of E) if (e.rise !== rr && (incl ? e.t <= t : e.t < t)) n++;
+    return MODES[m].cpha === 0 ? n : n - 1;
+  }
+  const bitOf = (byte, i) => (i < 0 || i > 7 ? 'x' : (byte >> (7 - i)) & 1);
+  // what a receiver in mode rx reads from a transmitter in mode tx: 8 samples, each with the value before/after a coincident change
+  function receive(E, tx, rx, byte) {
+    const rr = readsRising(rx), out = [];
+    for (const e of E) if (e.rise === rr) {
+      const a = txIdx(E, tx, e.t, false), b = txIdx(E, tx, e.t, true);
+      out.push({ t: e.t, old: bitOf(byte, a), neu: bitOf(byte, b), race: a !== b, idx: a });
+    }
+    return out;
+  }
+  const bitsStr = (arr) => arr.join('');
+  const bitsVal = (arr) => (arr.some((b) => b === 'x') ? null : arr.reduce((v, b) => (v << 1) | b, 0));
+  const fmtBits = (arr) => { const v = bitsVal(arr); return v == null ? bitsStr(arr).replace(/(.{4})/, '$1 ') : hex(v); };
+  function verdict(samples, byte) {
+    const A = samples.map((s) => s.old), B = samples.map((s) => s.neu);
+    const race = samples.some((s) => s.race);
+    const okA = bitsVal(A) === byte;
+    return { A, B, race, ok: !race && okA, text: race && bitsStr(A) !== bitsStr(B) ? `${fmtBits(A)} або ${fmtBits(B)}` : fmtBits(A) };
+  }
+
+  /* =====================================================================
+     LAB «режими SPI на дроті» (#modes)
+     ===================================================================== */
+  const md = { m: 0, s: 0, tx: 0xD0, rx: 0x60 };
+  (() => {
+    const svg = $('#md-svg');
+    const L = 86, R = 712, X = (t) => L + (t + 1) * (R - L) / 19;
+    const ROW = { cs: [30, 54], sclk: [88, 112], mosi: [150, 174], miso: [222, 246] };
+    const desc = (m) => `Mode ${m} · спокій ${MODES[m].cpol ? 'HIGH' : 'LOW'} · читає ${readsRising(m) ? '↑' : '↓'}`;
+    function dataLine(row, E, mode, byte, colour) {
+      const [yH, yL] = row, yM = (yH + yL) / 2;
+      // outside the transaction: hi-Z / don't care
+      mk('path', { d: `M${X(-1)} ${yM}H${X(0)}M${X(17)} ${yM}H${X(18)}`, stroke: 'var(--muted)', 'stroke-width': 2, 'stroke-dasharray': '4 4' }, svg);
+      const cuts = [0, ...E.filter((e) => e.rise !== readsRising(mode)).map((e) => e.t), 17];
+      let prev = null, d = '';
+      for (let i = 0; i < cuts.length - 1; i++) {
+        const a = cuts[i], b = cuts[i + 1]; if (b <= a) continue;
+        const idx = txIdx(E, mode, (a + b) / 2, false), v = bitOf(byte, idx);
+        if (v === 'x') {
+          mk('rect', { x: X(a), y: yH, width: X(b) - X(a), height: yL - yH, fill: 'var(--muted)', opacity: 0.18 }, svg);
+          mk('text', { class: 'svg-m', x: (X(a) + X(b)) / 2, y: yM + 5, 'text-anchor': 'middle' }, svg).textContent = 'x';
+          prev = null;
+        } else {
+          const y = v ? yH : yL;
+          d += prev == null ? `M${X(a).toFixed(1)} ${y}` : `V${y}`;
+          d += `H${X(b).toFixed(1)}`;
+          prev = v;
+          mk('text', { class: 'svg-m', x: (X(a) + X(b)) / 2, y: yH - 6, 'text-anchor': 'middle', style: 'font-size:12px' }, svg).textContent = `${v}`;
+        }
+      }
+      if (d) mk('path', { d, fill: 'none', stroke: colour, 'stroke-width': 3, 'stroke-linejoin': 'round' }, svg);
+    }
+    function marks(row, samples, byte, colour) {
+      const [yH, yL] = row;
+      samples.forEach((s, i) => {
+        const want = bitOf(byte, i);
+        const col = s.race ? 'var(--accent)' : s.old === want ? 'var(--ok)' : 'var(--bad)';
+        mk('path', { d: `M${X(s.t).toFixed(1)} ${yH - 4}V${yL + 4}`, stroke: colour, 'stroke-width': 1.5, 'stroke-dasharray': '3 3' }, svg);
+        const y = s.old === 'x' ? (yH + yL) / 2 : s.old ? yH : yL;
+        mk('circle', { cx: X(s.t).toFixed(1), cy: y, r: 5.5, fill: col, stroke: 'var(--panel)', 'stroke-width': 2 }, svg);
+      });
+    }
+    function bitRow(el, label, samples, byte) {
+      el.innerHTML = `<b>${label}</b>` + samples.map((s, i) => {
+        const want = bitOf(byte, i);
+        const cls = s.race ? 'race' : s.old === want ? 'ok' : 'err';
+        const v = s.race && s.old !== s.neu ? `${s.old}/${s.neu}` : s.old;
+        return `<span class="${cls}">${v}<small>b${7 - i}</small></span>`;
+      }).join('');
+    }
+    function paint() {
+      const E = edgesOf(MODES[md.m].cpol);
+      svg.textContent = '';
+      [['CS', 'cs'], ['SCLK', 'sclk'], ['MOSI', 'mosi'], ['MISO', 'miso']].forEach(([n, k]) => mk('text', { class: 'svg-b', x: 8, y: (ROW[k][0] + ROW[k][1]) / 2 + 5 }, svg).textContent = n);
+      // CS
+      mk('path', { d: `M${X(-1)} ${ROW.cs[0]}H${X(0)}V${ROW.cs[1]}H${X(17)}V${ROW.cs[0]}H${X(18)}`, fill: 'none', stroke: 'var(--teach)', 'stroke-width': 3 }, svg);
+      // SCLK
+      const lv = (l) => (l ? ROW.sclk[0] : ROW.sclk[1]);
+      let lvl = MODES[md.m].cpol, d = `M${X(-1)} ${lv(lvl)}`;
+      E.forEach((e) => { d += `H${X(e.t).toFixed(1)}`; lvl = 1 - lvl; d += `V${lv(lvl)}`; });
+      d += `H${X(18)}`;
+      mk('path', { d, fill: 'none', stroke: 'var(--nsig)', 'stroke-width': 3, 'stroke-linejoin': 'round' }, svg);
+      // data lines: MOSI from the master, MISO from the slave
+      dataLine(ROW.mosi, E, md.m, md.tx, 'var(--nsig2)');
+      dataLine(ROW.miso, E, md.s, md.rx, 'var(--nsig3)');
+      const sRead = receive(E, md.m, md.s, md.tx), mRead = receive(E, md.s, md.m, md.rx);
+      marks(ROW.mosi, sRead, md.tx, 'var(--nsig2)');
+      marks(ROW.miso, mRead, md.rx, 'var(--nsig3)');
+      mk('text', { class: 'svg-m', x: L, y: 284 }, svg).textContent = `● на MOSI читає ведений · ● на MISO — ведучий · x — не визначено`;
+      bitRow($('#md-bs'), `Ведений з MOSI (${hex(md.tx)})`, sRead, md.tx);
+      bitRow($('#md-bm'), `Ведучий з MISO (${hex(md.rx)})`, mRead, md.rx);
+      const vs = verdict(sRead, md.tx), vm = verdict(mRead, md.rx);
+      setTxt($('#md-mm'), desc(md.m)); setTxt($('#md-sm'), desc(md.s));
+      setTxt($('#md-sr'), vs.text); setTxt($('#md-mr'), vm.text);
+      let note;
+      if (vs.ok && vm.ok) note = md.m === md.s ? `<b class="ok">Обидва байти дійшли.</b> Обидві сторони читають на ${readsRising(md.m) ? 'наростаючому' : 'спадному'} фронті, а міняють дані на протилежному: у мить читання лінія стоїть.` : `<b class="ok">Обидва байти дійшли</b>, хоча режими різні: тут обидві сторони читають на тому самому фронті.`;
+      else if (vs.race || vm.race) note = '<b class="bad">Гонитва.</b> Одна сторона міняє дані на тому самому фронті, на якому інша читає. Що прочитається — старий біт чи новий, — вирішують наносекунди затримок у дротах і мікросхемах: на столі це виглядає як байт, що то правильний, то зсунутий на біт.';
+      else note = '<b class="bad">Біти зсунулися.</b> Сторона з CPHA = 1 виставляє перший біт лише на першому фронті зміни, а інша вже прочитала: перший біт невизначений (x), решта приходять на одну позицію пізніше. Звідси 0x30 чи 0xB0 замість 0x60.';
+      $('#md-note').innerHTML = note;
+      md.okS = vs.ok; md.okM = vm.ok; md.race = vs.race || vm.race; md.shift = !md.race && (!vs.ok || !vm.ok);
+      if (md.ms) md.ms.check();
+    }
+    segPick('#md-m', 'v', (v) => { md.m = +v; paint(); });
+    segPick('#md-s', 'v', (v) => { md.s = +v; paint(); });
+    segPick('#md-tx', 'v', (v) => { md.tx = +v; paint(); });
+    segPick('#md-rx', 'v', (v) => { md.rx = +v; paint(); });
+    md.ms = Study.missions($('#md-ms'), { key: 'modes', items: [
+      { id: 'm0', text: 'Mode 0 на обох: на якому фронті ведений бере кожен біт 0xD0?', hint: 'Mode 0: SCLK у спокої LOW, читання на ↑, зміна на ↓. Кружечки стоять на наростаючих фронтах.', check: () => md.m === 0 && md.s === 0 && md.tx === 0xD0 && md.okS },
+      { id: 'm3', text: 'Знайдіть другий режим, у якому працює BME280, і переконайтеся, що обмін іде.', hint: 'Mode 3: SCLK у спокої HIGH, але читають так само на ↑.', check: () => md.m === 3 && md.s === 3 && md.okS && md.okM },
+      { id: 'sh', text: 'Зробіть так, щоб ведучий отримав байт, зсунутий на біт, без гонитви.', hint: 'Ведучий Mode 0, ведений Mode 3: ведений виставляє перший біт лише на першому спаді.', check: () => md.shift },
+      { id: 'rc', text: 'Знайдіть пару режимів, у якій дані міняються саме в мить читання.', hint: 'Ведучий Mode 1, ведений Mode 0: ведучий читає MISO на ↓, а ведений якраз на ↓ його міняє.', check: () => md.race },
+      { id: 'm1', text: 'Поставте Mode 1 на обох. На якому фронті тепер читають?', hint: 'CPOL 0, CPHA 1: читання на другому фронті — спадному.', check: () => md.m === 1 && md.s === 1 && md.okS && md.okM },
+    ] });
+    paint();
+  })();
+
+  /* =====================================================================
+     04 bus planner (#bp-*): separate CS lines vs a daisy chain
+     ===================================================================== */
+  (() => {
+    const st = { n: 2, t: 'cs' };
+    const svg = $('#bp-svg'), CSP = [10, 14, 4, 5];
+    const line = (pts, col, dash) => mk('path', { d: 'M' + pts.map((p) => p.join(' ')).join('L'), fill: 'none', stroke: col, 'stroke-width': 2.5, 'stroke-linejoin': 'round', ...(dash ? { 'stroke-dasharray': '6 4' } : {}) }, svg);
+    const txt = (x, y, s, cls = 'svg-m', anchor = 'start') => { mk('text', { class: cls, x, y, 'text-anchor': anchor }, svg).textContent = s; };
+    function draw() {
+      const n = st.n, chain = st.t === 'chain';
+      const H = Math.max(220, 24 + n * 74 + (chain ? 26 : 0));
+      svg.setAttribute('viewBox', `0 0 720 ${H}`);
+      svg.textContent = '';
+      // master
+      mk('rect', { x: 8, y: 12, width: 150, height: chain ? 120 : 104 + n * 22, rx: 8, fill: 'var(--panel)', stroke: 'var(--line-strong)' }, svg);
+      txt(83, 32, 'ESP32-S3', 'svg-b', 'middle');
+      const mp = { sclk: 52, mosi: 74, miso: 96 };
+      txt(150, mp.sclk + 5, 'SCLK 12', 'svg-m', 'end'); txt(150, mp.mosi + 5, 'MOSI 11', 'svg-m', 'end'); txt(150, mp.miso + 5, 'MISO 13', 'svg-m', 'end');
+      const csY = (i) => 118 + i * 22;
+      const nCs = chain ? 1 : n;
+      for (let i = 0; i < nCs; i++) txt(150, csY(i) + 5, `CS${chain ? '' : i + 1} ${CSP[i]}`, 'svg-m', 'end');
+      // slaves
+      const sy = (i) => 14 + i * 74, SX = 470, SW = 200;
+      for (let i = 0; i < n; i++) {
+        mk('rect', { x: SX, y: sy(i), width: SW, height: 60, rx: 8, fill: 'var(--panel)', stroke: 'var(--line-strong)' }, svg);
+        txt(SX + SW / 2 + 30, sy(i) + 36, `ведений ${i + 1}`, 'svg-b', 'middle');
+        txt(SX + 6, sy(i) + 15, 'SCK'); txt(SX + 6, sy(i) + 29, chain ? 'DI' : 'SDI'); txt(SX + 6, sy(i) + 57, 'CS');
+        if (chain) txt(SX + SW - 6, sy(i) + 43, 'DO', 'svg-m', 'end'); else txt(SX + 6, sy(i) + 43, 'SDO');
+      }
+      const pin = (i, k) => sy(i) + { sck: 11, di: 25, do: 39, cs: 53 }[k];
+      // a shared line: master pin → trunk at x → every listed slave pin
+      const bus = (x, ym, ys, col, dash, toMaster) => {
+        const lo = Math.min(ym, ...ys), hi = Math.max(ym, ...ys);
+        line([[x, lo], [x, hi]], col, dash);
+        line([[158, ym], [x, ym]], col, dash);
+        ys.forEach((y) => line([[x, y], [SX, y]], col, dash));
+        if (toMaster) mk('path', { d: `M${166} ${ym - 5}L158 ${ym}L${166} ${ym + 5}`, fill: 'none', stroke: col, 'stroke-width': 2.5 }, svg);
+      };
+      const all = (k) => Array.from({ length: n }, (_, i) => pin(i, k));
+      bus(230, mp.sclk, all('sck'), 'var(--nsig)');
+      if (!chain) {
+        bus(262, mp.mosi, all('di'), 'var(--nsig2)');
+        bus(294, mp.miso, all('do'), 'var(--nsig3)', false, true);
+        for (let i = 0; i < n; i++) bus(330 + i * 30, csY(i), [pin(i, 'cs')], 'var(--teach)', true);
+      } else {
+        bus(262, mp.mosi, [pin(0, 'di')], 'var(--nsig2)');
+        for (let i = 0; i < n - 1; i++) {
+          const yb = sy(i) + 67;
+          line([[SX + SW, pin(i, 'do')], [SX + SW + 22, pin(i, 'do')], [SX + SW + 22, yb], [SX - 22, yb], [SX - 22, pin(i + 1, 'di')], [SX, pin(i + 1, 'di')]], 'var(--nsig3)');
+        }
+        const yEnd = sy(n - 1) + 72;
+        line([[SX + SW, pin(n - 1, 'do')], [SX + SW + 36, pin(n - 1, 'do')], [SX + SW + 36, yEnd], [294, yEnd], [294, mp.miso], [158, mp.miso]], 'var(--nsig3)');
+        mk('path', { d: `M166 ${mp.miso - 5}L158 ${mp.miso}L166 ${mp.miso + 5}`, fill: 'none', stroke: 'var(--nsig3)', 'stroke-width': 2.5 }, svg);
+        bus(330, csY(0), all('cs'), 'var(--teach)', true);
+      }
+      // read-outs
+      setTxt($('#bp-w'), String(chain ? 4 : 3 + n));
+      setTxt($('#bp-p'), `12, 11, 13 + CS ${CSP.slice(0, nCs).join(', ')}`);
+      setTxt($('#bp-tr'), String(chain ? 1 : n));
+      setTxt($('#bp-c'), chain ? `${8 * n} за одне CS↓` : `${n} × 8`);
+      $('#bp-out').innerHTML = chain
+        ? `<b>Ланцюжок:</b> одна транзакція на ${8 * n} тактів, і кожен байт проходить через усі регістри по черзі: перший відправлений байт опиниться в останньому веденому. Так уміють мікросхеми з виходом для каскаду, як регістр зсуву 74HC595 (вихід QH'). <b class="bad">BME280 — ні:</b> його SDO віддає лише власні регістри, тож датчики ставлять тільки з окремими CS.`
+        : `<b>Окремі CS:</b> спільні SCLK, MOSI, MISO і ще один вивід на кожного веденого. Говорить той, чий CS у LOW; MISO інших у третьому стані. Лише перший пристрій на шині може взяти CS0 з IO_MUX (GPIO10), решта CS ідуть через матрицю GPIO — на малих частотах різниці немає.`;
+    }
+    segPick('#bp-n', 'v', (v) => { st.n = +v; draw(); });
+    segPick('#bp-t', 'v', (v) => { st.t = v; draw(); });
+    draw();
+  })();
+
+  /* =====================================================================
+     05 full-duplex exchange (#w-xc): master and BME280 shift registers, chip-ID read 0xD0 → 0x00
+     ===================================================================== */
+  (() => {
+    const cells = (byte, o) => Array.from({ length: 8 }, (_, i) => ({ v: (byte >> (7 - i)) & 1, o }));
+    const unknown = () => Array.from({ length: 8 }, () => ({ v: '?', o: 'u' }));
+    const regVal = (r) => (r.some((c) => c.v === '?') ? null : r.reduce((v, c) => (v << 1) | c.v, 0));
+    const st = { keep: true };
+    const logEl = $('#xc-log');
+    const log = (s) => { logEl.textContent += s + '\n'; logEl.scrollTop = logEl.scrollHeight; };
+    function reset() {
+      Object.assign(st, { byte: 0, k: 0, done: false, cs: 'LOW', got: [], m: cells(0xD0, 'm'), s: unknown() });
+      logEl.textContent = '';
+      log('CS↓ — транзакція почалась.');
+      log('Ведучий поклав у регістр 0xD0: «читати регістр 0xD0». BME280 ще не знає, що відповідати: його регістр не визначений.');
+      paint();
+    }
+    function paint() {
+      const row = (el, r) => { el.innerHTML = r.map((c) => `<span class="${c.o}">${c.v}</span>`).join(''); };
+      row($('#xc-m'), st.m); row($('#xc-s'), st.s);
+      setTxt($('#xc-b'), st.done ? 'кінець' : `${st.byte + 1} з 2`);
+      setTxt($('#xc-k'), st.done ? '—' : `${st.k} з 8`);
+      setTxt($('#xc-csv'), st.cs);
+      setTxt($('#xc-rx'), st.got.length ? st.got.join(', ') : '—');
+      const last = st.done ? st.got[1] : null;
+      $('#xc-rc').className = st.done ? (last === '0x60' ? 'ok' : 'bad') : '';
+      $('#xc-step').disabled = $('#xc-byte').disabled = st.done;
+    }
+    function clock() {
+      if (st.done) return;
+      const outM = st.m[0], outS = st.s[0];
+      st.m = st.m.slice(1).concat([outS]);
+      st.s = st.s.slice(1).concat([outM]);
+      st.k++;
+      if (st.k === 8) endByte();
+    }
+    function endByte() {
+      const got = regVal(st.m);
+      st.got.push(got == null ? 'не визначено' : hex(got));
+      if (st.byte === 0) {
+        log(`Байт 1: BME280 отримав ${hex(regVal(st.s))} — біт 7 = 1, тож це читання регістра 0xD0. Ведучий отримав ${got == null ? 'сміття' : hex(got)} — його ігнорують.`);
+        if (st.keep) {
+          st.m = cells(0x00, 'm'); st.s = cells(0x60, 's');
+          log('CS лишається LOW. BME280 кладе вміст 0xD0 (0x60) у свій регістр; ведучий кладе порожній 0x00 — лише заради 8 тактів.');
+        } else {
+          st.cs = 'HIGH → LOW';
+          st.m = cells(0x00, 'm'); st.s = unknown();
+          log('CS↑ — перша транзакція закінчилась, BME280 забув, що його питали. CS↓ — друга транзакція.');
+          log('Ведучий кладе 0x00. Для BME280 це знову керуючий байт, а не «дай дані»: його регістр не визначений.');
+        }
+        st.byte = 1; st.k = 0;
+      } else {
+        st.done = true; st.cs = 'HIGH';
+        if (st.keep) log(`Байт 2: ведучий отримав ${hex(got)} — ідентифікатор BME280. CS↑, кінець транзакції.`);
+        else log('Байт 2: BME280 прийняв 0x00 як керуючий байт — біт 7 = 0, тобто запис у регістр 0x80, якого немає. На MISO весь цей час нічого осмисленого: 0x60 так і не прийшов. CS↑.');
+      }
+    }
+    $('#xc-step').addEventListener('click', () => { clock(); paint(); });
+    $('#xc-byte').addEventListener('click', () => { const b = st.byte; while (!st.done && st.byte === b) clock(); paint(); });
+    $('#xc-reset').addEventListener('click', reset);
+    segPick('#xc-cs', 'v', (v) => { st.keep = v === 'keep'; reset(); });
+    reset();
+  })();
+
+  /* =====================================================================
+     05 transaction time budget (#w-tb). Overheads: ESP-IDF «Transaction Duration» (1 byte), minus 1 µs of the byte at 8 MHz.
+     ===================================================================== */
+  (() => {
+    const OVH = { int_dma: 26, int_cpu: 24, poll_dma: 11, poll_cpu: 9 };
+    const st = { f: 10, m: 'int_cpu', r: 'iomux' };
+    const svg = $('#tb-svg');
+    function run() {
+      const n = Math.max(1, Math.min(65536, Math.round(+$('#tb-n').value || 1)));
+      const bit = 1 / st.f, data = 8 * n / st.f, ovh = OVH[st.m] - 1, tot = ovh + data;
+      setTxt($('#tb-bit'), fmtUs(bit));
+      setTxt($('#tb-d'), fmtUs(data));
+      setTxt($('#tb-o'), `≈${fmtUs(ovh)}`);
+      setTxt($('#tb-t'), `≈${fmtUs(tot)}`);
+      setTxt($('#tb-bps'), thou(n / tot * 1e6));
+      setTxt($('#tb-sh'), `${Math.round(ovh / tot * 100)} %`);
+      const i2c = (3 + n) * 9 / 0.4;
+      setTxt($('#tb-i2c'), `≈${fmtUs(i2c)}`);
+      const warn = [];
+      if (st.f > 10) warn.push('BME280 приймає SCK лише до 10 МГц: така частота годиться для дисплея чи flash, не для нього.');
+      if (st.r === 'matrix' && st.f > 40) warn.push('Через матрицю GPIO ESP-IDF обіцяє ту саму поведінку, що й через IO_MUX, лише до 40 МГц. На 80 МГц — тільки виводи IO_MUX SPI2 (GPIO10–13).');
+      if (!st.m.endsWith('dma') && n > 64) warn.push('Без DMA одна транзакція вміщає не більше 64 байтів — розмір FIFO. Увімкніть DMA або діліть передачу.');
+      if (st.m.endsWith('dma') && n > 4092) warn.push('Більше 4092 байтів: задайте більший max_transfer_sz під час ініціалізації шини.');
+      $('#tb-wc').className = warn.length ? 'bad' : 'ok';
+      setTxt($('#tb-w'), warn.length ? `${warn.length} зауваж.` : 'гаразд');
+      let note = warn.join(' ');
+      if (!note) note = ovh > data ? `Драйвер довший за сам обмін: ${Math.round(ovh / tot * 100)} % часу йде на підготовку. Вищою частотою тут не прискоритись — менше транзакцій, більше байтів у кожній.` : `Тут уже домінує дріт: ${Math.round(data / tot * 100)} % часу — це такти SCLK. Для довгих передач важать частота й DMA.`;
+      $('#tb-note').innerHTML = note;
+      // bar
+      svg.textContent = '';
+      const L = 20, R = 700, W = R - L, xo = L + W * ovh / tot;
+      mk('rect', { x: L, y: 22, width: xo - L, height: 34, fill: 'var(--muted)', opacity: 0.35 }, svg);
+      mk('rect', { x: xo, y: 22, width: R - xo, height: 34, fill: 'var(--accent)' }, svg);
+      mk('rect', { x: L, y: 22, width: W, height: 34, fill: 'none', stroke: 'var(--line-strong)' }, svg);
+      mk('text', { class: 'svg-m', x: L, y: 16 }, svg).textContent = `драйвер ≈${fmtUs(ovh)}`;
+      mk('text', { class: 'svg-m', x: R, y: 16, 'text-anchor': 'end' }, svg).textContent = `дріт ${fmtUs(data)}`;
+      mk('text', { class: 'svg-m', x: L, y: 78 }, svg).textContent = `0`;
+      mk('text', { class: 'svg-m', x: R, y: 78, 'text-anchor': 'end' }, svg).textContent = `≈${fmtUs(tot)} · ${n} Б на ${st.f} МГц`;
+      st.n = n;
+    }
+    segPick('#tb-f', 'v', (v) => { st.f = +v; run(); });
+    segPick('#tb-m', 'v', (v) => { st.m = v; run(); });
+    segPick('#tb-r', 'v', (v) => { st.r = v; run(); });
+    $('#tb-n').addEventListener('input', run);
+    run();
+  })();
+
+  /* cite links point into the collapsed source list: open it first */
+  const openTarget = () => {
+    const id = decodeURIComponent(location.hash.slice(1));
+    const el = id && document.getElementById(id);
+    const d = el && el.closest('details');
+    if (d && !d.open) { d.open = true; el.scrollIntoView(); }
+  };
+  window.addEventListener('hashchange', openTarget);
+  document.addEventListener('click', (e) => {
+    const a = e.target.closest('.cite a[href^="#src-"]');
+    if (a) { const d = document.getElementById(a.getAttribute('href').slice(1))?.closest('details'); if (d) d.open = true; }
+  });
+  openTarget();
+
+  /* =====================================================================
+     07 «Знайди несправність» (#hunt-spi): firmware fragments, exactly one fault per case.
+     data-hunt = index of the option that this line stands for; option 0 is the fault.
+     ===================================================================== */
+  {
+    const hkCode = (stage, file, rows) => {
+      const box = document.createElement('div');
+      box.className = 'hk-code';
+      box.innerHTML = `<div class="hk-h">${file}</div><pre>` + rows.map((r) => {
+        const [txt, k] = Array.isArray(r) ? r : [r, null];
+        return `<span class="hk-l"${k == null ? '' : ` data-hunt="${k}"`}>${txt || ' '}</span>`;
+      }).join('') + '</pre>';
+      stage.appendChild(box);
+    };
+    Study.hunt($('#hunt-spi'), { key: '4-4', cases: [
+      { title: 'Два виклики',
+        symptom: 'Дроти перевірені, режим 0, 1 МГц. Монітор друкує <code>chip_id = 0x00</code>, іноді <code>0xFF</code>, але ніколи 0x60. Аналізатор показує два окремі спади CS.',
+        build(st) {
+          hkCode(st, 'src/main.c', ['uint8_t cmd = 0xD0, id = 0;', ['spi_transaction_t a = { .length = 8, .tx_buffer = &amp;cmd };', 1], 'spi_device_polling_transmit(bme, &amp;a);', ['spi_transaction_t b = { .length = 8, .rx_buffer = &amp;id };', 0], 'spi_device_polling_transmit(bme, &amp;b);', ['ESP_LOGI(TAG, "chip_id = 0x%02X", id);', 2]]);
+        },
+        options: ['Читання розбите на дві транзакції: між ними CS піднімається', 'Для читання 0xD0 треба слати 0x50', 'ESP_LOGI не вміє друкувати hex'],
+        answer: 0,
+        explain: 'Кожен виклик — окрема транзакція з CS↓…CS↑<sup class="cite" data-fact="4-4-idf-transaction-cs"></sup>, і після CS↑ BME280 починає спочатку. Одна транзакція на 16 біт: <code>tx = {0xD0, 0x00}</code>, відповідь — у <code>rx[1]</code>. Так само помиляється приклад у LMS уроку 4.5.' },
+      { title: 'Майже 0x60',
+        symptom: 'Монітор друкує <code>chip_id = 0xC0</code>, а після кількох перезапусків — то 0xC0, то 0x60. Дроти короткі, живлення 3,3&nbsp;В.',
+        build(st) {
+          hkCode(st, 'src/main.c · bme_spi_init()', ['spi_device_interface_config_t dev = {', ['    .clock_speed_hz = 1 * 1000 * 1000,', 1], ['    .mode = 1,', 0], ['    .spics_io_num = PIN_CS,', 2], '    .queue_size = 1,', '};']);
+        },
+        options: ['Mode 1: ведучий читає на спадному фронті, а BME280 саме тоді міняє SDO', '1 МГц — завелика частота для BME280', 'CS на GPIO10 не працює з IO_MUX'],
+        answer: 0,
+        explain: 'BME280 працює в режимах 0 і 3 і міняє SDO на спадному фронті<sup class="cite" data-fact="4-4-bme280-spi"></sup>. Ведучий у Mode 1 читає якраз на спадному — гонитва: то старий біт, то наступний, і 0x60 стає 0xC0. Поставте <code>.mode = 0</code>. Перевірте в лабораторії: ведучий 1, ведений 0.' },
+      { title: 'Згас годинник',
+        symptom: 'Після додавання BME280 на SPI датчик читається правильно, але екран SSD1306 погас, а DS1307 повертає помилку I²C. Без <code>bme_spi_init()</code> усе знову працює.',
+        build(st) {
+          hkCode(st, 'src/main.c · bme_spi_init()', ['spi_bus_config_t bus = {', ['    .sclk_io_num = 12, .mosi_io_num = 11,', 1], '    .miso_io_num = 13,', '    .quadwp_io_num = -1,', ['    .quadhd_io_num = 9,', 0], ['    .max_transfer_sz = 32,', 2], '};']);
+        },
+        options: ['quadhd_io_num = 9 забирає GPIO9 — це SCL шини I²C', 'MISO має бути на GPIO19', 'max_transfer_sz = 32 замало для BME280'],
+        answer: 0,
+        explain: 'GPIO9 — це FSPIHD, вивід IO_MUX для режиму Quad<sup class="cite" data-fact="4-4-s3-spi2-iomux-pins"></sup>, а в нашому стенді — SCL годинника<sup class="cite" data-fact="core-s3-i2c-default-pins"></sup>. Звичайному SPI сигнал HD не потрібен: <code>.quadhd_io_num = -1</code>.' },
+      { title: 'То так, то ні',
+        symptom: 'Ідентифікатор то 0x60, то 0xE0, то 0x30; температура стрибає на десятки градусів. Режим 0, одна транзакція, CS тримається.',
+        build(st) {
+          hkCode(st, 'src/main.c', [['#define BME_HZ    (20 * 1000 * 1000)', 0], '...', 'spi_device_interface_config_t dev = {', '    .clock_speed_hz = BME_HZ,', ['    .mode = 0,', 1], ['    .queue_size = 1,', 2], '};']);
+        },
+        options: ['20 МГц — удвічі більше, ніж дозволяє BME280', 'BME280 не підтримує Mode 0', 'queue_size = 1 губить транзакції'],
+        answer: 0,
+        explain: 'Найбільша частота SCK для BME280 — 10&nbsp;МГц<sup class="cite" data-fact="4-4-bme280-spi"></sup>. На 20&nbsp;МГц датчик не встигає виставити SDO, і біти читаються навмання. Для датчика, який читаємо раз на секунду, досить 1&nbsp;МГц.' },
+    ] });
+  }
+});
+</script>
+</body>
+</html>

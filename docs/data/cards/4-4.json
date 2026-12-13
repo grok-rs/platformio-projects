@@ -1,0 +1,301 @@
+{
+ "deck": "4-4",
+ "title": "Урок 4.4 · SPI: швидка шина для дисплеїв, датчиків і карт пам'яті",
+ "lesson": "4-4",
+ "version": 1,
+ "verified": "2026-12-13",
+ "cards": [
+  {
+   "id": "4-4-001",
+   "type": "term",
+   "front": "SPI",
+   "en": "serial peripheral interface",
+   "back": "Синхронна послідовна шина: такт SCLK від ведучого, дані MOSI і MISO в обидва боки одночасно, свій дріт CS для кожного веденого. Адрес немає.",
+   "tags": [
+    "term",
+    "spi"
+   ],
+   "fact": "4-4-spi-full-duplex",
+   "ref": "lessons/4-4/#ideas"
+  },
+  {
+   "id": "4-4-002",
+   "type": "term",
+   "front": "MOSI",
+   "en": "master out, slave in",
+   "back": "Дані від ведучого до веденого. На модулі BME280 підписано SDA (SDI). MOSI ведучого — на MOSI веденого, без перехрещення.",
+   "tags": [
+    "term",
+    "pins"
+   ],
+   "fact": "4-4-bme280-spi",
+   "ref": "lessons/4-4/#ideas"
+  },
+  {
+   "id": "4-4-003",
+   "type": "term",
+   "front": "MISO",
+   "en": "master in, slave out",
+   "back": "Дані від вибраного веденого до ведучого. На BME280 — SDO. Невибраний ведений тримає свій вихід у третьому стані.",
+   "tags": [
+    "term",
+    "pins"
+   ],
+   "fact": "4-4-bme280-spi",
+   "ref": "lessons/4-4/#ideas"
+  },
+  {
+   "id": "4-4-004",
+   "type": "term",
+   "front": "SCLK",
+   "en": "serial clock",
+   "back": "Тактовий сигнал SPI. Його завжди генерує ведучий; немає тактів — немає обміну.",
+   "tags": [
+    "term",
+    "pins"
+   ],
+   "fact": "4-4-spi-full-duplex",
+   "ref": "lessons/4-4/#ideas"
+  },
+  {
+   "id": "4-4-005",
+   "type": "term",
+   "front": "CS (chip select)",
+   "en": "chip select, SS, NSS, CSB",
+   "back": "Вибір веденого, активний низьким рівнем. Від CS↓ до CS↑ — одна транзакція; після CS↑ ведений забуває, що його питали.",
+   "tags": [
+    "term",
+    "cs"
+   ],
+   "fact": "4-4-idf-transaction-cs",
+   "ref": "lessons/4-4/#ideas"
+  },
+  {
+   "id": "4-4-006",
+   "type": "term",
+   "front": "CPOL",
+   "en": "clock polarity",
+   "back": "Рівень SCLK у спокої: 0 — LOW, 1 — HIGH.",
+   "tags": [
+    "term",
+    "modes"
+   ],
+   "fact": "4-4-spi-cpol-cpha",
+   "ref": "lessons/4-4/#ideas"
+  },
+  {
+   "id": "4-4-007",
+   "type": "term",
+   "front": "CPHA",
+   "en": "clock phase",
+   "back": "На якому фронті після спаду CS читають біт: 0 — на першому, 1 — на другому. Міняють дані на протилежному фронті.",
+   "tags": [
+    "term",
+    "modes"
+   ],
+   "fact": "4-4-spi-cpol-cpha",
+   "ref": "lessons/4-4/#ideas"
+  },
+  {
+   "id": "4-4-008",
+   "type": "term",
+   "front": "IO_MUX",
+   "en": "IO multiplexer",
+   "back": "Прямий шлях від периферії до кількох фіксованих виводів. Для SPI2 ESP32-S3 це GPIO10–13 (і 9, 14 для Quad). Матриця GPIO виводить сигнал куди завгодно, але із затримкою.",
+   "tags": [
+    "term",
+    "s3"
+   ],
+   "fact": "4-4-s3-spi2-iomux-pins",
+   "ref": "lessons/4-4/#ideas"
+  },
+  {
+   "id": "4-4-009",
+   "type": "basic",
+   "front": "Таблиця режимів SPI 0–3: (CPOL, CPHA)?",
+   "back": "0 — (0, 0), 1 — (0, 1), 2 — (1, 0), 3 — (1, 1). У ESP-IDF це поле .mode пристрою.",
+   "tags": [
+    "modes"
+   ],
+   "fact": "4-4-idf-spi-mode-field",
+   "ref": "lessons/4-4/#ideas"
+  },
+  {
+   "id": "4-4-010",
+   "type": "basic",
+   "front": "Mode 0: рівень SCLK у спокої, фронт читання, фронт зміни?",
+   "back": "SCLK у спокої LOW, читають на ↑, міняють на ↓; перший біт — одразу після CS↓.",
+   "tags": [
+    "modes"
+   ],
+   "fact": "4-4-spi-cpol-cpha",
+   "ref": "lessons/4-4/#ideas"
+  },
+  {
+   "id": "4-4-011",
+   "type": "basic",
+   "front": "Виводи SPI2 (FSPI) ESP32-S3 через IO_MUX?",
+   "back": "SCLK GPIO12, MOSI GPIO11, MISO GPIO13, CS0 GPIO10; WP GPIO14 і HD GPIO9 — лише для Quad.",
+   "tags": [
+    "s3",
+    "pins"
+   ],
+   "fact": "4-4-s3-spi2-iomux-pins",
+   "ref": "lessons/4-4/#ideas"
+  },
+  {
+   "id": "4-4-012",
+   "type": "basic",
+   "front": "Як прочитати ідентифікатор BME280 по SPI?",
+   "back": "Одна транзакція: CS↓, 0xD0, 0x00, CS↑. Другий прийнятий байт — 0x60.",
+   "tags": [
+    "bme280"
+   ],
+   "fact": "4-4-bme280-chip-id",
+   "ref": "lessons/4-4/#ideas"
+  },
+  {
+   "id": "4-4-013",
+   "type": "basic",
+   "front": "Керуючий байт BME280 для запису в 0xF4 і для читання 0xF7?",
+   "back": "Запис: 0xF4 & 0x7F = 0x74. Читання: 0xF7 | 0x80 = 0xF7. Біт 7 — RW.",
+   "tags": [
+    "bme280"
+   ],
+   "fact": "4-4-bme280-spi-rw",
+   "ref": "lessons/4-4/#example"
+  },
+  {
+   "id": "4-4-014",
+   "type": "basic",
+   "front": "Black Pill: виводи SPI1?",
+   "back": "PA4 — NSS, PA5 — SCK, PA6 — MISO, PA7 — MOSI, альтернативна функція AF5.",
+   "tags": [
+    "stm32",
+    "pins"
+   ],
+   "fact": "4-4-f411-spi1-pins",
+   "ref": "lessons/4-4/#ideas"
+  },
+  {
+   "id": "4-4-015",
+   "type": "why",
+   "front": "Навіщо при читанні по SPI слати порожній байт 0x00?",
+   "back": "SPI лише обмінюється: на кожен біт, що приходить з MISO, ведучий мусить віддати біт на MOSI. Порожній байт дає 8 тактів, за які ведений видає відповідь.",
+   "tags": [
+    "duplex"
+   ],
+   "fact": "4-4-spi-full-duplex",
+   "ref": "lessons/4-4/#ideas"
+  },
+  {
+   "id": "4-4-016",
+   "type": "why",
+   "front": "Чому читання регістра не можна розбити на два виклики spi_device_transmit?",
+   "back": "Кожен виклик — окрема транзакція: між ними CS піднімається, і BME280 сприймає наступний байт як новий керуючий.",
+   "tags": [
+    "cs"
+   ],
+   "fact": "4-4-idf-transaction-cs",
+   "ref": "lessons/4-4/#poe"
+  },
+  {
+   "id": "4-4-017",
+   "type": "why",
+   "front": "Чому BME280 працює і в режимі 0, і в режимі 3?",
+   "back": "В обох він читає на наростаючому фронті і міняє SDO на спадному; режим визначає сам за рівнем SCK у мить спаду CS.",
+   "tags": [
+    "modes",
+    "bme280"
+   ],
+   "fact": "4-4-bme280-spi",
+   "ref": "lessons/4-4/#ideas"
+  },
+  {
+   "id": "4-4-018",
+   "type": "why",
+   "front": "Чому для кількох байтів датчика частота SCLK майже не важить?",
+   "back": "Транзакція драйвера сама коштує ≈9–26 мкс, а 9 байтів на 5 МГц — 14 мкс. Менше транзакцій дає більше, ніж вища частота.",
+   "tags": [
+    "speed"
+   ],
+   "fact": "4-4-idf-trans-duration",
+   "ref": "lessons/4-4/#poe"
+  },
+  {
+   "id": "4-4-019",
+   "type": "why",
+   "front": "Чому NSS веденого STM32 підтягують вгору, а не вниз?",
+   "back": "NSS у LOW означає «вибрано». З підтяжкою вниз від'єднаний ведучий виглядав би як вибір, і ведений ловив би шум як такти.",
+   "tags": [
+    "stm32"
+   ],
+   "fact": "4-4-f411-spi-slave",
+   "ref": "lessons/4-4/#ideas"
+  },
+  {
+   "id": "4-4-020",
+   "type": "cloze",
+   "text": "Транзакція SPI: CS {{c1::↓}}, керуючий байт, порожні байти, CS {{c2::↑}}; на кожен відправлений байт приходить {{c3::один}}.",
+   "extra": "Повний дуплекс: регістри ведучого й веденого міняються вмістом.",
+   "tags": [
+    "duplex"
+   ],
+   "fact": "4-4-spi-full-duplex"
+  },
+  {
+   "id": "4-4-021",
+   "type": "cloze",
+   "text": "BME280 по SPI: частота SCK до {{c1::10}} МГц, режими {{c2::0 і 3}}, ідентифікатор {{c3::0x60}}.",
+   "extra": "0x58 — це BMP280, без вологості.",
+   "tags": [
+    "bme280"
+   ],
+   "fact": "4-4-bme280-spi"
+  },
+  {
+   "id": "4-4-022",
+   "type": "debug",
+   "front": "chip_id = 0xC0, іноді 0x60. Одна транзакція, 1 МГц.",
+   "back": "Режим ведучого 1 (читання на ↓), а BME280 саме на ↓ міняє SDO — гонитва. Поставте .mode = 0.",
+   "tags": [
+    "debug",
+    "modes"
+   ],
+   "fact": "4-4-bme280-spi"
+  },
+  {
+   "id": "4-4-023",
+   "type": "debug",
+   "front": "Після bme_spi_init() погас екран SSD1306 і DS1307 повертає помилку I²C.",
+   "back": "quadhd_io_num = 9: GPIO9 (FSPIHD) — це SCL годинника. У звичайному SPI WP і HD = −1.",
+   "tags": [
+    "debug",
+    "pins"
+   ],
+   "fact": "4-4-s3-spi2-iomux-pins"
+  },
+  {
+   "id": "4-4-024",
+   "type": "debug",
+   "front": "chip_id завжди 0x00 або 0xFF; на аналізаторі два окремі спади CS.",
+   "back": "Читання розбите на дві транзакції. Шліть {0xD0, 0x00} однією, відповідь у rx[1].",
+   "tags": [
+    "debug",
+    "cs"
+   ],
+   "fact": "4-4-idf-transaction-cs"
+  },
+  {
+   "id": "4-4-025",
+   "type": "debug",
+   "front": "Код із LMS: SPI на GPIO18/19/23/5 — не компілюється або не працює на ESP32-S3.",
+   "back": "Це піни VSPI класичного ESP32; GPIO23 на S3 немає. Беріть SPI2: GPIO12, 11, 13, 10.",
+   "tags": [
+    "debug",
+    "s3"
+   ],
+   "fact": "lms-err-4-4-vspi-pins"
+  }
+ ]
+}

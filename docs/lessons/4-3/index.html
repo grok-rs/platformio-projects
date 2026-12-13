@@ -1,0 +1,1376 @@
+<!doctype html>
+<html lang="uk">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Урок 4.3 · Складні дані з I²C-датчиків: регістри й бібліотеки</title>
+<meta name="description" content="Регістри I²C-пристроїв на ESP32-S3: 7-бітна адреса проти «8-бітної», запис-потім-читання з повторним START, автоінкремент і пакетне читання DS1307, BCD і порядок байтів, команди й сторінки пам'яті SSD1306, кадр у RAM замість читання з дисплея, і домашнє завдання: годинник на OLED.">
+<link rel="icon" href="../../favicon.svg" type="image/svg+xml">
+<link rel="icon" href="../../favicon-32.png" sizes="32x32" type="image/png">
+<link rel="apple-touch-icon" href="../../apple-touch-icon.png">
+<link rel="manifest" href="../../manifest.webmanifest">
+<meta name="theme-color" content="#f4f0e8">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Literata:opsz,wght@7..72,600..750&family=Onest:wght@400..700&family=JetBrains+Mono:wght@400..700&display=swap">
+<link rel="stylesheet" href="../../assets/study.css">
+<link rel="stylesheet" href="../../site-nav.css">
+<script src="../../site-theme.js"></script>
+<style>
+/* Page widgets only; colours come from study.css tokens. */
+.svg-t { fill: var(--ink); font: 500 13px var(--f-body); }
+.svg-m { fill: var(--muted); font: 500 13px var(--f-mono); }
+.svg-b { fill: var(--ink); font: 600 14px var(--f-body); }
+#why figure .svg-t, #why figure .svg-m { font-size: 15px; }
+pre.code { font-size: 13px; }
+.seg { display: inline-flex; flex-wrap: wrap; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+.seg button { min-height: 42px; padding: 8px 12px; border: 0; background: var(--panel); color: var(--ink); font: 600 15px var(--f-mono); cursor: pointer; }
+.seg button + button { border-left: 1px solid var(--line); }
+.seg button[aria-pressed="true"] { background: var(--accent); color: var(--accent-ink); }
+.seg-row { display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: center; margin: 0 0 10px; }
+.seg-row > span { font-size: 14px; color: var(--muted); }
+.fixlist li { margin: 6px 0; }
+.tbl-modes td, .tbl-modes th { padding: 6px 8px; border-bottom: 1px solid var(--line); text-align: left; vertical-align: top; }
+.tbl-modes { border-collapse: collapse; width: 100%; font-size: 15px; }
+.tbl-wrap { overflow-x: auto; }
+.tbl-modes code { white-space: nowrap; }
+.tbl-modes td.n { font-family: var(--f-mono); white-space: nowrap; }
+.calc { display: grid; gap: 10px 14px; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); align-items: end; margin: 8px 0; }
+.calc label { display: grid; gap: 4px; font-size: 14px; color: var(--muted); }
+.calc input, .calc select { min-height: 42px; padding: 6px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); color: var(--ink); font: 500 16px var(--f-mono); width: 100%; box-sizing: border-box; }
+.calc-out { margin: 6px 0 0; font-size: 15px; }
+.calc-out b { font: 600 17px var(--f-mono); }
+.calc-out b.ok, .calc-out .ok { color: var(--ok); } .calc-out b.bad, .calc-out .bad { color: var(--bad); }
+.bitrow { display: flex; flex-wrap: wrap; gap: 4px; margin: 8px 0 0; font: 600 14px var(--f-mono); }
+.bitrow span { display: inline-grid; place-items: center; min-width: 34px; padding: 4px 6px; border: 1px solid var(--line); border-radius: 6px; background: var(--panel); }
+.bitrow span small { display: block; font: 500 11px var(--f-mono); color: var(--muted); }
+.bitrow .ad { border-color: var(--nsig); } .bitrow .rw { border-color: var(--accent); }
+.bitrow .err { background: color-mix(in srgb, var(--bad) 16%, var(--panel)); border-color: var(--bad); }
+
+/* ---------- lab: DS1307 register map + bus transaction ---------- */
+.regmap { border-collapse: collapse; width: 100%; min-width: 600px; font: 500 14px var(--f-mono); font-variant-numeric: tabular-nums; }
+.regmap th, .regmap td { padding: 4px 6px; border-bottom: 1px solid var(--line); text-align: center; }
+.regmap th { font: 600 12px var(--f-mono); color: var(--muted); }
+.regmap td.nm, .regmap th.nm, .regmap td.dc { text-align: left; font-family: var(--f-body); }
+.regmap td.dc { color: var(--muted); }
+.regmap td.b { width: 26px; }
+.regmap td.b.on { color: var(--ink); font-weight: 700; }
+.regmap td.b.off { color: var(--muted); }
+.regmap td.b.flag { background: color-mix(in srgb, var(--warn) 22%, transparent); }
+.regmap tr.rd td { background: color-mix(in srgb, var(--accent) 13%, transparent); }
+.regmap tr.rd td.b.flag { background: color-mix(in srgb, var(--warn) 30%, transparent); }
+.regmap tr.ptr td:first-child { box-shadow: inset 4px 0 0 var(--teach); }
+.regmap button { min-height: 42px; min-width: 52px; border: 1px solid var(--line-strong); border-radius: 6px; background: var(--panel); color: var(--ink); font: 600 14px var(--f-mono); cursor: pointer; }
+.regmap button[aria-pressed="true"] { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
+.bus { display: flex; flex-wrap: wrap; gap: 4px; margin: 12px 0 0; font: 600 13px var(--f-mono); }
+.bus span { display: inline-grid; place-items: center; min-width: 30px; padding: 3px 6px; border-radius: 6px; border: 1px solid var(--line); background: var(--panel); }
+.bus span small { font: 500 10.5px var(--f-mono); color: var(--muted); }
+.bus .c { border-color: var(--teach); color: var(--teach); }
+.bus .m { border-color: var(--nsig); }
+.bus .s { border-color: var(--ok); background: color-mix(in srgb, var(--ok) 10%, var(--panel)); }
+.bus .k { border-style: dashed; }
+.bus .nk { border-color: var(--bad); color: var(--bad); }
+.bus-key { margin: 6px 0 0; font-size: 13px; color: var(--muted); }
+
+/* ---------- BCD / endianness trainer ---------- */
+.bytes-in { display: flex; flex-wrap: wrap; gap: 10px 14px; align-items: end; }
+.bytes-in label { display: grid; gap: 4px; font-size: 14px; color: var(--muted); }
+.bytes-in input { min-height: 42px; width: 7.5em; padding: 6px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); color: var(--ink); font: 600 17px var(--f-mono); box-sizing: border-box; }
+.interp td:last-child { font-family: var(--f-mono); }
+.interp tr.hl td { background: color-mix(in srgb, var(--accent) 12%, transparent); }
+
+/* ---------- SSD1306 framebuffer painter ---------- */
+.oled-grid { display: grid; gap: 12px; grid-template-columns: minmax(0, 1fr); }
+@media (min-width: 760px) { .oled-grid { grid-template-columns: 1fr 1fr; } }
+.oled-h { margin: 0 0 4px; font: 600 13px var(--f-mono); color: var(--muted); }
+.oled { display: block; width: 100%; height: auto; aspect-ratio: 2 / 1; border-radius: 8px; border: 6px solid #15171a; background: #000; image-rendering: pixelated; touch-action: none; }
+#fb-cv { cursor: crosshair; }
+.colbits { display: flex; flex-direction: column; gap: 2px; width: max-content; font: 600 13px var(--f-mono); }
+.colbits span { display: flex; gap: 8px; align-items: center; padding: 1px 6px; border-radius: 4px; }
+.colbits span.on { background: color-mix(in srgb, var(--accent) 20%, transparent); }
+.colbits span.cur { outline: 2px solid var(--teach); }
+.insp { display: grid; gap: 12px; grid-template-columns: minmax(0, 1fr); margin: 12px 0 0; }
+@media (min-width: 640px) { .insp { grid-template-columns: 1fr auto; } }
+.btn-row { display: flex; flex-wrap: wrap; gap: 8px; margin: 10px 0 0; }
+.cnt { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin: 10px 0 0; }
+@media (min-width: 640px) { .cnt { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+.cnt div { border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; background: var(--panel); }
+.cnt span { display: block; font-size: 13px; color: var(--muted); line-height: 1.3; }
+.cnt b { font: 600 18px var(--f-mono); }
+.cnt .ok b { color: var(--ok); } .cnt .bad b { color: var(--bad); }
+
+/* ---------- section 08 pictorial ---------- */
+.pic-mod { fill: var(--panel); stroke: var(--line-strong); }
+
+/* ---------- «Знайди несправність» code panel ---------- */
+.hk-code { margin-top: 8px; border: 1px solid var(--line); border-radius: 8px; background: var(--sunk); overflow: hidden; }
+.hk-h { padding: 5px 12px; border-bottom: 1px solid var(--line); font: 600 13px var(--f-mono); color: var(--muted); }
+.hk-code pre { margin: 0; padding: 8px 0; border: 0; border-radius: 0; background: none; box-shadow: none; max-width: none; color: var(--ink); font: 14px/1.55 var(--f-mono); font-variant-ligatures: none; overflow-x: auto; }
+.hk-l { display: block; padding: 0 12px; border-left: 3px solid transparent; white-space: pre; }
+.hn-stage .hk-l[data-hunt] { border-left-color: var(--line-strong); }
+.hn-stage .hk-l[data-hunt]:hover, .hn-stage .hk-l[data-hunt]:focus-visible { filter: none; background: color-mix(in srgb, var(--focus, var(--accent)) 12%, transparent); }
+.hn-stage .hk-l.hn-hit { filter: none; border-left-color: var(--bad); background: color-mix(in srgb, var(--bad) 14%, transparent); }
+.hn-stage .hk-l.hn-found { filter: none; border-left-color: var(--ok); background: color-mix(in srgb, var(--ok) 16%, transparent); }
+</style>
+</head>
+<body data-lesson="4-3">
+<nav class="site-nav" aria-label="Навігація сайтом" data-page="lesson:4-3">
+  <a class="sn-home" href="../../"><img src="../../favicon.svg" alt="">← Карта курсу</a>
+</nav>
+<main class="hub">
+
+  <!-- ============================================================ 00 header -->
+  <header id="top">
+    <p class="eyebrow">Модуль 4 · Урок 4.3 · сб 12.12</p>
+    <h1>Складні дані з I²C: <span>регістри, байти й дисплей</span></h1>
+    <p class="lead">У 4.2 ми навчилися знаходити пристрій на шині. Тепер з ним треба говорити: вибрати регістр, прочитати кілька байтів одним запитом і правильно їх розшифрувати. Розберемося, чому одну адресу пишуть то 0x3C, то 0x78, як годинник DS1307 зберігає 59 секунд у байті 0x59, чому порядок байтів визначає датчик, а не I²C, і як малювати на SSD1306, який нічого не віддає назад. Наприкінці ESP32-S3 показує годинник на OLED.</p>
+    <ul class="chips" aria-label="Про урок">
+      <li><span class="chip"><span class="k">≈</span> 35 хв читання</span></li>
+      <li><a class="chip" href="#lab">Потрібно: ESP32-S3, OLED SSD1306 128×64, модуль DS1307, 2 × 4,7 кОм</a></li>
+      <li><a class="chip" href="../4-2/">Спершу: урок 4.2 · I²C</a></li>
+      <li><a class="chip" href="../4-1/">Урок 4.1 · UART</a></li>
+    </ul>
+    <div class="actions">
+      <a class="btn primary" href="#check">Я це знаю → до самоперевірки</a>
+    </div>
+  </header>
+
+  <!-- ============================================================ lab: DS1307 transaction (not a section.hs: the TOC skips it) -->
+  <section class="lab wide" id="wtr" aria-labelledby="wtr-h">
+    <header class="lab-head"><h2 id="wtr-h">Лабораторія · розмова з DS1307</h2><p>Виберіть регістр, з якого почати, скільки байтів прочитати і як. Подивіться, які байти пройдуть шиною і що з них вийде.</p></header>
+    <div class="lab-stage">
+      <div class="tbl-wrap">
+        <table class="regmap" aria-describedby="wtr-note">
+          <caption class="small" style="text-align:left;padding:0 0 6px;font-family:var(--f-body)">Карта регістрів DS1307 (вміст живий: годинник іде, коли CH = 0). Кнопка з адресою — почати читання з цього регістра.</caption>
+          <thead><tr><th>Адреса</th><th class="nm">Що</th><th>7</th><th>6</th><th>5</th><th>4</th><th>3</th><th>2</th><th>1</th><th>0</th><th>Байт</th><th class="nm">Значення</th></tr></thead>
+          <tbody id="wtr-rows"></tbody>
+        </table>
+      </div>
+      <div class="bus" id="wtr-bus" aria-live="polite" aria-label="Байти на шині"></div>
+      <p class="bus-key"><b>S</b>/<b>Sr</b>/<b>P</b> — START, повторний START, STOP; синя рамка — байт від ESP32-S3, зелена — від DS1307; <b>A</b> — ACK, <b>N</b> — NACK (ESP32-S3 каже «досить»).</p>
+    </div>
+    <div class="lab-ctl">
+      <div class="seg" role="group" aria-label="Скільки байтів прочитати" id="wtr-n">
+        <button type="button" data-v="1" aria-pressed="false">1 Б</button>
+        <button type="button" data-v="3" aria-pressed="false">3 Б</button>
+        <button type="button" data-v="7" aria-pressed="true">7 Б</button>
+        <button type="button" data-v="10" aria-pressed="false">10 Б</button>
+      </div>
+      <div class="seg" role="group" aria-label="Як читати" id="wtr-mode">
+        <button type="button" data-v="sr" aria-pressed="true">адреса регістра + Sr</button>
+        <button type="button" data-v="stop" aria-pressed="false">адреса, STOP, читання</button>
+        <button type="button" data-v="raw" aria-pressed="false">лише читання</button>
+      </div>
+      <div class="seg" role="group" aria-label="Режим годин" id="wtr-12">
+        <button type="button" data-v="24" aria-pressed="true">24 год</button>
+        <button type="button" data-v="12" aria-pressed="false">12 год</button>
+      </div>
+      <button type="button" class="btn primary" id="wtr-go">Прочитати</button>
+      <button type="button" class="btn" id="wtr-set">Записати час із ПК (CH = 0)</button>
+      <button type="button" class="btn" id="wtr-new">Новий чип</button>
+    </div>
+    <div class="lab-read">
+      <div><b>Прочитано</b><output id="wtr-out">—</output></div>
+      <div><b>Байтів на шині</b><output id="wtr-nb">—</output></div>
+      <div><b>На 100 кГц</b><output id="wtr-t">—</output></div>
+      <div><b>Вказівник після</b><output id="wtr-ptr">—</output></div>
+    </div>
+    <p class="lab-note" id="wtr-note" aria-live="polite"></p>
+    <p class="lab-note"><b>Це модель, а не запис аналізатора.</b> Регістри 00h–07h і поведінка вказівника — за даташитом DS1307<sup class="cite" data-fact="4-3-ds1307-regmap"></sup>: вказівник сам іде вперед після кожного байта, а після 3Fh повертається на 00h. ОЗП 08h–3Fh тут показано нулями.</p>
+    <div class="missions" id="wtr-ms"></div>
+  </section>
+
+  <!-- ============================================================ 01 why -->
+  <section class="hs" id="why">
+    <h2><span class="n">01</span> Навіщо це</h2>
+    <p>Майже кожен I²C-пристрій усередині — це набір <b>регістрів</b>: пронумерованих байтів, у які можна писати налаштування і з яких можна читати результати. Годинник DS1307 тримає секунди в регістрі 00h, хвилини в 01h і так далі<sup class="cite" data-fact="4-3-ds1307-regmap"></sup>. Датчик BME280 тримає температуру в трьох байтах, а коефіцієнти калібрування ще в кількох десятках<sup class="cite" data-fact="4-3-bme280-calib-le"></sup>. Дисплей SSD1306 приймає команди і пікселі, але назад нічого не віддає<sup class="cite" data-fact="4-3-ssd1306-write-only"></sup>.</p>
+    <p>Бібліотека ховає це за функцією <code>rtc.now()</code> чи <code>display.print()</code>. Але коли щось не працює, допомагає лише розуміння, які байти пішли шиною. А коли бібліотеки під ваш чип немає, таблицю регістрів з даташита доведеться перекласти в код самому.</p>
+    <figure>
+      <svg viewBox="0 0 340 160" role="img" aria-label="Шина I²C: ESP32-S3 ліворуч керує двома лініями SDA і SCL. До ліній паралельно під'єднано дисплей SSD1306 з адресою 0x3C і годинник DS1307 з адресою 0x68. Обидві лінії підтягнуто резисторами до 3,3 В.">
+        <rect x="6" y="40" width="84" height="80" rx="8" fill="var(--panel)" stroke="var(--line-strong)"/>
+        <text class="svg-b" x="48" y="72" text-anchor="middle">ESP32-S3</text>
+        <text class="svg-m" x="48" y="94" text-anchor="middle">master</text>
+        <path d="M90 62H330" stroke="var(--nsig)" stroke-width="2.5"/>
+        <path d="M90 98H330" stroke="var(--nsig2)" stroke-width="2.5"/>
+        <text class="svg-m" x="98" y="56">SDA 8</text>
+        <text class="svg-m" x="98" y="116">SCL 9</text>
+        <rect x="160" y="2" width="62" height="20" rx="4" fill="none" stroke="var(--n33)"/>
+        <text class="svg-m" x="191" y="16" text-anchor="middle">3V3</text>
+        <path d="M175 22V62M207 22V98" stroke="var(--ink)" stroke-width="1.5"/>
+        <rect x="170" y="30" width="10" height="20" fill="var(--panel)" stroke="var(--ink)"/>
+        <rect x="202" y="62" width="10" height="20" fill="var(--panel)" stroke="var(--ink)"/>
+        <path d="M250 62V128M262 98V128M302 62V128M314 98V128" stroke="var(--muted)" stroke-width="1.5"/>
+        <rect x="236" y="128" width="40" height="28" rx="4" fill="var(--panel)" stroke="var(--line-strong)"/>
+        <text class="svg-m" x="256" y="147" text-anchor="middle">OLED</text>
+        <rect x="288" y="128" width="40" height="28" rx="4" fill="var(--panel)" stroke="var(--line-strong)"/>
+        <text class="svg-m" x="308" y="147" text-anchor="middle">RTC</text>
+        <text class="svg-m" x="256" y="40" text-anchor="middle">0x3C</text>
+        <text class="svg-m" x="308" y="40" text-anchor="middle">0x68</text>
+      </svg>
+      <figcaption>Два дроти даних, два пристрої, у кожного своя адреса. Усередині кожного — свої регістри.</figcaption>
+    </figure>
+  </section>
+
+  <!-- ============================================================ 02 goals -->
+  <section class="hs" id="goals">
+    <h2><span class="n">02</span> Після уроку ви зможете</h2>
+    <ul>
+      <li><b>перевести</b> адресу з даташита («0x78/0x79») у ту форму, яку чекає Wire, ESP-IDF чи STM32 HAL;</li>
+      <li><b>прочитати</b> регістр за схемою «запис адреси регістра → повторний START → читання» і пояснити, навіщо тут Sr;</li>
+      <li><b>забрати</b> сім регістрів часу DS1307 одним пакетним читанням завдяки автоінкременту;</li>
+      <li><b>розшифрувати</b> BCD-байти, біт CH і біти 12/24 годинного режиму;</li>
+      <li><b>склеїти</b> 16-бітне число з двох байтів у правильному порядку, дивлячись у даташит, а не «за стандартом I²C»;</li>
+      <li><b>намалювати</b> на SSD1306 через кадр у RAM: сторінки, стовпці, керувальний байт 0x00/0x40;</li>
+      <li><b>зібрати</b> ДЗ: годинник HH:MM:SS і дата EEE DD.MM.YYYY на OLED.</li>
+    </ul>
+  </section>
+
+  <!-- ============================================================ «Коротко» -->
+  <aside class="tldr" aria-labelledby="tldr-h">
+    <h2 class="tldr-h" id="tldr-h">Коротко</h2>
+    <p class="tldr-time">≈ 12 хв основне · віджети й практика — ще ≈ 45 хв</p>
+    <ol>
+      <li>Адреса 7-бітна: SSD1306 — 0x3C, DS1307 — 0x68. «0x78» у даташиті — це вже зсунута на біт адреса з R/W = 0. Wire і ESP-IDF хочуть 7 біт, STM32 HAL — зсунуту. <a href="#ideas">→ 04</a></li>
+      <li>Читання регістра: записати його номер, повторний START, прочитати. ESP-IDF — <code>i2c_master_transmit_receive()</code>, HAL — <code>HAL_I2C_Mem_Read()</code>. <a href="#ideas">→ 04</a></li>
+      <li>DS1307 сам збільшує вказівник: 7 байтів 00h–06h — один запит, ≈1&nbsp;мс на 100&nbsp;кГц. <a href="#wtr">→ лабораторія</a></li>
+      <li>BCD: 47 секунд — байт 0x47. Друк <code>HEX</code> покаже «47», а друк числом — 71. Біт 7 секунд — CH: поки він 1, годинник стоїть. <a href="#poe">→ 05</a></li>
+      <li>I²C визначає лише порядок бітів у байті (старший перший). Порядок байтів у числі — справа датчика: у BME280 калібрування молодшим байтом уперед. <a href="#ideas">→ 04</a></li>
+      <li>SSD1306 через I²C лише приймає. Кадр 128×64 тримаємо в RAM (1024&nbsp;Б) і відправляємо сторінками з керувальним байтом 0x40. <a href="#poe">→ 05</a></li>
+      <li>DS1307 — 5-вольтовий чип, а ESP32-S3 не терпить 5&nbsp;В на виводах: підтяжки шини — лише до 3,3&nbsp;В. <a href="#circuit">→ 08</a></li>
+    </ol>
+  </aside>
+
+  <!-- ============================================================ 03 warm-up -->
+  <section class="hs" id="warmup">
+    <h2><span class="n">03</span> Розминка: згадаймо</h2>
+    <div class="quiz" data-mode="warmup" data-from="auto" data-n="3"></div>
+  </section>
+
+  <!-- ============================================================ 04 ideas -->
+  <section class="hs" id="ideas">
+    <h2><span class="n">04</span> Головні ідеї</h2>
+
+    <article class="idea">
+      <h3>Адреса: 7 біт і «8-бітні» числа</h3>
+      <p>Після START майстер шле один байт: 7 біт адреси і біт напрямку R/W (0 — запис, 1 — читання). Адреса DS1307 — <b>1101000</b> = 0x68<sup class="cite" data-fact="4-3-ds1307-addr"></sup>, SSD1306 — <b>0111100</b> = 0x3C або 0111101 = 0x3D, залежно від виводу SA0<sup class="cite" data-fact="4-3-ssd1306-addr"></sup>. Деякі даташити й форуми пишуть цілий перший байт: «0x78 для запису, 0x79 для читання» — це 0x3C, зсунута на один біт ліворуч, плюс R/W.</p>
+      <p>Бібліотеки домовились по-різному. Arduino Wire і ESP-IDF (<code>.device_address</code>) чекають <b>7-бітну</b> адресу і самі дописують R/W<sup class="cite" data-fact="4-3-idf-7bit-addr"></sup>. STM32 HAL чекає адресу <b>вже зсунуту</b>: «7-бітну адресу з даташита треба зсунути ліворуч перед викликом», а молодший біт HAL ставить сам<sup class="cite" data-fact="4-3-hal-shifted-addr"></sup>. Переплутали — і на шину йде чужа адреса, ніхто не відповідає, буде NACK. Звичайним пристроям дістаються адреси 0x08–0x77: 0000&nbsp;xxx і 1111&nbsp;xxx специфікація зарезервувала<sup class="cite" data-fact="4-3-i2c-reserved"></sup>, тож 0x78, передане у Wire, — не просто «не та адреса», а адреса, якої в пристроїв не буває.</p>
+      <div class="panel">
+        <div class="ph"><h3>Перетворювач адреси</h3><span class="small">на шині: SSD1306 0x3C і DS1307 0x68</span></div>
+        <div class="pb">
+          <div class="calc">
+            <label>Число, яке ви передаєте у функцію <input type="text" id="ad-in" value="0x3C" inputmode="text" autocomplete="off" spellcheck="false"></label>
+          </div>
+          <div class="seg-row"><span>Куди:</span>
+            <div class="seg" role="group" aria-label="Бібліотека" id="ad-api">
+              <button type="button" data-v="wire" aria-pressed="true">Arduino Wire</button>
+              <button type="button" data-v="idf" aria-pressed="false">ESP-IDF</button>
+              <button type="button" data-v="hal" aria-pressed="false">STM32 HAL</button>
+            </div>
+            <div class="seg" role="group" aria-label="Напрямок" id="ad-rw">
+              <button type="button" data-v="0" aria-pressed="true">запис</button>
+              <button type="button" data-v="1" aria-pressed="false">читання</button>
+            </div>
+          </div>
+          <div class="seg-row"><span>Швидкі приклади:</span>
+            <div class="seg" role="group" aria-label="Приклади" id="ad-pre">
+              <button type="button" data-v="0x3C" aria-pressed="false">0x3C</button>
+              <button type="button" data-v="0x78" aria-pressed="false">0x78</button>
+              <button type="button" data-v="0x68" aria-pressed="false">0x68</button>
+              <button type="button" data-v="0xD0" aria-pressed="false">0xD0</button>
+            </div>
+          </div>
+          <p class="calc-out"><code id="ad-code">—</code></p>
+          <div class="bitrow" id="ad-bits" aria-live="polite"></div>
+          <p class="calc-out" id="ad-out" aria-live="polite"></p>
+        </div>
+      </div>
+      <p class="key"><b>Головне</b>Адреса пристрою — 7 біт. Перед тим як вписати число з даташита, перевірте, яку форму чекає ваша функція.</p>
+    </article>
+
+    <article class="idea">
+      <h3>Регістри і запис-потім-читання</h3>
+      <p>Усередині DS1307 є <b>вказівник регістра</b>. Перший байт даних після адреси з R/W = 0 записується у вказівник, а не в регістр. Щоб прочитати, наприклад, хвилини (01h), майстер робить одну транзакцію з двох частин<sup class="cite" data-fact="4-3-ds1307-regmap"></sup>:</p>
+      <ol>
+        <li><b>S</b> · 0x68 + W · <b>01h</b> — поставити вказівник;</li>
+        <li><b>Sr</b> (повторний START, без STOP) · 0x68 + R · байт від DS1307 · NACK · <b>P</b>.</li>
+      </ol>
+      <p>Повторний START тримає шину зайнятою: інший майстер не вклиниться між вибором регістра і читанням<sup class="cite" data-fact="4-3-i2c-sr"></sup>. Ця схема скрізь однакова, різняться лише назви:</p>
+      <div class="tbl-wrap"><table class="tbl-modes">
+        <thead><tr><th>Де</th><th>Прочитати 7 байтів з регістра 00h пристрою 0x68</th></tr></thead>
+        <tbody>
+          <tr><td>ESP-IDF v5</td><td><code>i2c_master_transmit_receive(rtc, &amp;reg, 1, buf, 7, 100);</code> — запис і читання без STOP між ними<sup class="cite" data-fact="4-3-idf-wtr"></sup></td></tr>
+          <tr><td>STM32 HAL</td><td><code>HAL_I2C_Mem_Read(&amp;hi2c1, 0x68 &lt;&lt; 1, 0x00, I2C_MEMADD_SIZE_8BIT, buf, 7, 50);</code> — HAL сам шле адресу регістра і робить restart<sup class="cite" data-fact="4-3-hal-mem-read-restart"></sup></td></tr>
+          <tr><td>Arduino Wire</td><td><code>Wire.beginTransmission(0x68); Wire.write(0x00); Wire.endTransmission(false); Wire.requestFrom(0x68, 7);</code> — <code>false</code> означає «restart замість STOP»<sup class="cite" data-fact="4-3-wire-endtx"></sup></td></tr>
+        </tbody>
+      </table></div>
+      <p><b>Автоінкремент.</b> Після кожного прочитаного чи записаного байта вказівник DS1307 сам переходить на наступний регістр<sup class="cite" data-fact="4-3-ds1307-regmap"></sup>. Тому сім регістрів часу забирає <b>одне пакетне читання</b> (burst read): 3 службові байти + 7 даних. Сім окремих читань — це 7 × 4 = 28 байтів і сім транзакцій. Є й тонкіший виграш: DS1307 на кожному START копіює час у буфер, з якого ви читаєте<sup class="cite" data-fact="4-3-ds1307-buffers"></sup>. В одному пакеті секунди й хвилини гарантовано з одного моменту; при окремих читаннях о 12:59:59 можна отримати 12:59 з хвилин і 00 із секунд, тобто «12:59:00».</p>
+      <p class="key"><b>Головне</b>Читання регістра = запис його номера + Sr + читання. Кілька регістрів поспіль — один запит, вказівник іде сам.</p>
+    </article>
+
+    <article class="idea">
+      <h3>BCD: десяткові цифри в півбайтах</h3>
+      <p>DS1307 зберігає час у <b>BCD</b> (binary-coded decimal): кожен півбайт (ніббл) — одна десяткова цифра<sup class="cite" data-fact="4-3-ds1307-regmap"></sup>. 47 секунд — це байт <b>0x47</b> = 0100&nbsp;0111: старший ніббл 4, молодший 7. Як двійкове число цей байт дорівнює 71, тож «просто надрукувати» його не можна.</p>
+      <pre class="code"><code>uint8_t bcd_to_dec(uint8_t b) { return (b &gt;&gt; 4) * 10 + (b &amp; 0x0F); }   // 0x47 → 47
+uint8_t dec_to_bcd(uint8_t d) { return ((d / 10) &lt;&lt; 4) | (d % 10); }     // 47 → 0x47</code></pre>
+      <p>У LMS під перевіркою стоїть <code>Serial.println(decimal_to_bcd(47), HEX); // Вивід: 2F</code>. Ні: функція повертає 0x47, а друк у HEX показує шістнадцяткові цифри без префікса<sup class="cite" data-fact="4-3-serial-hex"></sup> — «47». Саме в цьому і зручність BCD: у HEX видно десяткові цифри. «2F» — це 47 у звичайній двійковій формі, тобто та сама плутанина, від якої урок застерігає<sup class="cite" data-fact="lms-err-4-3-bcd-hex"></sup>.</p>
+      <p>Не всі біти — цифри. <b>Біт 7 регістра 00h — CH</b> (clock halt): 1 — генератор стоїть, 0 — іде. На новому чипі він 1<sup class="cite" data-fact="4-3-ds1307-ch"></sup>, тож годинник не піде, поки ви не запишете секунди з CH = 0. У регістрі годин <b>біт 6</b> вибирає режим: 0 — 24 години, 1 — 12; у 12-годинному режимі <b>біт 5</b> — PM, а в 24-годинному він — десятки «20»<sup class="cite" data-fact="4-3-ds1307-1224"></sup>. Маска <code>hour &amp; 0x3F</code> з прикладу LMS правильна лише для 24-годинного режиму; у 12-годинному вона приліпить біт PM до десятків<sup class="cite" data-fact="lms-err-4-3-hours-mask"></sup>.</p>
+      <p class="key"><b>Головне</b>Перед перетворенням BCD спершу зніміть службові біти: <code>sec &amp; 0x7F</code>, <code>hour &amp; 0x3F</code> (24 год) або <code>&amp; 0x1F</code> (12 год).</p>
+    </article>
+
+    <article class="idea">
+      <h3>Порядок байтів: вирішує датчик, а не I²C</h3>
+      <p>Специфікація I²C каже одне: кожен байт іде <b>старшим бітом уперед</b><sup class="cite" data-fact="4-3-i2c-msb-first"></sup>. Про те, в якому порядку йдуть байти 16- чи 24-бітного числа, там нічого немає. LMS пише, що «стандарт I²C вимагає Big-Endian і більшість пристроїв, зокрема DS1307 і SSD1306, його використовують»<sup class="cite" data-fact="lms-err-4-3-big-endian"></sup>. Це не так:</p>
+      <ul>
+        <li><b>DS1307</b> багатобайтних чисел не має: кожен регістр — окремі BCD-цифри.</li>
+        <li><b>SSD1306</b> приймає команди і стовпці пікселів, а не числа.</li>
+        <li><b>BME280</b> в одному чипі має обидва порядки: вимірювання — старший байт за меншою адресою (0xF7 — press_msb), а коефіцієнти калібрування — <b>молодший</b> байт за меншою: dig_T1 = [0x89]&lt;&lt;8 | [0x88]<sup class="cite" data-fact="4-3-bme280-calib-le"></sup>.</li>
+      </ul>
+      <p>Приклад LMS із байтами 0x19, 0x80 правильний для пристрою, який шле старший байт першим: (0x19&nbsp;&lt;&lt;&nbsp;8)&nbsp;|&nbsp;0x80 = 0x1980 = 6528. Для коефіцієнта BME280 правильна інша склейка — 0x8019. Відповідь завжди в таблиці регістрів конкретного чипа.</p>
+      <p class="key"><b>Головне</b>Big-endian: старший байт перший (за меншою адресою). Little-endian: молодший перший. Який — дивіться в даташиті кожного регістра.</p>
+    </article>
+
+    <article class="idea">
+      <h3>SSD1306: команди, дані й сторінки</h3>
+      <p>Після адреси SSD1306 чекає <b>керувальний байт</b>: біт 7 — Co, біт 6 — D/C#, решта нулі<sup class="cite" data-fact="4-3-ssd1306-control-byte"></sup>. <b>0x00</b> — «далі лише команди», <b>0x40</b> — «далі лише дані в пам'ять». Регістрів з адресами, як у DS1307, тут немає: команда — це просто байт після 0x00 (іноді з параметрами).</p>
+      <p>Пам'ять дисплея GDDRAM — 128 × 64 біти, поділені на <b>8 сторінок</b> по 8 рядків. Один байт даних — це вертикальний стовпчик із 8 пікселів однієї сторінки, біт D0 зверху<sup class="cite" data-fact="4-3-ssd1306-gddram"></sup>. Усього 8 × 128 = 1024 байти. «Регістри 0x00–0xFF з інформацією про пікселі» з LMS — неправильна модель<sup class="cite" data-fact="lms-err-4-3-oled-registers"></sup>.</p>
+      <p>Найважливіше: даташит описує через I²C лише запис команд і даних; для послідовних інтерфейсів прямо сказано «лише запис», а читання пам'яті є тільки в паралельних режимах<sup class="cite" data-fact="4-3-ssd1306-write-only"></sup>. Тож «пакетне читання 128 байтів з OLED» з LMS не спрацює<sup class="cite" data-fact="lms-err-4-3-oled-read"></sup>. Щоб змінити один піксель, не зачепивши сусідів у тому самому байті, треба знати, що там уже є. Тому програма тримає <b>кадр (framebuffer)</b> у своїй RAM — 1024 байти, малює в ньому і відправляє на дисплей змінені сторінки.</p>
+      <p>Список ініціалізації з LMS робочий, але три коментарі в ньому переплутані<sup class="cite" data-fact="lms-err-4-3-init-comments"></sup>:</p>
+      <div class="tbl-wrap"><table class="tbl-modes">
+        <thead><tr><th>Байти</th><th>Що роблять насправді<sup class="cite" data-fact="4-3-ssd1306-cmds"></sup></th><th>У коментарі LMS</th></tr></thead>
+        <tbody>
+          <tr><td class="n">C8</td><td>напрямок сканування COM: з COM[N−1] до COM0 (картинка не догори дриґом)</td><td>«COM pins hardware configuration»</td></tr>
+          <tr><td class="n">DA 12</td><td>апаратна конфігурація виводів COM (для панелі 128×64)</td><td>«COM output scan direction»</td></tr>
+          <tr><td class="n">A4</td><td>показувати вміст RAM (A5 — засвітити весь екран, ігноруючи RAM)</td><td>«entire display on»</td></tr>
+          <tr><td class="n">20 00</td><td>горизонтальна адресація: після стовпця 127 — наступна сторінка</td><td>правильно</td></tr>
+          <tr><td class="n">8D 14</td><td>увімкнути вбудовану накачку (charge pump), без неї модуль на 3,3&nbsp;В лишається темним</td><td>правильно</td></tr>
+        </tbody>
+      </table></div>
+      <p class="key"><b>Головне</b>Дисплей — лише приймач. Кадр живе в RAM мікроконтролера, дисплей отримує його копію: 0x40 + байти сторінки.</p>
+    </article>
+
+    <details class="more">
+      <summary>Детальніше: STM32 HAL і пастка «двох передач»</summary>
+      <p>Приклад LMS для STM32 ініціалізує дисплей так:</p>
+      <pre class="code"><code>uint8_t control = 0x00;
+HAL_I2C_Master_Transmit(&amp;hi2c1, OLED_ADDR, &amp;control, 1, 50);                   // транзакція 1: S, адреса, 0x00, P
+HAL_I2C_Master_Transmit(&amp;hi2c1, OLED_ADDR, init_cmds, sizeof(init_cmds), 50);   // транзакція 2: S, адреса, 0xAE, …</code></pre>
+      <p><code>HAL_I2C_Master_Transmit</code> завжди закінчується STOP<sup class="cite" data-fact="4-3-hal-transmit-stop"></sup>. Друга транзакція — нова, і SSD1306 чекає в ній свій керувальний байт. Першим приходить 0xAE = 1010&nbsp;1110: дисплей прочитає його як керувальний байт (Co = 1, D/C# = 0), команда «вимкнути дисплей» зникне, а далі через біт Co частина команд теж піде як керувальні байти<sup class="cite" data-fact="lms-err-4-3-hal-two-tx"></sup>. Правильно — один буфер <code>{0x00, 0xAE, 0xD5, …}</code> в одному виклику, або <code>HAL_I2C_Mem_Write(&amp;hi2c1, 0x3C &lt;&lt; 1, 0x00, I2C_MEMADD_SIZE_8BIT, init_cmds, n, 50)</code>: HAL сам пошле 0x00 як «адресу регістра» в тій самій транзакції.</p>
+      <p>У Wire та сама думка: <code>beginTransmission</code> … <code>endTransmission</code> — одна транзакція, і керувальний байт має бути першим <code>write()</code> у кожній.</p>
+    </details>
+  </section>
+
+  <!-- ============================================================ 05 POE -->
+  <section class="hs" id="poe">
+    <h2><span class="n">05</span> Спрогнозуйте → перевірте → поясніть</h2>
+
+    <div class="predict" data-ok="1" data-gate="w-bcd"
+         data-why="decimal_to_bcd(47) = (4 << 4) | 7 = 0x47. Serial.println(x, HEX) друкує шістнадцяткові цифри без «0x», тобто «47». Число 0x2F — це 47 у звичайній двійковій формі; його дав би друк самого 47 у HEX, а не BCD-байта. А «71» вийде, якщо надрукувати BCD-байт без HEX.">
+      <span class="tag">Спрогнозуйте</span>
+      <p>Що надрукує <code>Serial.println(decimal_to_bcd(47), HEX);</code>, якщо <code>decimal_to_bcd(d) = ((d / 10) &lt;&lt; 4) | (d % 10)</code>?</p>
+      <div class="opts">
+        <button class="opt">2F, як написано в LMS</button>
+        <button class="opt">47</button>
+        <button class="opt">71</button>
+      </div>
+      <div class="fb" aria-live="polite"></div>
+    </div>
+    <div class="gated panel wide" id="w-bcd">
+      <div class="ph"><h3>Байти → числа</h3><span class="small">BCD, двійкове, big- і little-endian</span></div>
+      <div class="pb">
+        <div class="calc">
+          <label>Десяткове 0–99 <input type="number" id="bc-dec" value="47" min="0" max="99" inputmode="numeric"></label>
+        </div>
+        <p class="calc-out" id="bc-dec-out" aria-live="polite"></p>
+        <div class="seg-row" style="margin-top:14px"><span>Два байти з пристрою:</span>
+          <div class="seg" role="group" aria-label="Готові приклади" id="bc-pre">
+            <button type="button" data-v="47,00" aria-pressed="false">секунди 0x47</button>
+            <button type="button" data-v="19,80" aria-pressed="true">LMS: 0x19 0x80</button>
+            <button type="button" data-v="70,6B" aria-pressed="false">BME280 0x88/0x89</button>
+            <button type="button" data-v="80,00" aria-pressed="false">новий DS1307</button>
+          </div>
+        </div>
+        <div class="bytes-in">
+          <label>Байт за адресою n <input type="text" id="bc-b0" value="0x19" autocomplete="off" spellcheck="false"></label>
+          <label>Байт за адресою n+1 <input type="text" id="bc-b1" value="0x80" autocomplete="off" spellcheck="false"></label>
+        </div>
+        <div class="tbl-wrap"><table class="tbl-modes interp" aria-live="polite">
+          <thead><tr><th>Як читати</th><th>Результат</th></tr></thead>
+          <tbody id="bc-rows"></tbody>
+        </table></div>
+        <p class="small" id="bc-note"></p>
+      </div>
+    </div>
+
+    <div class="predict" data-ok="1" data-gate="w-fb"
+         data-why="Буфер Wire в Arduino-ESP32 — 128 байтів, і write() понад нього повертає 0. Керувальний байт 0x40 + 128 байтів сторінки = 129: останній байт кожної сторінки не піде. У горизонтальній адресації дисплей просто продовжує з того місця, де зупинився, тож кожна наступна сторінка зсувається ще на один стовпчик — картинка «їде» сходинками.">
+      <span class="tag">Спрогнозуйте</span>
+      <p>Arduino на ESP32 шле кадр так, як у прикладі LMS: для кожної з 8 сторінок одна передача Wire — <code>0x40</code> і 128 байтів. Що буде на екрані?</p>
+      <div class="opts">
+        <button class="opt">Усе правильно</button>
+        <button class="opt">Картинка зсувається сходинками</button>
+        <button class="opt">Нічого: дисплей відповість NACK</button>
+      </div>
+      <div class="fb" aria-live="polite"></div>
+    </div>
+    <div class="gated panel wide" id="w-fb">
+      <div class="ph"><h3>Кадр SSD1306: 8 сторінок × 128 стовпців</h3><span class="small">ліворуч — кадр у RAM ESP32-S3 (малюйте пальцем чи мишею), праворуч — що отримав дисплей</span></div>
+      <div class="pb">
+        <div class="oled-grid">
+          <div><p class="oled-h">Кадр у RAM (fb[1024])</p><canvas id="fb-cv" class="oled" width="512" height="256" role="img" aria-label="Кадр 128 на 64 пікселі в пам'яті мікроконтролера. Тонкі лінії ділять його на 8 сторінок по 8 рядків. Натискання перемикає піксель."></canvas></div>
+          <div><p class="oled-h">Екран (GDDRAM дисплея)</p><canvas id="gd-cv" class="oled" width="512" height="256" role="img" aria-label="Що показує дисплей після останнього надсилання кадру."></canvas></div>
+        </div>
+        <div class="btn-row">
+          <button type="button" class="btn" id="fb-clock">Намалювати годинник</button>
+          <button type="button" class="btn" id="fb-clear">Очистити кадр</button>
+          <button type="button" class="btn primary" id="fb-send">Надіслати на дисплей</button>
+        </div>
+        <div class="seg-row" style="margin-top:12px"><span>Як шлемо сторінку:</span>
+          <div class="seg" role="group" aria-label="Спосіб надсилання сторінки" id="fb-mode">
+            <button type="button" data-v="idf" aria-pressed="true">ESP-IDF: 0x40 + 128</button>
+            <button type="button" data-v="wire" aria-pressed="false">Wire: 0x40 + 128</button>
+            <button type="button" data-v="chunk" aria-pressed="false">Wire: 2 × (0x40 + 64)</button>
+          </div>
+        </div>
+        <div class="cnt" aria-live="polite">
+          <div><span>Транзакцій</span><b id="fb-tx">–</b></div>
+          <div><span>Байтів на шині</span><b id="fb-nb">–</b></div>
+          <div><span>Час на 100 / 400 кГц</span><b id="fb-t">–</b></div>
+          <div id="fb-okc"><span>Збігається з кадром</span><b id="fb-ok">–</b></div>
+        </div>
+        <p class="small" id="fb-note" aria-live="polite"></p>
+        <div class="insp">
+          <div>
+            <div class="calc">
+              <label>x (стовпець 0–127) <input type="number" id="fb-x" value="0" min="0" max="127" inputmode="numeric"></label>
+              <label>y (рядок 0–63) <input type="number" id="fb-y" value="0" min="0" max="63" inputmode="numeric"></label>
+            </div>
+            <button type="button" class="btn" id="fb-tog">Перемкнути піксель (x, y)</button>
+            <p class="calc-out" id="fb-where" aria-live="polite"></p>
+          </div>
+          <div class="colbits" id="fb-col" aria-label="Біти вибраного байта кадру"></div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============================================================ 06 worked → faded → independent -->
+  <section class="hs" id="example">
+    <h2><span class="n">06</span> Розбираємо приклад: сім байтів часу</h2>
+    <p>Пакетне читання 00h–06h з DS1307 повернуло <code>59 33 15 07 14 02 26</code>. Що показати на екрані?</p>
+    <span class="tag ex-label">Розібраний приклад</span>
+    <ol class="worked">
+      <li><b>Секунди, 0x59:</b> <span class="formula">0x59 &amp; 0x7F = 0x59 → 5·10 + 9 = 59</span><span class="why">чому так: біт 7 — CH; він 0, годинник іде. Решта — дві BCD-цифри.</span></li>
+      <li><b>Хвилини, 0x33:</b> <span class="formula">33</span><span class="why">чому так: біт 7 регістра 01h завжди 0, нічого знімати.</span></li>
+      <li><b>Години, 0x15:</b> <span class="formula">біт 6 = 0 → 24 год; 0x15 &amp; 0x3F → 15</span><span class="why">чому так: 0x15 = 0001&nbsp;0101, біт 6 нульовий.</span></li>
+      <li><b>День тижня 0x07, дата 0x14, місяць 0x02, рік 0x26:</b> <span class="formula">7 · 14.02.2026</span><span class="why">чому так: рік у DS1307 — дві цифри 00–99, «20» дописуємо самі. День тижня 1–7 — що означає 7, вирішуєте ви<sup class="cite" data-fact="4-3-ds1307-dow"></sup>.</span></li>
+      <li><b>На екран:</b> <span class="formula">15:33:59 · Sat 14.02.2026</span><span class="why">чому Sat: 14.02.2026 — субота; ми порахували її з дати, а не взяли з регістра 03h (див. ДЗ).</span></li>
+    </ol>
+    <span class="tag ex-label">Доробіть самі</span>
+    <ol class="faded">
+      <li><b>Задача:</b> ту саму бібліотеку переставили в 12-годинний режим, і регістр 02h показує <code>0x63</code>.</li>
+      <li>
+        <div class="try" data-ans="15" data-tol="0.001" data-unit="" data-dec="0">
+          <span class="tag">Ваша черга</span>
+          <p>Котра це година у 24-годинному записі?</p>
+          <details><summary>Підказка</summary>0x63 = 0110&nbsp;0011. Біт 6 = 1 — режим 12 год, біт 5 = 1 — PM, решта (<code>&amp; 0x1F</code>) = 0x03.</details>
+        </div>
+      </li>
+      <li>
+        <div class="try" data-ans="71" data-tol="0.001" data-unit="" data-dec="0">
+          <span class="tag">Ваша черга</span>
+          <p>Хтось забув перетворити BCD і друкує байт хвилин 0x47 через <code>%d</code>. Яке число побачить?</p>
+          <details><summary>Підказка</summary>4 × 16 + 7.</details>
+        </div>
+      </li>
+    </ol>
+    <div class="try" data-ans="10" data-tol="0.001" data-unit="Б" data-dec="0">
+      <span class="tag">Самостійно</span>
+      <h4>Скільки байтів (з адресними) пройде шиною при пакетному читанні 7 регістрів часу із записом адреси регістра?</h4>
+      <details><summary>Підказка</summary>Адреса + W, номер регістра, адреса + R, далі дані. START, Sr і STOP — не байти.</details>
+    </div>
+    <p class="note tip">Висновок: кожен байт на I²C — 9 тактів (8 біт + ACK). 10 байтів на 100&nbsp;кГц — 90 тактів, менше ніж 1&nbsp;мс. Читати час 10 разів за секунду можна без жодних витрат.</p>
+  </section>
+
+  <!-- ============================================================ 07 misconceptions -->
+  <section class="hs" id="mistakes">
+    <h2><span class="n">07</span> Типові помилки</h2>
+    <div class="myths">
+      <div class="myth">
+        <p class="seems">Адреса з даташита — це адреса, просто вписуйте її.</p>
+        <p class="truth">Даташит може давати 7-бітну адресу (0x3C) або весь перший байт (0x78/0x79). Wire і ESP-IDF хочуть 7 біт, HAL — зсунуту<sup class="cite" data-fact="4-3-hal-shifted-addr"></sup>.</p>
+        <p class="test">Перетворювач адреси в розділі 04: спробуйте 0x78 у Wire.</p>
+      </div>
+      <div class="myth">
+        <p class="seems">Новий DS1307 одразу показує час.</p>
+        <p class="truth">На новому чипі біт CH = 1, і генератор стоїть<sup class="cite" data-fact="4-3-ds1307-ch"></sup>. Запишіть час — секунди з CH = 0 — і він піде.</p>
+        <p class="test">Лабораторія вгорі: «Новий чип», потім кілька читань.</p>
+      </div>
+      <div class="myth">
+        <p class="seems">I²C — big-endian, тож два байти завжди склеюються як (b0 &lt;&lt; 8) | b1.</p>
+        <p class="truth">I²C задає лише порядок бітів у байті<sup class="cite" data-fact="4-3-i2c-msb-first"></sup>. Калібрування BME280 — молодшим байтом уперед<sup class="cite" data-fact="4-3-bme280-calib-le"></sup>.</p>
+        <p class="test">Віджет «Байти → числа», приклад BME280.</p>
+      </div>
+      <div class="myth">
+        <p class="seems">Щоб змінити піксель, прочитаю байт з дисплея, змінюю біт і запишу назад.</p>
+        <p class="truth">Через I²C SSD1306 нічого не віддає<sup class="cite" data-fact="4-3-ssd1306-write-only"></sup>. Тримайте кадр у RAM і пишіть із нього.</p>
+        <p class="test">Віджет кадру SSD1306 у розділі 05.</p>
+      </div>
+      <div class="myth">
+        <p class="seems"><code>delay(1000)</code> у циклі — і годинник оновлюється щосекунди.</p>
+        <p class="truth">Цикл триває 1000&nbsp;мс плюс час читання й малювання, тож раз на кілька десятків секунд одна секунда на екрані пропаде. Опитуйте регістр часто (кожні 100–200&nbsp;мс) і перемальовуйте, коли секунди змінилися<sup class="cite" data-fact="lms-err-4-3-delay-1000"></sup>.</p>
+        <p class="test">Код ДЗ у розділі 09.</p>
+      </div>
+    </div>
+    <!-- «Знайди несправність»: firmware snippets, exactly one fault per case (Study.hunt, script below) -->
+    <div class="hunt" id="hunt-i2c"></div>
+  </section>
+
+  <!-- ============================================================ 08 circuit -->
+  <section class="hs" id="circuit">
+    <h2><span class="n">08</span> Схема і макетка</h2>
+    <p>Шина I²C — на <b>GPIO8 (SDA)</b> і <b>GPIO9 (SCL)</b>: це типові виводи Arduino-ESP32 для S3<sup class="cite" data-fact="core-s3-i2c-default-pins"></sup>, а в ESP-IDF можна взяти будь-які вільні. LMS пише <code>Wire.begin(21, 22)</code> — це класичний ESP32; GPIO22 в ESP32-S3 немає зовсім<sup class="cite" data-fact="s3-gpio-numbering"></sup><sup class="cite" data-fact="lms-err-4-3-wire-21-22"></sup>.</p>
+    <p><b>Живлення DS1307 — 5&nbsp;В.</b> Чип працює від 4,5–5,5&nbsp;В, а при напрузі нижче 1,25 × V<sub>BAT</sub> (≈3,75&nbsp;В з батарейкою 3&nbsp;В) закриває доступ до регістрів<sup class="cite" data-fact="4-3-ds1307-vcc"></sup>. Від 3,3&nbsp;В він не заговорить. Добра новина: його входи бачать «1» від 2,2&nbsp;В, а лінії SDA/SCL можна підтягувати до будь-якої напруги до 5,5&nbsp;В незалежно від живлення<sup class="cite" data-fact="4-3-ds1307-vcc"></sup>. Тому DS1307 живимо від 5V плати, а шину підтягуємо до 3,3&nbsp;В. Виводи ESP32-S3 5&nbsp;В не витримують<sup class="cite" data-fact="s3-not-5v-tolerant"></sup>.</p>
+    <p><b>Обережно з модулем.</b> На поширених модулях «Tiny RTC» на платі стоять свої резистори підтяжки SDA/SCL до VCC модуля, тобто до 5&nbsp;В<sup class="cite" data-fact="4-3-tinyrtc-pullups"></sup>. Перевірте мультиметром: на SDA модуля без проводів до ESP32 не має бути 5&nbsp;В. Якщо є — зніміть ці два резистори або живіть модуль так, щоб підтяжки йшли на 3,3&nbsp;В. Простіший шлях — модуль на DS3231: він працює від 2,3–5,5&nbsp;В, має ту саму адресу 0x68 і ті самі регістри часу 00h–06h<sup class="cite" data-fact="4-3-ds3231"></sup>.</p>
+    <figure class="dual wide" id="dual-i2c" data-nets="sda=SDA · GPIO8; scl=SCL · GPIO9; v33=3V3; v5=5V (лише живлення DS1307); gnd=GND">
+      <div class="view" data-view="sch">
+        <svg viewBox="0 0 420 330" role="img" aria-label="Схема: U1 ESP32-S3 ліворуч. GPIO8 — лінія SDA, GPIO9 — лінія SCL. Резистори R1 і R2 по 4,7 кОм підтягують SDA і SCL до 3V3. Праворуч U2 — OLED SSD1306, живлення 3V3, і U3 — модуль DS1307, живлення 5V. SDA і SCL обох модулів з'єднано з лініями шини, GND спільна.">
+          <rect class="sch-w" x="6" y="40" width="70" height="250" rx="3"/>
+          <text class="sch-ref" x="6" y="30">U1 · ESP32-S3</text>
+          <!-- 3V3 rail -->
+          <use class="sch-sym net-3v3" data-net="v33" href="#mcu-pin" x="96" y="70" transform="rotate(180 96 70)"/>
+          <text class="sch-pin net-3v3" data-net="v33" x="70" y="75" text-anchor="end">3V3</text>
+          <path class="sch-w net-3v3" data-net="v33" d="M96 70H140V20H310V76H330"/>
+          <path class="sch-w net-3v3" data-net="v33" d="M140 20H170M200 20V40"/>
+          <!-- pull-ups -->
+          <use class="sch-sym" href="#res" x="170" y="20" transform="rotate(90 170 20)"/>
+          <text class="sch-ref" x="162" y="48" text-anchor="end">R1</text><text class="sch-val" x="162" y="64" text-anchor="end">4,7к</text>
+          <use class="sch-sym" href="#res" x="200" y="40" transform="rotate(90 200 40)"/>
+          <text class="sch-ref" x="208" y="72">R2</text><text class="sch-val" x="208" y="88">4,7к</text>
+          <!-- SDA -->
+          <use class="sch-sym net-sig" data-net="sda" href="#mcu-pin" x="96" y="130" transform="rotate(180 96 130)"/>
+          <text class="sch-pin net-sig" data-net="sda" x="70" y="135" text-anchor="end">8</text>
+          <path class="sch-w net-sig" data-net="sda" d="M96 130H330M170 80V130M270 130V230H330"/>
+          <use class="sch-sym net-sig" data-net="sda" href="#dot" x="170" y="130"/>
+          <use class="sch-sym net-sig" data-net="sda" href="#dot" x="270" y="130"/>
+          <text class="sch-val" x="110" y="124">SDA</text>
+          <!-- SCL -->
+          <use class="sch-sym net-sig2" data-net="scl" href="#mcu-pin" x="96" y="160" transform="rotate(180 96 160)"/>
+          <text class="sch-pin net-sig2" data-net="scl" x="70" y="165" text-anchor="end">9</text>
+          <path class="sch-w net-sig2" data-net="scl" d="M96 160H330M200 100V160M250 160V250H330"/>
+          <use class="sch-sym net-sig2" data-net="scl" href="#dot" x="200" y="160"/>
+          <use class="sch-sym net-sig2" data-net="scl" href="#dot" x="250" y="160"/>
+          <text class="sch-val" x="110" y="176">SCL</text>
+          <!-- OLED -->
+          <rect class="sch-w" x="330" y="60" width="84" height="140" rx="3"/>
+          <text class="sch-ref" x="414" y="52" text-anchor="end">U2 · SSD1306</text>
+          <text class="sch-pin" x="336" y="80">VCC</text>
+          <text class="sch-pin" x="336" y="135">SDA</text>
+          <text class="sch-pin" x="336" y="165">SCL</text>
+          <text class="sch-val" x="372" y="110" text-anchor="middle">0x3C</text>
+          <!-- RTC -->
+          <rect class="sch-w" x="330" y="210" width="84" height="100" rx="3"/>
+          <text class="sch-ref" x="414" y="326" text-anchor="end">U3 · DS1307</text>
+          <text class="sch-pin" x="336" y="235">SDA</text>
+          <text class="sch-pin" x="336" y="255">SCL</text>
+          <text class="sch-pin" x="336" y="278">VCC</text>
+          <text class="sch-pin" x="336" y="300">GND</text>
+          <text class="sch-val" x="400" y="235" text-anchor="end">0x68</text>
+          <!-- 5V to RTC -->
+          <use class="sch-sym net-5v" data-net="v5" href="#mcu-pin" x="96" y="220" transform="rotate(180 96 220)"/>
+          <text class="sch-pin net-5v" data-net="v5" x="70" y="225" text-anchor="end">5V</text>
+          <path class="sch-w net-5v" data-net="v5" d="M96 220H230V273H330"/>
+          <!-- GND -->
+          <use class="sch-sym net-gnd" data-net="gnd" href="#mcu-pin" x="96" y="270" transform="rotate(180 96 270)"/>
+          <text class="sch-pin net-gnd" data-net="gnd" x="70" y="275" text-anchor="end">GND</text>
+          <path class="sch-w net-gnd" data-net="gnd" d="M96 270H210V296H330M210 270V190H330"/>
+          <text class="sch-pin" x="336" y="195">GND</text>
+          <text class="sch-val" x="8" y="322">підтяжки — лише до 3V3</text>
+        </svg>
+      </div>
+      <div class="view" data-view="bb" data-label="Модулі й дроти">
+        <svg viewBox="0 0 420 330" role="img" aria-label="Дроти між модулями: YD-ESP32-S3 ліворуч, праворуч зверху OLED з чотирма виводами, знизу модуль годинника. Синій дріт SDA від GPIO8 до SDA обох модулів, фіолетовий SCL від GPIO9, помаранчевий 3V3 до OLED і до резисторів підтяжки, червоний 5V лише до модуля годинника, чорний GND до обох.">
+          <rect class="pic-mod" x="10" y="30" width="110" height="270" rx="8"/>
+          <text class="svg-b" x="65" y="56" text-anchor="middle">YD-ESP32-S3</text>
+          <text class="svg-m" x="112" y="100" text-anchor="end">3V3</text>
+          <text class="svg-m" x="112" y="140" text-anchor="end">GPIO8</text>
+          <text class="svg-m" x="112" y="180" text-anchor="end">GPIO9</text>
+          <text class="svg-m" x="112" y="230" text-anchor="end">5V</text>
+          <text class="svg-m" x="112" y="270" text-anchor="end">GND</text>
+          <rect class="pic-mod" x="290" y="20" width="120" height="110" rx="6"/>
+          <rect x="300" y="30" width="100" height="56" rx="3" fill="#05070a"/>
+          <text x="350" y="64" fill="#7fd4ff" font-family="JetBrains Mono, monospace" font-size="14" text-anchor="middle">15:33:59</text>
+          <text class="svg-m" x="350" y="104" text-anchor="middle" style="font-size:11px">GND VCC SCL SDA*</text>
+          <text class="svg-m" x="350" y="122" text-anchor="middle" style="font-size:11px">SSD1306 · 3,3 В</text>
+          <rect class="pic-mod" x="290" y="180" width="120" height="120" rx="6"/>
+          <circle cx="350" cy="230" r="26" fill="none" stroke="var(--line-strong)"/>
+          <text class="svg-m" x="350" y="234" text-anchor="middle" style="font-size:11px">CR2032</text>
+          <text class="svg-m" x="350" y="276" text-anchor="middle" style="font-size:11px">SCL SDA VCC GND*</text>
+          <text class="svg-m" x="350" y="294" text-anchor="middle" style="font-size:11px">DS1307 · 5 В</text>
+          <path class="net-3v3" data-net="v33" d="M120 96H230V50H290" fill="none" stroke-width="3"/>
+          <path class="net-sig" data-net="sda" d="M120 136H250V92H290M250 136V200H290" fill="none" stroke-width="3"/>
+          <path class="net-sig2" data-net="scl" d="M120 176H262V106H290M262 176V214H290" fill="none" stroke-width="3"/>
+          <path class="net-5v" data-net="v5" d="M120 226H274V248H290" fill="none" stroke-width="3"/>
+          <path class="net-gnd" data-net="gnd" d="M120 266H240V284H290M240 266V64H290" fill="none" stroke-width="3"/>
+          <rect x="180" y="104" width="10" height="24" fill="var(--panel)" stroke="var(--ink)"/>
+          <rect x="198" y="144" width="10" height="24" fill="var(--panel)" stroke="var(--ink)"/>
+          <path d="M185 96V104M185 128V136M203 96V144M203 168V176" stroke="var(--ink)" stroke-width="1.5"/>
+          <text class="svg-m" x="160" y="320" style="font-size:11px">* порядок виводів буває різний</text>
+        </svg>
+      </div>
+      <figcaption>Наведіть або торкніться лінії: той самий вузол підсвітиться на обох видах. Резистори R1/R2 — по одному на SDA і SCL, до 3V3.</figcaption>
+    </figure>
+    <p class="small">Скільки підтяжок на шині? Багато OLED-модулів мають свої резистори на SDA/SCL. Вони стоять паралельно з вашими: дві по 4,7&nbsp;кОм дають ≈2,35&nbsp;кОм. ESP-IDF радить 2–5&nbsp;кОм<sup class="cite" data-fact="4-3-idf-pullups"></sup>, тож це ще нормально; якщо на модулі вже є підтяжки до 3,3&nbsp;В, R1/R2 можна не ставити. Внутрішні підтяжки ESP32-S3 для шини заслабкі<sup class="cite" data-fact="4-3-idf-pullups"></sup>.</p>
+  </section>
+
+  <!-- ============================================================ 09 home lab -->
+  <section class="hs" id="lab">
+    <h2><span class="n">09</span> Домашнє завдання: I²C годинник</h2>
+    <p>Завдання LMS: ініціалізувати дисплей SSD1306 128×64; читати поточний час із DS1307; показувати час як <b>HH:MM:SS</b> (15:33:59) і дату як <b>EEE DD.MM.YYYY</b> (Sat 14.02.2026); оновлювати екран щонайменше раз на секунду; код структурований — окремі функції для ініціалізації, читання часу й оновлення екрана. Опційно: DS18B20 і температура під часом; анімація секунд (прогрес-бар, крапки); години й хвилини жирним, решта звичайним. Код і результат — на GitHub, у назві репозиторію, гілки чи коміту — номер модуля й уроку, посилання — у LMS.</p>
+    <p>Потрібно: YD-ESP32-S3, OLED SSD1306 128×64 на I²C, модуль DS1307 (або DS3231) з батарейкою CR2032, два резистори 4,7&nbsp;кОм (якщо на модулях немає своїх підтяжок до 3,3&nbsp;В), макетка, дроти. Бажано — логічний аналізатор на GPIO8/9. Наступне ДЗ (4.4) додасть на цей самий екран дані BME280, тож функції пишіть так, щоб у кадрі лишалось місце знизу.</p>
+    <div class="note"><b>Стан коду.</b> Готового проєкту в репозиторії ще немає. Нижче — опорний скелет для ESP-IDF: ми <b>зібрали його без попереджень</b> на ESP-IDF 6.1 у PlatformIO, але <b>на платі не запускали</b>. Це підказка до структури, а не здана робота.</div>
+    <h3>План</h3>
+    <ol>
+      <li><b>Шина.</b> Зберіть схему розділу 08. Перш ніж під'єднувати ESP32-S3, виміряйте напругу на SDA і SCL модулів: має бути 3,3&nbsp;В або 0, але не 5&nbsp;В.</li>
+      <li><b>Сканер.</b> Прошийте сканер з уроку 4.2: має знайти 0x3C і 0x68 (на модулі «Tiny RTC» ще й EEPROM). Якщо немає — розділ 08, а не код.</li>
+      <li><b>Шина на 100&nbsp;кГц.</b> DS1307 працює лише в стандартному режимі 100&nbsp;кГц<sup class="cite" data-fact="4-3-ds1307-100k"></sup>, а пристрої стандартного режиму не можна ставити на шину, де ходить 400&nbsp;кГц<sup class="cite" data-fact="4-3-i2c-sm-not-upward"></sup>. Тож уся шина — 100&nbsp;кГц. Повний кадр дисплея — ≈95&nbsp;мс, для годинника досить.</li>
+      <li><b>Дисплей.</b> <code>oled_init()</code>: <b>одна</b> транзакція <code>{0x00, команди…}</code>. Перевірка: залийте кадр 0xFF — екран має засвітитись увесь.</li>
+      <li><b>Годинник.</b> <code>rtc_read()</code>: пакетне читання 7 байтів з 00h, BCD → числа, маски службових бітів. Якщо CH = 1 — один раз запишіть час (<code>rtc_set()</code>).</li>
+      <li><b>День тижня.</b> Регістр 03h — просто лічильник 1–7, що збільшується опівночі; яке число означає неділю, вирішує той, хто ставив час<sup class="cite" data-fact="4-3-ds1307-dow"></sup>. Надійніше порахувати день з дати (алгоритм Сакамото в коді) або при записі часу класти в 03h правильне значення за своєю домовленістю.</li>
+      <li><b>Оновлення без delay.</b> Читайте час кожні 100&nbsp;мс і перемальовуйте лише тоді, коли змінилися секунди. Так жодна секунда не пропаде і шина не зайнята даремно. Ще точніший варіант — вихід SQW/OUT DS1307 на 1&nbsp;Гц на переривання GPIO.</li>
+      <li><b>Текст.</b> Шрифт — таблиця байтів. Класичний 5×7 з Adafruit GFX (<code>glcdfont.c</code>) зберігає кожен символ як 5 байтів-стовпців з D0 зверху<sup class="cite" data-fact="4-3-glcdfont"></sup> — рівно в тому форматі, в якому SSD1306 приймає байт сторінки. Символ копіюється в кадр без жодних перетворень. Більше шрифтів — у бібліотеці u8g2; в ESP-IDF також є драйвер <code>esp_lcd</code> для SSD1306 (ініціалізація і <code>esp_lcd_panel_draw_bitmap()</code>), але без шрифтів<sup class="cite" data-fact="4-3-esp-lcd-ssd1306"></sup>.</li>
+      <li><b>Лог.</b> Кожну нову секунду друкуйте той самий рядок у монітор порту — у 4.4 це стане вимогою.</li>
+    </ol>
+    <details class="more">
+      <summary>Опорний скелет: src/main.c (ESP-IDF, driver/i2c_master.h)</summary>
+<pre class="code"><code>#include &lt;stdbool.h&gt;
+#include &lt;stdint.h&gt;
+#include &lt;stdio.h&gt;
+#include &lt;string.h&gt;
+#include "driver/i2c_master.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/task.h"
+
+// Модуль 4, урок 4.3, ДЗ «I²C годинник»: SSD1306 128×64 + DS1307 на одній шині I²C.
+#define PIN_SDA   GPIO_NUM_8   // типові SDA/SCL Arduino-ESP32 для S3; в ESP-IDF можна будь-які вільні
+#define PIN_SCL   GPIO_NUM_9
+#define BUS_HZ    100000       // DS1307 уміє лише 100 кГц, тож уся шина — 100 кГц
+#define OLED_ADDR 0x3C         // 7-бітні адреси: ESP-IDF сам допише біт R/W
+#define RTC_ADDR  0x68
+#define SET_TIME  0            // 1 — один раз записати час нижче в DS1307, потім знову 0
+#define SET_Y 2026
+#define SET_MO 2
+#define SET_D 14
+#define SET_H 15
+#define SET_MI 33
+#define SET_S 0
+
+extern const uint8_t font[];  // glcdfont.c з Adafruit GFX: 5 байтів-стовпців на символ, D0 зверху
+static i2c_master_dev_handle_t oled, rtc;
+static uint8_t fb[8][128];    // кадр у RAM: 8 сторінок × 128 стовпців = 1024 Б (SSD1306 через I²C не читається)
+static const char *DOW[] = {"Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"};
+
+typedef struct { int sec, min, hour, day, mon, year; bool halted; } rtc_time_t;
+
+static int bcd2dec(uint8_t b) { return (b &gt;&gt; 4) * 10 + (b &amp; 0x0F); }
+static uint8_t dec2bcd(int d) { return (uint8_t)(((d / 10) &lt;&lt; 4) | (d % 10)); }
+
+static int weekday(int y, int m, int d) {  // 0 = неділя (алгоритм Сакамото); регістру 03h не віримо
+    static const int t[] = {0, 3, 2, 5, 0, 3, 5, 1, 4, 6, 2, 4};
+    if (m &lt; 3) y--;
+    return (y + y / 4 - y / 100 + y / 400 + t[m - 1] + d) % 7;
+}
+
+static void bus_init(void) {
+    i2c_master_bus_config_t bus = {
+        .i2c_port = I2C_NUM_0,
+        .sda_io_num = PIN_SDA,
+        .scl_io_num = PIN_SCL,
+        .clk_source = I2C_CLK_SRC_DEFAULT,
+        .glitch_ignore_cnt = 7,
+        .flags.enable_internal_pullup = false,  // зовнішні 4,7 кОм до 3V3
+    };
+    i2c_master_bus_handle_t h;
+    ESP_ERROR_CHECK(i2c_new_master_bus(&amp;bus, &amp;h));
+    i2c_device_config_t dev = {.dev_addr_length = I2C_ADDR_BIT_LEN_7, .scl_speed_hz = BUS_HZ};
+    dev.device_address = OLED_ADDR;
+    ESP_ERROR_CHECK(i2c_master_bus_add_device(h, &amp;dev, &amp;oled));
+    dev.device_address = RTC_ADDR;
+    ESP_ERROR_CHECK(i2c_master_bus_add_device(h, &amp;dev, &amp;rtc));
+}
+
+static void oled_init(void) {
+    static const uint8_t cmd[] = {
+        0x00,                    // керувальний байт: далі лише команди
+        0xAE,                    // дисплей вимкнено
+        0xD5, 0x80, 0xA8, 0x3F,  // частота генератора; мультиплекс 64
+        0xD3, 0x00, 0x40,        // зсув 0; початковий рядок 0
+        0x8D, 0x14,              // увімкнути накачку (charge pump)
+        0x20, 0x00,              // горизонтальна адресація
+        0xA1, 0xC8,              // дзеркало стовпців; сканування COM знизу вгору
+        0xDA, 0x12,              // апаратна конфігурація виводів COM (для 64 рядків)
+        0x81, 0xCF, 0xD9, 0xF1, 0xDB, 0x40,  // контраст, передзаряд, VCOMH
+        0xA4, 0xA6, 0xAF,        // показувати вміст RAM; не інверсія; дисплей увімкнено
+    };
+    ESP_ERROR_CHECK(i2c_master_transmit(oled, cmd, sizeof cmd, 100));  // ОДНА транзакція
+}
+
+static void oled_flush(void) {
+    static const uint8_t win[] = {0x00, 0x21, 0, 127, 0x22, 0, 7};  // вікно: стовпці 0–127, сторінки 0–7
+    ESP_ERROR_CHECK(i2c_master_transmit(oled, win, sizeof win, 100));
+    uint8_t buf[1 + 128];
+    for (int p = 0; p &lt; 8; p++) {
+        buf[0] = 0x40;  // керувальний байт: далі дані в GDDRAM
+        memcpy(buf + 1, fb[p], 128);
+        ESP_ERROR_CHECK(i2c_master_transmit(oled, buf, sizeof buf, 100));
+    }
+}
+
+static void draw_text(int x, int page, const char *s) {  // 6 px на символ: 5 стовпців + проміжок
+    for (; *s &amp;&amp; x &lt;= 122; s++, x += 6)
+        for (int i = 0; i &lt; 5; i++) fb[page][x + i] = font[(uint8_t)*s * 5 + i];
+}
+
+static void draw_big(int x, int page, const char *s) {  // ×2: символ 10×14 на двох сторінках
+    for (; *s &amp;&amp; x &lt;= 116; s++, x += 12)
+        for (int i = 0; i &lt; 5; i++) {
+            uint8_t col = font[(uint8_t)*s * 5 + i];
+            uint16_t tall = 0;
+            for (int b = 0; b &lt; 8; b++)
+                if (col &amp; (1 &lt;&lt; b)) tall |= 3u &lt;&lt; (2 * b);  // кожен піксель — два по вертикалі
+            for (int k = 0; k &lt; 2; k++) {                    // і два по горизонталі
+                fb[page][x + 2 * i + k] = tall &amp; 0xFF;
+                fb[page + 1][x + 2 * i + k] = tall &gt;&gt; 8;
+            }
+        }
+}
+
+static bool rtc_read(rtc_time_t *t) {
+    uint8_t reg = 0x00, r[7];
+    // запис 0x00 → repeated START → читання 7 байтів 00h–06h (вказівник іде сам)
+    if (i2c_master_transmit_receive(rtc, &amp;reg, 1, r, sizeof r, 100) != ESP_OK) return false;
+    t-&gt;halted = r[0] &amp; 0x80;  // CH = 1: генератор стоїть
+    t-&gt;sec = bcd2dec(r[0] &amp; 0x7F);
+    t-&gt;min = bcd2dec(r[1]);
+    if (r[2] &amp; 0x40) {  // 12-годинний режим: біт 5 — PM
+        int h = bcd2dec(r[2] &amp; 0x1F) % 12;
+        t-&gt;hour = (r[2] &amp; 0x20) ? h + 12 : h;
+    } else {
+        t-&gt;hour = bcd2dec(r[2] &amp; 0x3F);
+    }
+    t-&gt;day = bcd2dec(r[4]);
+    t-&gt;mon = bcd2dec(r[5]);
+    t-&gt;year = 2000 + bcd2dec(r[6]);
+    return true;
+}
+
+static void rtc_set(void) {  // секунди з CH = 0 — генератор запускається
+    uint8_t w[] = {0x00, dec2bcd(SET_S), dec2bcd(SET_MI), dec2bcd(SET_H),  // години: біт 6 = 0, 24 год
+                   (uint8_t)(weekday(SET_Y, SET_MO, SET_D) + 1), dec2bcd(SET_D), dec2bcd(SET_MO), dec2bcd(SET_Y % 100)};
+    ESP_ERROR_CHECK(i2c_master_transmit(rtc, w, sizeof w, 100));
+}
+
+void app_main(void) {
+    bus_init();
+    oled_init();
+    rtc_time_t t;
+    if (SET_TIME || (rtc_read(&amp;t) &amp;&amp; t.halted)) rtc_set();
+
+    int last = -1;
+    while (1) {
+        if (rtc_read(&amp;t) &amp;&amp; t.sec != last) {  // малюємо лише тоді, коли змінилась секунда
+            last = t.sec;
+            char a[32], b[40];
+            snprintf(a, sizeof a, "%02d:%02d:%02d", t.hour, t.min, t.sec);
+            snprintf(b, sizeof b, "%s %02d.%02d.%04d", DOW[weekday(t.year, t.mon, t.day)], t.day, t.mon, t.year);
+            memset(fb, 0, sizeof fb);
+            draw_big(16, 2, a);   // 8 символів × 12 px = 96 px, по центру
+            draw_text(22, 5, b);  // 14 символів × 6 px
+            oled_flush();
+            printf("%s  %s\n", a, b);
+        }
+        vTaskDelay(pdMS_TO_TICKS(100));  // опитуємо 10 разів за секунду — жодна секунда не пропаде
+    }
+}</code></pre>
+      <p class="small"><code>src/CMakeLists.txt</code>: <code>idf_component_register(SRCS "main.c" "font.c" REQUIRES esp_driver_i2c)</code>; <code>font.c</code> — масив <code>const uint8_t font[]</code> з <code>glcdfont.c</code> Adafruit GFX (ліцензія BSD, збережіть її заголовок). Перемальовуємо весь кадр, бо так простіше; оптимізація — слати лише сторінки 2–3 (час) і 5 (дата). У Rust (esp-idf-hal) запис-потім-читання — це метод <code>write_read(0x68, &amp;[0x00], &amp;mut buf, …)</code> драйвера I²C.</p>
+    </details>
+    <details class="more">
+      <summary>Очікуваний вигляд монітора (не запис із плати)</summary>
+<pre class="code"><code>15:33:00  Sat 14.02.2026
+15:33:01  Sat 14.02.2026
+15:33:02  Sat 14.02.2026</code></pre>
+      <p class="small">Рядок на кожну нову секунду, без пропусків. Пропуск секунди — ознака того, що цикл довший за секунду.</p>
+    </details>
+    <div class="tbl">
+    <table class="measure" data-key="4-3-clock">
+      <caption>Ваша таблиця: перевірки годинника</caption>
+      <thead><tr><th>Перевірка</th><th>Прогноз</th><th>Що побачили</th><th>Пояснення</th></tr></thead>
+      <tbody>
+        <tr><th>Напруга на SDA модуля DS1307 без ESP32-S3</th><td data-col="pred"></td><td data-col="seen"></td><td data-col="note"></td></tr>
+        <tr><th>Сканер: які адреси знайдено</th><td data-col="pred"></td><td data-col="seen"></td><td data-col="note"></td></tr>
+        <tr><th>Сирий байт 00h на новому чипі</th><td data-col="pred"></td><td data-col="seen"></td><td data-col="note"></td></tr>
+        <tr><th>Секунди підряд у моніторі за 2 хв: чи є пропуски</th><td data-col="pred"></td><td data-col="seen"></td><td data-col="note"></td></tr>
+        <tr><th>Час після вимкнення живлення на 1 хв (з батарейкою)</th><td data-col="pred"></td><td data-col="seen"></td><td data-col="note"></td></tr>
+        <tr><th>Тривалість oled_flush() (esp_timer_get_time)</th><td data-col="pred"></td><td data-col="seen"></td><td data-col="note"></td></tr>
+      </tbody>
+    </table>
+    </div>
+    <p class="small">Таблиця зберігається лише у вашому браузері. Модулі під'єднуйте й від'єднуйте при вимкненому живленні.</p>
+    <p><b>Розширення: що якщо…</b> показувати секунди прогрес-баром у сторінці 7 (128 стовпців / 60)? Перемальовувати тільки змінені сторінки й поміряти, скільки це економить? Підключити DS18B20 (1-Wire, не I²C) на вільний GPIO і показувати температуру під датою?</p>
+  </section>
+
+  <!-- ============================================================ 10 self-check -->
+  <section class="hs" id="check">
+    <h2><span class="n">10</span> Самоперевірка</h2>
+    <div class="quiz" data-src="4-3" data-mode="stepper"></div>
+  </section>
+
+  <!-- ============================================================ 11 cards -->
+  <section class="hs" id="cards">
+    <h2><span class="n">11</span> Картки уроку</h2>
+    <div class="deck-mini" data-deck="4-3" data-n="8"></div>
+  </section>
+
+  <!-- ============================================================ 12 team challenge -->
+  <section class="hs" id="challenge">
+    <h2><span class="n">12</span> Командний виклик</h2>
+    <article class="challenge">
+      <span class="tag">Командний виклик</span>
+      <h3>Скільки коштує кадр</h3>
+      <dl>
+        <dt>Мета</dt><dd>На стенді ДЗ поміряйте, скільки триває оновлення екрана: повний кадр (8 сторінок) і лише змінені сторінки (час і дата), на 100&nbsp;кГц. Окремо, з від'єднаним DS1307, — те саме на 400&nbsp;кГц. Порівняйте з розрахунком «байти × 9 тактів / частота».</dd>
+        <dt>Здати</dt><dd>Таблиця «режим × частота × розрахунок, мс × вимір, мс» (щонайменше 20 вимірів <code>esp_timer_get_time()</code> на рядок, середнє), знімок аналізатора однієї сторінки з керувальним байтом 0x40 і висновок одним абзацом.</dd>
+        <dt>Ролі</dt><dd><ul><li><b>Збирач</b>: стенд і прошивка, де режим і частота міняються одним <code>#define</code>;</li><li><b>Вимірювач</b>: таймер у коді й аналізатор на GPIO8/9;</li><li><b>Доповідач</b>: допис у «Командні виклики» з таблицею;</li><li><b>Скептик</b>: рахує байти на шині вручну і шукає, звідки різниця між розрахунком і виміром.</li></ul></dd>
+        <dt>Критерії</dt><dd><details class="more"><summary>4 критерії по 0–2 бали</summary><p>Кожен 0–2 бали. <b>Режими:</b> 2 — повний кадр і змінені сторінки на обох частотах, 1 — частина, 0 — один вимір. <b>Повторення:</b> 2 — 20 вимірів і середнє, 1 — менше, 0 — один. <b>Аналізатор:</b> 2 — видно адресу, 0x40 і початок даних сторінки, 1 — просто знімок, 0 — немає. <b>Висновок:</b> 2 — порівнює з розрахунком і пояснює різницю, 1 — лише числа, 0 — немає.</p></details></dd>
+        <dt>Ускладнення</dt><dd>Перенесіть <code>oled_flush()</code> в окрему задачу FreeRTOS і перевірте, чи впливає вона на рівномірність читання часу.</dd>
+        <dt>Термін</dt><dd>до понеділка 10:00</dd>
+        <dt>Як здати</dt><dd>GitHub Discussions → «Командні виклики», тема «4.3 Скільки коштує кадр · команда …».</dd>
+      </dl>
+    </article>
+  </section>
+
+  <!-- ============================================================ 13 in the call -->
+  <section class="hs" id="incall">
+    <h2><span class="n">13</span> На занятті</h2>
+    <p>Підготуйте до дзвінка: ESP32-S3, OLED і модуль годинника на макетці за розділом 08 (з перевіреною напругою на SDA), сканер з уроку 4.2, що знаходить 0x3C і 0x68, пройдені лабораторія DS1307 і обидва віджети розділу 05.</p>
+    <h3>План дзвінка</h3>
+    <ol class="callplan">
+      <li><span class="cp-t">0–15 хв</span><span class="cp-a">Збір, розминка, найменш зрозуміле з квитків 4.2</span><span class="cp-r">усі</span></li>
+      <li><span class="cp-t">15–22 хв</span><span class="cp-a">Задача до теорії: «Як прочитати з датчика саме хвилини, а не секунди, якщо на шині є лише "запиши байти" і "прочитай байти"?» Версії в чат</span><span class="cp-r">усі</span></li>
+      <li><span class="cp-t">22–35 хв</span><span class="cp-a">Адреси: перетворювач, ConcepTest 1</span><span class="cp-r">усі</span></li>
+      <li><span class="cp-t">35–50 хв</span><span class="cp-a">Лабораторія DS1307: Sr, автоінкремент, CH, «лише читання»</span><span class="cp-r">усі</span></li>
+      <li><span class="cp-t">50–58 хв</span><span class="cp-a">BCD і порядок байтів, ConcepTest 2</span><span class="cp-r">усі</span></li>
+      <li><span class="cp-t">58–65 хв</span><span class="cp-a">Перерва; охочі лишають камеру на макетці</span></li>
+      <li><span class="cp-t">65–90 хв</span><span class="cp-a">SSD1306: кадр, сторінки, ініціалізація однією транзакцією. Наживо: дисплей засвічується від кадру 0xFF</span><span class="cp-r">Збирач</span></li>
+      <li><span class="cp-t">90–100 хв</span><span class="cp-a">«Знайди несправність» з розділу 07</span><span class="cp-r">усі</span></li>
+      <li><span class="cp-t">100–110 хв</span><span class="cp-a">Видача виклику «Скільки коштує кадр», ролі</span><span class="cp-r">команди</span></li>
+      <li><span class="cp-t">110–120 хв</span><span class="cp-a">Квиток на вихід (розділ 14)</span><span class="cp-r">усі</span></li>
+    </ol>
+    <div class="tnote">
+      <p><b>Продуктивна невдача (7 хв, до теорії):</b> «Сканер бачить DS1307 на 0x68. Читаємо один байт <code>Wire.requestFrom(0x68, 1)</code> і отримуємо щоразу різні числа: то секунди, то щось незрозуміле. Чому?» Очікувано: «завада», «погані контакти». Слова «вказівник регістра» дайте лише після обговорення: без запису адреси регістра читання починається там, де вказівник зупинився минулого разу.</p>
+      <p><b>ConcepTest 1:</b> «У даташиті SSD1306 адреса записана як 0x78. Що передати в <code>HAL_I2C_Master_Transmit</code>?» А — 0x3C; Б — 0x78; В — 0xF0.</p>
+      <details class="t-spoiler"><summary>Відповідь і очікуваний розподіл</summary><p>Правильно Б: HAL чекає вже зсунуту адресу, а 0x78 і є 0x3C &lt;&lt; 1. Очікувано багато А — «адреса ж 0x3C». В — у тих, хто зсуває ще раз. Покажіть перетворювач адреси з HAL.</p></details>
+      <p><b>ConcepTest 2:</b> «Регістри 0x88 і 0x89 BME280 повернули 0x70 і 0x6B. Чому дорівнює dig_T1?» А — 0x706B; Б — 0x6B70; В — залежить від I²C.</p>
+      <details class="t-spoiler"><summary>Відповідь і очікуваний розподіл</summary><p>Правильно Б: у таблиці калібрування молодший байт за меншою адресою. А оберуть ті, хто повірив, що «I²C — big-endian». В — гарна нагода сказати, що I²C тут ні до чого.</p></details>
+      <p><b>POE (наживо, 8 хв):</b> Збирач розбиває ініціалізацію на дві передачі (спершу 0x00, потім команди). Стіна прогнозів: «що покаже дисплей?» Чесно: ми цього не міряли; за даташитом 0xAE піде як керувальний байт, і частина команд загубиться. Порівняйте з тим, що вийде.</p>
+    </div>
+  </section>
+
+  <!-- ============================================================ 14 exit -->
+  <section class="hs" id="exit">
+    <h2><span class="n">14</span> Квиток на вихід</h2>
+    <form class="exit-ticket" data-q="Поясніть одним реченням, навіщо годиннику на SSD1306 кадр у пам'яті ESP32-S3."></form>
+  </section>
+
+  <!-- ============================================================ 15 materials -->
+  <section class="hs" id="more">
+    <h2><span class="n">15</span> Матеріали</h2>
+    <h3>Глибше на сайті</h3>
+    <ul class="chips materials">
+      <li><a class="chip" href="../4-2/">Урок 4.2 · I²C: шина, адреси, сканер</a></li>
+      <li><a class="chip" href="../4-1/">Урок 4.1 · UART</a></li>
+    </ul>
+    <h3>З LMS</h3>
+    <ul>
+      <li><a href="https://lms.beetroot.academy/studying/cmrtipdkx2h1d0813u8g0a6le/theory/cmruq1samaori0813i4zj0adw">Урок 4.3 у LMS</a> (потрібен вхід).</li>
+      <li>Відео «Using I2C for any device on STM32 with HAL» (Matej Blagšič, VIDEO 26). Що шукати: 7-бітна адреса проти зсунутої, <code>HAL_I2C_Mem_Read</code>/<code>Mem_Write</code>, тайм-аут. Там STM32, а не ESP32.</li>
+      <li><a href="https://randomnerdtutorials.com/esp32-i2c-communication-arduino-ide/">Random Nerd Tutorials: ESP32 I2C</a> — дві шини, сканер, кілька пристроїв. Написано для класичного ESP32: виводи 21/22 і швидкості «до 5000&nbsp;кГц» на ESP32-S3 не переносяться — у S3 стандартний і швидкий режими, до 400&nbsp;кГц<sup class="cite" data-fact="4-3-s3-i2c-speed"></sup>.</li>
+      <li><a href="https://learn.adafruit.com/i2c-addresses">Adafruit: I2C addresses</a> — список адрес популярних чипів і як розвести конфлікт.</li>
+      <li>Shawn Hymel: стаття про драйвер I²C master в ESP-IDF v5 (<code>i2c_new_master_bus</code>, <code>i2c_master_transmit_receive</code>, TMP102).</li>
+    </ul>
+    <h3>Документи</h3>
+    <ul>
+      <li><a href="https://docs.espressif.com/projects/esp-idf/en/stable/esp32s3/api-reference/peripherals/i2c.html">ESP-IDF: I2C для ESP32-S3</a>. Що шукати: «I2C Master Write and Read», «I2C Master Probe», поради щодо підтяжок.</li>
+      <li><a href="https://cdn-shop.adafruit.com/datasheets/DS1307.pdf">DS1307 datasheet</a>: Table 2 (регістри часу), розділ «Clock and Calendar» (CH, 12/24), Figure 6 (запис вказівника, потім читання).</li>
+      <li><a href="https://cdn-shop.adafruit.com/datasheets/SSD1306.pdf">SSD1306 datasheet</a>: §8.1.5 (I²C, керувальний байт), §8.7 (GDDRAM), Table 9-1 (команди), додаток про charge pump.</li>
+      <li><a href="https://www.nxp.com/docs/en/user-guide/UM10204.pdf">NXP UM10204</a>, специфікація I²C: §3.1.4 (START, Sr), §3.1.5 (порядок бітів), Table 4 (зарезервовані адреси).</li>
+      <li><a href="https://www.bosch-sensortec.com/media/boschsensortec/downloads/datasheets/bst-bme280-ds002.pdf">BME280 datasheet</a>: §4.2.2, Table 16 — порядок байтів калібрування (знадобиться в 4.4–4.5).</li>
+    </ul>
+    <details class="more">
+      <summary>Джерела: усі числа з посиланнями на даташити й документацію</summary>
+      <div id="sources">
+        <h3>Джерела</h3>
+      </div>
+    </details>
+    <p><span class="checked-stamp">✓ Перевірено 13.12.2026</span></p>
+    <details class="more">
+    <summary>Що виправлено порівняно з LMS (10 пунктів)</summary>
+    <ol class="fixlist">
+      <li><code>Serial.println(decimal_to_bcd(47), HEX)</code> друкує «47», а не «2F»: 0x2F — це 47 у двійковій формі, а не BCD<sup class="cite" data-fact="lms-err-4-3-bcd-hex"></sup>.</li>
+      <li>«Стандарт I²C вимагає Big-Endian» — ні: I²C задає лише порядок бітів у байті; порядок байтів визначає пристрій (BME280 калібрування — little-endian)<sup class="cite" data-fact="lms-err-4-3-big-endian"></sup>.</li>
+      <li>«Пакетне читання 128 байтів з OLED» не працює: через I²C SSD1306 лише приймає; тримайте кадр у RAM<sup class="cite" data-fact="lms-err-4-3-oled-read"></sup>.</li>
+      <li>«Регістри SSD1306 0x00–0xFF містять пікселі» — пам'ять GDDRAM: 8 сторінок × 128 стовпців, команди — не регістри з адресами<sup class="cite" data-fact="lms-err-4-3-oled-registers"></sup>.</li>
+      <li>Коментарі ініціалізації: 0xC8 — напрямок сканування COM, 0xDA 0x12 — конфігурація виводів COM, 0xA4 — показувати RAM (весь екран — 0xA5)<sup class="cite" data-fact="lms-err-4-3-init-comments"></sup>.</li>
+      <li>0x40 + 128 байтів в одній передачі Wire не вміщається в буфер 128 Б Arduino-ESP32: останній байт губиться<sup class="cite" data-fact="lms-err-4-3-wire-129"></sup>.</li>
+      <li>STM32: керувальний байт і команди двома <code>HAL_I2C_Master_Transmit</code> — це дві транзакції зі STOP; треба один буфер або <code>HAL_I2C_Mem_Write</code><sup class="cite" data-fact="lms-err-4-3-hal-two-tx"></sup>.</li>
+      <li><code>Wire.begin(21, 22)</code> — класичний ESP32; у S3 GPIO22 немає, типові SDA/SCL — GPIO8/9<sup class="cite" data-fact="lms-err-4-3-wire-21-22"></sup>.</li>
+      <li>Маска <code>hour &amp; 0x3F</code> правильна лише в 24-годинному режимі; у 12-годинному біт 5 — PM<sup class="cite" data-fact="lms-err-4-3-hours-mask"></sup>.</li>
+      <li><code>delay(1000)</code> у циклі годинника час від часу пропускає секунду; опитуйте частіше й малюйте на зміну секунд<sup class="cite" data-fact="lms-err-4-3-delay-1000"></sup>.</li>
+    </ol>
+    </details>
+  </section>
+
+  <!-- ============================================================ 16 discussion -->
+  <section class="hs" id="talk">
+    <h2><span class="n">16</span> Обговорення</h2>
+  </section>
+</main>
+<script src="../../assets/course.js" defer></script>
+<script src="../../assets/site-nav.js" defer></script>
+<script src="../../assets/study.js" defer></script>
+<script src="../../assets/quiz.js" defer></script>
+<script src="../../assets/flashcards.js" defer></script>
+<script src="../../assets/schem.js" defer></script>
+<script>
+document.addEventListener('study:ready', () => {
+  'use strict';
+  const { $, $$ } = Study;
+  const setTxt = (el, s) => { if (el && el.textContent !== s) el.textContent = s; };
+  const comma = (x, d = 1) => x.toFixed(d).replace('.', ',').replace('-', '−');
+  const segPick = (sel, attr, fn) => $$(sel + ' button').forEach((b) => b.addEventListener('click', () => {
+    $$(sel + ' button').forEach((x) => x.setAttribute('aria-pressed', String(x === b)));
+    fn(b.dataset[attr]);
+  }));
+  const segSet = (sel, v) => $$(sel + ' button').forEach((x) => x.setAttribute('aria-pressed', String(x.dataset.v === String(v))));
+  const hex = (v) => '0x' + v.toString(16).toUpperCase().padStart(2, '0');
+  const hh = (v) => v.toString(16).toUpperCase().padStart(2, '0');
+  const bin8 = (v) => v.toString(2).padStart(8, '0').replace(/(\d{4})(\d{4})/, '$1 $2');
+  const p2 = (n) => String(n).padStart(2, '0');
+  const parseByte = (s) => {
+    s = String(s || '').trim();
+    if (/^0x[0-9a-f]{1,4}$/i.test(s)) return parseInt(s.slice(2), 16);
+    if (/^[0-9a-f]{1,2}h$/i.test(s)) return parseInt(s, 16);
+    if (/^\d{1,4}$/.test(s)) return parseInt(s, 10);
+    if (/^[0-9a-f]{1,2}$/i.test(s)) return parseInt(s, 16);
+    return null;
+  };
+  const fmtMs = (s) => s >= 1e-3 ? `${comma(s * 1e3, s * 1e3 < 10 ? 2 : 1)} мс` : `${comma(s * 1e6, 0)} мкс`;
+  const toBcd = (d) => ((Math.floor(d / 10) << 4) | (d % 10)) & 0xff;
+  const fromBcd = (b) => (b >> 4) * 10 + (b & 0x0f);
+  const bcdOk = (b) => (b >> 4) <= 9 && (b & 0x0f) <= 9;
+  const DOW = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+
+  /* =====================================================================
+     LAB: DS1307 (4-3-ds1307-regmap): 00h–07h time/control in BCD, 08h–3Fh RAM, register pointer
+     auto-increments after every byte and wraps 3Fh → 00h. CH = bit 7 of 00h; new chip: CH = 1,
+     01/01/00, day 1, 00:00:00 (4-3-ds1307-ch). Hours: bit 6 = 12 h mode, bit 5 = PM (4-3-ds1307-1224).
+     ===================================================================== */
+  const rtc = { t: new Date(2000, 0, 1, 0, 0, 0), run: false, dow: 1, h12: false, ptr: 0, start: 0, n: 7, mode: 'sr', last: null };
+  const NAMES = ['Секунди', 'Хвилини', 'Години', 'День тижня', 'Дата', 'Місяць', 'Рік', 'Керування'];
+  function regs() {
+    const t = rtc.t, r = new Array(64).fill(0);
+    r[0] = toBcd(t.getSeconds()) | (rtc.run ? 0 : 0x80);
+    r[1] = toBcd(t.getMinutes());
+    const h = t.getHours();
+    if (rtc.h12) { const h12 = h % 12 || 12; r[2] = 0x40 | (h >= 12 ? 0x20 : 0) | toBcd(h12); } else r[2] = toBcd(h);
+    r[3] = rtc.dow;
+    r[4] = toBcd(t.getDate());
+    r[5] = toBcd(t.getMonth() + 1);
+    r[6] = toBcd(t.getFullYear() % 100);
+    r[7] = 0x03; // OUT = 0, SQWE = 0, RS = 11 (as many modules leave it; the value is illustrative)
+    return r;
+  }
+  function decode(a, v) {
+    switch (a) {
+      case 0: return `${p2(fromBcd(v & 0x7f))} с${v & 0x80 ? ' · CH = 1: стоїть' : ''}`;
+      case 1: return `${p2(fromBcd(v))} хв`;
+      case 2: return v & 0x40 ? `${fromBcd(v & 0x1f)} ${v & 0x20 ? 'PM' : 'AM'} (12 год)` : `${p2(fromBcd(v & 0x3f))} год (24 год)`;
+      case 3: return `день ${v}`;
+      case 4: return `${p2(fromBcd(v))} число`;
+      case 5: return `${p2(fromBcd(v))} місяць`;
+      case 6: return `20${p2(fromBcd(v))} рік`;
+      case 7: return 'SQW/OUT: керування виходом';
+      default: return 'ОЗП';
+    }
+  }
+  const rowsEl = $('#wtr-rows');
+  rowsEl.innerHTML = NAMES.map((nm, a) => `<tr data-a="${a}"><td><button type="button" data-a="${a}" aria-pressed="${a === 0}" aria-label="Почати з регістра ${hh(a)}h">${hh(a)}h</button></td><td class="nm">${nm}</td>${'<td class="b"></td>'.repeat(8)}<td class="hx"></td><td class="dc"></td></tr>`).join('')
+    + '<tr data-a="8"><td>08h…3Fh</td><td class="nm">ОЗП, 56 Б</td><td class="b" colspan="8">…</td><td class="hx">00</td><td class="dc">загальна пам\'ять</td></tr>';
+  function readSet() {
+    // which addresses the next/last read covers
+    const s = rtc.last ? rtc.last.from : (rtc.mode === 'raw' ? rtc.ptr : rtc.start);
+    const n = rtc.last ? rtc.last.n : rtc.n;
+    const set = new Set();
+    for (let i = 0; i < n; i++) set.add((s + i) % 64);
+    return set;
+  }
+  function paintRegs() {
+    const r = regs(), rd = readSet();
+    $$('tr[data-a]', rowsEl).forEach((tr) => {
+      const a = +tr.dataset.a;
+      if (a === 8) {
+        let any = false; for (let k = 8; k < 64; k++) if (rd.has(k)) any = true;
+        tr.classList.toggle('rd', any);
+        tr.classList.toggle('ptr', rtc.ptr >= 8);
+        return;
+      }
+      const v = r[a];
+      const bits = $$('td.b', tr);
+      bits.forEach((td, i) => {
+        const bit = 7 - i, on = (v >> bit) & 1;
+        setTxt(td, String(on));
+        td.className = 'b ' + (on ? 'on' : 'off') + ((a === 0 && bit === 7) || (a === 2 && (bit === 6 || (bit === 5 && (v & 0x40)))) ? ' flag' : '');
+      });
+      setTxt($('td.hx', tr), hh(v));
+      setTxt($('td.dc', tr), decode(a, v));
+      tr.classList.toggle('rd', rd.has(a));
+      tr.classList.toggle('ptr', rtc.ptr === a);
+    });
+  }
+  const busEl = $('#wtr-bus');
+  function doRead() {
+    const r = regs();
+    const from = rtc.mode === 'raw' ? rtc.ptr : rtc.start;
+    const n = rtc.n;
+    const data = [];
+    for (let i = 0; i < n; i++) data.push(r[(from + i) % 64]);
+    const ch = (cls, s, sub) => `<span class="${cls}">${s}${sub ? `<small>${sub}</small>` : ''}</span>`;
+    let h = '', nb = 0, starts = 1;
+    if (rtc.mode !== 'raw') {
+      h += ch('c', 'S') + ch('m', 'D0', '68+W') + ch('s k', 'A') + ch('m', hh(rtc.start), 'регістр') + ch('s k', 'A');
+      nb += 2;
+      if (rtc.mode === 'sr') h += ch('c', 'Sr');
+      else { h += ch('c', 'P') + ch('c', 'S'); starts++; }
+    } else h += ch('c', 'S');
+    h += ch('m', 'D1', '68+R') + ch('s k', 'A'); nb += 1;
+    data.forEach((v, i) => {
+      h += ch('s', hh(v), hh((from + i) % 64) + 'h');
+      h += i === n - 1 ? ch('m nk', 'N') : ch('m k', 'A');
+    });
+    h += ch('c', 'P');
+    nb += n;
+    busEl.innerHTML = h;
+    rtc.ptr = (from + n) % 64;
+    rtc.last = { from, n, data, mode: rtc.mode };
+    setTxt($('#wtr-nb'), `${nb}`);
+    setTxt($('#wtr-t'), fmtMs((nb * 9 + starts * 2 + 1) / 100e3));
+    setTxt($('#wtr-ptr'), `${hh(rtc.ptr)}h`);
+    let out;
+    if (from === 0 && n >= 7) {
+      const s = data[0], h2 = data[2];
+      const hr = h2 & 0x40 ? `${fromBcd(h2 & 0x1f)}${h2 & 0x20 ? ' PM' : ' AM'}` : p2(fromBcd(h2 & 0x3f));
+      out = `${hr}:${p2(fromBcd(data[1]))}:${p2(fromBcd(s & 0x7f))} · ${p2(fromBcd(data[4]))}.${p2(fromBcd(data[5]))}.20${p2(fromBcd(data[6]))}`;
+    } else out = data.map(hh).join(' ');
+    setTxt($('#wtr-out'), out);
+    let note;
+    if (rtc.mode === 'raw' && from !== 0) note = `Адресу регістра не записали, тож DS1307 почав там, де вказівник зупинився минулого разу, — з ${hh(from)}h. ${from >= 7 ? 'Це керування й ОЗП, а не час: так і виходять «випадкові» числа.' : 'Вийшов зсунутий набір байтів.'}`;
+    else if (!rtc.run && from === 0) note = 'Біт 7 секунд — CH = 1: генератор стоїть, і час не змінюється від читання до читання. Натисніть «Записати час із ПК»: запис секунд з CH = 0 запускає годинник.';
+    else if (rtc.mode === 'stop') note = 'Для DS1307 результат той самий: вказівник зберігається між транзакціями. Але між STOP і новим START шина вільна, і інший майстер міг би вклинитися. Repeated START цього не допускає.';
+    else if (n === 10) note = `Після 06h вказівник пішов далі: 07h — керування, потім ОЗП. Зайве читання нічого не ламає, просто ${n - 7} байтів даремно.`;
+    else if (n === 1) note = `Один регістр: адреса + W, номер регістра, Sr, адреса + R, один байт і NACK. ${nb} байтів на шині.`;
+    else note = `Один запит, ${n} байт${n < 5 ? 'и' : 'ів'} даних: після кожного байта вказівник сам іде на наступний регістр, і останній байт ESP32-S3 закриває NACK.`;
+    setTxt($('#wtr-note'), note);
+    paintRegs();
+  }
+  rowsEl.addEventListener('click', (e) => {
+    const b = e.target.closest('button[data-a]');
+    if (!b) return;
+    rtc.start = +b.dataset.a;
+    $$('button[data-a]', rowsEl).forEach((x) => x.setAttribute('aria-pressed', String(x === b)));
+    if (rtc.mode === 'raw') { rtc.mode = 'sr'; segSet('#wtr-mode', 'sr'); }
+    rtc.last = null; paintRegs();
+  });
+  segPick('#wtr-n', 'v', (v) => { rtc.n = +v; rtc.last = null; paintRegs(); });
+  segPick('#wtr-mode', 'v', (v) => { rtc.mode = v; rtc.last = null; paintRegs(); });
+  segPick('#wtr-12', 'v', (v) => { rtc.h12 = v === '12'; paintRegs(); });
+  $('#wtr-go').addEventListener('click', doRead);
+  $('#wtr-set').addEventListener('click', () => {
+    rtc.t = new Date(); rtc.t.setMilliseconds(0); rtc.run = true; rtc.dow = rtc.t.getDay() || 7; rtc.ptr = 8; // a write of 00h–07h leaves the pointer at 08h
+    busEl.innerHTML = '<span class="c">S</span><span class="m">D0<small>68+W</small></span><span class="m">00<small>регістр</small></span>'
+      + regs().slice(0, 8).map((v, i) => `<span class="m">${hh(v)}<small>${hh(i)}h</small></span>`).join('') + '<span class="c">P</span>';
+    setTxt($('#wtr-ptr'), '08h');
+    setTxt($('#wtr-note'), 'Записали 8 байтів з 00h: секунди з CH = 0, далі хвилини, години, день тижня (1 = понеділок … 7 = неділя — наша домовленість), дату й керування. Годинник пішов; вказівник став на 08h.');
+    rtc.last = null; paintRegs();
+  });
+  $('#wtr-new').addEventListener('click', () => {
+    rtc.t = new Date(2000, 0, 1, 0, 0, 0); rtc.run = false; rtc.dow = 1; rtc.ptr = 0; rtc.last = null;
+    busEl.innerHTML = '';
+    setTxt($('#wtr-note'), 'Новий чип за даташитом: 01.01.00, день 1, 00:00:00 і CH = 1 — генератор не запущено.');
+    paintRegs();
+  });
+  setInterval(() => { if (rtc.run) { rtc.t = new Date(rtc.t.getTime() + 1000); if (rtc.t.getHours() === 0 && rtc.t.getMinutes() === 0 && rtc.t.getSeconds() === 0) rtc.dow = rtc.dow % 7 + 1; paintRegs(); } }, 1000);
+  paintRegs();
+  Study.missions($('#wtr-ms'), { key: 'wtr', items: [
+    { id: 'halt', text: 'Новий чип стоїть на 00:00:00. Запустіть годинник і переконайтеся, що секунди йдуть.', hint: 'Біт 7 регістра 00h — CH. Запис секунд з CH = 0 («Записати час із ПК») запускає генератор.', check: () => rtc.run && rtc.last && rtc.last.from === 0 },
+    { id: 'burst', text: 'Прочитайте весь час (00h–06h) одним запитом з повторним START.', hint: 'Регістр 00h, 7 Б, «адреса регістра + Sr».', check: () => rtc.last && rtc.last.from === 0 && rtc.last.n >= 7 && rtc.last.mode === 'sr' },
+    { id: 'one', text: 'Прочитайте лише години — один байт.', hint: 'Кнопка 02h, «1 Б», «Прочитати». На шині 4 байти.', check: () => rtc.last && rtc.last.from === 2 && rtc.last.n === 1 && rtc.last.mode !== 'raw' },
+    { id: 'pm', text: 'Увімкніть 12-годинний режим і знайдіть біти, що змінилися в регістрі 02h.', hint: 'Біт 6 стає 1; біт 5 тепер означає PM, а не «20 годин».', check: () => rtc.h12 && rtc.last && [...readSet()].includes(2) },
+    { id: 'raw', text: 'Після читання 7 байтів прочитайте «лише читання», без адреси регістра. Звідки взялися ці байти?', hint: 'Вказівник стоїть на 07h: прийде керування й ОЗП.', check: () => rtc.last && rtc.last.mode === 'raw' && rtc.last.from >= 7 },
+  ] });
+
+  /* =====================================================================
+     04 address converter (#ad-*): Wire/ESP-IDF take the 7-bit address (4-3-idf-7bit-addr),
+     HAL takes it shifted and forces bit 0 to R/W (4-3-hal-shifted-addr, I2C_7BIT_ADD_WRITE/READ).
+     ===================================================================== */
+  (() => {
+    const st = { api: 'wire', rw: 0 };
+    const DEV = { 0x3c: 'SSD1306 (дисплей)', 0x68: 'DS1307 (годинник)' };
+    function run() {
+      const n = parseByte($('#ad-in').value);
+      const bits = $('#ad-bits'), out = $('#ad-out');
+      if (n == null) { bits.textContent = ''; out.innerHTML = '<b class="bad">Введіть число: 0x3C, 3Ch або 60.</b>'; setTxt($('#ad-code'), '—'); return; }
+      let byte, a7, err = '';
+      if (st.api === 'hal') {
+        if (n > 0xff) err = 'Більше за байт — такої адреси HAL не пошле.';
+        byte = (n & 0xfe) | st.rw; a7 = byte >> 1;
+      } else {
+        if (n > 0x7f) err = `${hex(n)} більше за 0x7F — це не 7-бітна адреса. Схоже, ви взяли «8-бітну» форму з даташита: поділіть на 2 (${hex(n >> 1)}).`;
+        a7 = n & 0x7f; byte = (a7 << 1) | st.rw;
+      }
+      const code = st.api === 'wire' ? (st.rw ? `Wire.requestFrom(${hex(n)}, 1);` : `Wire.beginTransmission(${hex(n)});`)
+        : st.api === 'idf' ? `i2c_device_config_t dev = { .device_address = ${hex(n)}, .dev_addr_length = I2C_ADDR_BIT_LEN_7, … };`
+        : `HAL_I2C_Master_${st.rw ? 'Receive' : 'Transmit'}(&hi2c1, ${hex(n)}, buf, 1, 50);`;
+      setTxt($('#ad-code'), code);
+      if (err) { bits.textContent = ''; out.innerHTML = `<b class="bad">Помилка.</b> ${err}`; return; }
+      bits.innerHTML = [6, 5, 4, 3, 2, 1, 0].map((i) => `<span class="ad">${(a7 >> i) & 1}<small>A${i}</small></span>`).join('')
+        + `<span class="rw">${st.rw}<small>${st.rw ? 'R' : 'W'}</small></span>`;
+      const dev = DEV[a7];
+      const reserved = a7 <= 0x07 || a7 >= 0x78;
+      let msg = `Перший байт на шині: <b>${hex(byte)}</b> = ${bin8(byte)} → 7-бітна адреса <b>${hex(a7)}</b> + ${st.rw ? 'читання' : 'запис'}. `;
+      if (dev) msg += `<b class="ok">ACK: відповідає ${dev}.</b>`;
+      else {
+        msg += `<b class="bad">NACK: на ${hex(a7)} нікого немає.</b> `;
+        if (reserved) msg += `До того ж ${hex(a7)} — зарезервована адреса I²C (0x00–0x07 і 0x78–0x7F). `;
+        msg += st.api === 'wire' ? 'endTransmission() поверне 2 — «NACK на адресі».' : st.api === 'idf' ? 'Функція ESP-IDF поверне помилку замість ESP_OK.' : 'HAL поверне HAL_ERROR, а в hi2c1.ErrorCode буде HAL_I2C_ERROR_AF.';
+        if (st.api === 'hal' && (n === 0x3c || n === 0x68)) msg += ` Для HAL адресу треба зсунути: ${hex(n)} &lt;&lt; 1 = ${hex(n << 1)}.`;
+      }
+      if (st.api === 'hal' && (n & 1)) msg += ' Молодший біт числа HAL ігнорує: R/W він ставить сам.';
+      out.innerHTML = msg;
+    }
+    $('#ad-in').addEventListener('input', () => { segSet('#ad-pre', null); run(); });
+    segPick('#ad-api', 'v', (v) => { st.api = v; run(); });
+    segPick('#ad-rw', 'v', (v) => { st.rw = +v; run(); });
+    segPick('#ad-pre', 'v', (v) => { $('#ad-in').value = v; run(); });
+    run();
+  })();
+
+  /* =====================================================================
+     05 BCD / endianness trainer (#w-bcd)
+     ===================================================================== */
+  (() => {
+    const NOTES = {
+      '47,00': 'Байт секунд DS1307: як BCD — 47 секунд, як двійкове число — 71. Другий байт тут не потрібен: DS1307 багатобайтних чисел не має.',
+      '19,80': 'Приклад LMS. Якщо пристрій шле старший байт першим — 0x1980 = 6528; якщо молодший — 0x8019. Який із них, каже лише даташит пристрою.',
+      '70,6B': 'Калібрування BME280 (байти взято для прикладу): dig_T1 лежить у 0x88 (молодший байт) і 0x89 (старший). Правильно — little-endian: 0x6B70 = 27 504. Склейка «як каже LMS» дала б 0x706B.',
+      '80,00': 'Новий DS1307: регістр 00h = 0x80 — CH = 1, секунди 00. Як BCD цей байт не читається (старший ніббл 8 з бітом CH), спершу маска & 0x7F.',
+    };
+    function dec() {
+      const d = Math.max(0, Math.min(99, Math.round(+$('#bc-dec').value || 0)));
+      const b = toBcd(d);
+      $('#bc-dec-out').innerHTML = `BCD-байт <b>${hex(b)}</b> = ${bin8(b)}. <code>Serial.println(x, HEX)</code> → «<b>${hh(b).replace(/^0/, '')}</b>», <code>Serial.println(x)</code> → «<b>${b}</b>». Число ${d} у HEX без BCD — «${d.toString(16).toUpperCase()}».`;
+    }
+    function run() {
+      const b0 = parseByte($('#bc-b0').value), b1 = parseByte($('#bc-b1').value);
+      const rows = $('#bc-rows');
+      if (b0 == null || b1 == null || b0 > 255 || b1 > 255) { rows.innerHTML = '<tr><td colspan="2">Введіть два байти 0x00–0xFF.</td></tr>'; return; }
+      const be = (b0 << 8) | b1, le = (b1 << 8) | b0, sle = le > 32767 ? le - 65536 : le;
+      const bcd = (b) => bcdOk(b) ? `${fromBcd(b)}` : 'не BCD (цифра > 9)';
+      const key = `${hh(b0)},${hh(b1)}`;
+      rows.innerHTML = [
+        ['Кожен байт як BCD', `${bcd(b0)} · ${bcd(b1)}`, key === '47,00'],
+        ['Кожен байт як двійкове число', `${b0} · ${b1}`, false],
+        ['DS1307 секунди: CH і BCD із & 0x7F', `CH = ${b0 >> 7}, ${bcdOk(b0 & 0x7f) ? fromBcd(b0 & 0x7f) + ' с' : 'не BCD'}`, key === '80,00'],
+        ['16 біт, старший перший (big-endian)', `0x${be.toString(16).toUpperCase().padStart(4, '0')} = ${be}`, key === '19,80'],
+        ['16 біт, молодший перший (little-endian)', `0x${le.toString(16).toUpperCase().padStart(4, '0')} = ${le}${sle < 0 ? ` (зі знаком: ${sle})` : ''}`, key === '70,6B'],
+      ].map(([a, b, hl]) => `<tr${hl ? ' class="hl"' : ''}><td>${a}</td><td>${b}</td></tr>`).join('');
+      setTxt($('#bc-note'), NOTES[key] || 'Порівняйте рядки: ті самі два байти — п\'ять різних чисел. Правильний рядок вибирає даташит.');
+    }
+    $('#bc-dec').addEventListener('input', dec);
+    ['#bc-b0', '#bc-b1'].forEach((s) => $(s).addEventListener('input', () => { segSet('#bc-pre', null); run(); }));
+    segPick('#bc-pre', 'v', (v) => { const [a, b] = v.split(','); $('#bc-b0').value = '0x' + a; $('#bc-b1').value = '0x' + b; run(); });
+    dec(); run();
+  })();
+
+  /* =====================================================================
+     05 SSD1306 framebuffer (#w-fb). GDDRAM model (4-3-ssd1306-gddram): byte = 8 vertical pixels, D0 on top,
+     index = page·128 + column. Horizontal addressing after 21h/22h window 0–127 / 0–7: the pointer walks
+     column → next page, wrapping. Arduino-ESP32 Wire buffer 128 B: write() beyond it returns 0 (4-3-wire-buffer).
+     Font: Adafruit GFX glcdfont, chars 0x20–0x7E, 5 column bytes, D0 on top (4-3-glcdfont).
+     ===================================================================== */
+  (() => {
+    const FONT_HEX = '000000000000005f00000007000700147f147f14242a7f2a12231308646236495620500008070300001c2241000041221c002a1c7f1c2a08083e080800807030000808080808000060600020100804023e5149453e00427f400072494949462141494d331814127f1027454545393c4a49493141211109073649494936464949291e0000140000004034000000081422411414141414004122140802015909063e415d594e7c1211127c7f494949363e414141227f4141413e7f494949417f090909013e414151737f0808087f00417f41002040413f017f081422417f404040407f021c027f7f0408107f3e4141413e7f090909063e4151215e7f09192946264949493203017f01033f4040403f1f2040201f3f4038403f631408146303047804036159494d43007f4141410204081020004141417f04020102044040404040000307080020545478407f284444383844444428384444287f385454541800087e090218a4a49c787f0804047800447d40002040403d007f1028440000417f40007c047804787c080404783844444438fc1824241818242418fc7c08040408485454542404043f44243c4040207c1c2040201c3c4030403c44281028444c9090907c4464544c440008364100000077000000413608000201020402';
+    const glyph = (c) => { const i = (c.charCodeAt(0) - 32) * 10; return i < 0 || i + 10 > FONT_HEX.length ? [0, 0, 0, 0, 0] : [0, 1, 2, 3, 4].map((k) => parseInt(FONT_HEX.substr(i + k * 2, 2), 16)); };
+    const fb = new Uint8Array(1024), gd = new Uint8Array(1024);
+    const st = { mode: 'idf', x: 0, y: 0, sent: false };
+    const get = (buf, x, y) => (buf[(y >> 3) * 128 + x] >> (y & 7)) & 1;
+    const set = (x, y, v) => { const i = (y >> 3) * 128 + x; fb[i] = v ? fb[i] | (1 << (y & 7)) : fb[i] & ~(1 << (y & 7)); };
+    const text = (x, page, s) => { for (const c of s) { if (x > 122) break; glyph(c).forEach((b, i) => { fb[page * 128 + x + i] = b; }); x += 6; } };
+    const big = (x, page, s) => {
+      for (const c of s) {
+        if (x > 116) break;
+        glyph(c).forEach((col, i) => {
+          let tall = 0; for (let b = 0; b < 8; b++) if (col & (1 << b)) tall |= 3 << (2 * b);
+          for (let k = 0; k < 2; k++) { fb[page * 128 + x + 2 * i + k] = tall & 0xff; fb[(page + 1) * 128 + x + 2 * i + k] = (tall >> 8) & 0xff; }
+        });
+        x += 12;
+      }
+    };
+    const cvF = $('#fb-cv'), cvG = $('#gd-cv'), cF = cvF.getContext('2d'), cG = cvG.getContext('2d');
+    function paint(ctx, buf, grid) {
+      ctx.fillStyle = '#000'; ctx.fillRect(0, 0, 512, 256);
+      ctx.fillStyle = '#7fd4ff';
+      for (let p = 0; p < 8; p++) for (let x = 0; x < 128; x++) { const b = buf[p * 128 + x]; if (b) for (let k = 0; k < 8; k++) if (b & (1 << k)) ctx.fillRect(x * 4, (p * 8 + k) * 4, 3.4, 3.4); }
+      if (grid) {
+        ctx.fillStyle = 'rgba(255,255,255,.22)';
+        for (let p = 1; p < 8; p++) ctx.fillRect(0, p * 32 - 1, 512, 1);
+        ctx.strokeStyle = '#ffb547'; ctx.lineWidth = 2;
+        ctx.strokeRect(st.x * 4 - 1, (st.y >> 3) * 32 - 1, 6, 34);
+      }
+    }
+    function inspect() {
+      const p = st.y >> 3, bit = st.y & 7, i = p * 128 + st.x, v = fb[i];
+      $('#fb-where').innerHTML = `Піксель (${st.x}, ${st.y}): сторінка <b>${p}</b>, стовпець <b>${st.x}</b>, біт <b>D${bit}</b>. Байт кадру fb[${p}·128 + ${st.x}] = fb[<b>${i}</b>] = <b>${hex(v)}</b>.`;
+      $('#fb-col').innerHTML = [0, 1, 2, 3, 4, 5, 6, 7].map((k) => `<span class="${(v >> k) & 1 ? 'on' : ''}${k === bit ? ' cur' : ''}">D${k} <b>${(v >> k) & 1}</b> рядок ${p * 8 + k}</span>`).join('');
+      paint(cF, fb, true);
+    }
+    function send() {
+      // window command (00 21 00 7F 22 00 07) then one or two data transactions per page
+      let page = 0, col = 0, tx = 1, nb = 1 + 7, dropped = 0;
+      const put = (b) => { gd[page * 128 + col] = b; col++; if (col > 127) { col = 0; page = (page + 1) % 8; } };
+      for (let p = 0; p < 8; p++) {
+        const data = Array.from(fb.subarray(p * 128, p * 128 + 128));
+        if (st.mode === 'chunk') {
+          [data.slice(0, 64), data.slice(64)].forEach((part) => { tx++; nb += 2 + part.length; part.forEach(put); });
+        } else {
+          const kept = st.mode === 'wire' ? data.slice(0, 127) : data;
+          dropped += 128 - kept.length;
+          tx++; nb += 2 + kept.length; kept.forEach(put);
+        }
+      }
+      st.sent = true;
+      paint(cG, gd, false);
+      let same = true; for (let i = 0; i < 1024; i++) if (gd[i] !== fb[i]) { same = false; break; }
+      setTxt($('#fb-tx'), String(tx));
+      setTxt($('#fb-nb'), String(nb));
+      setTxt($('#fb-t'), `${comma(nb * 9 / 100, 0)} / ${comma(nb * 9 / 400, 0)} мс`);
+      $('#fb-okc').className = same ? 'ok' : 'bad';
+      setTxt($('#fb-ok'), same ? 'так' : 'ні');
+      st.same = same;
+      let note;
+      if (st.mode === 'wire') note = `Кожна передача Wire вмістила 0x40 і лише 127 байтів сторінки: 129-й write() повернув 0. Дисплей продовжує з того місця, де зупинився, тож сторінка 1 зсунулась на 1 стовпчик, сторінка 7 — на 7, а останні стовпці сторінки 7 лишились старими. Загублено ${dropped} байтів.`;
+      else if (st.mode === 'chunk') note = 'Два шматки по 64 байти вміщаються в буфер Wire. Керувальний байт 0x40 — на початку кожної транзакції; вказівник дисплея просто йде далі.';
+      else note = 'ESP-IDF i2c_master_transmit() шле буфер із вашої пам\'яті, 129 байтів в одній транзакції — без обмеження в 128. Кадр і екран збігаються.';
+      setTxt($('#fb-note'), note);
+    }
+    function pick(ev) {
+      const r = cvF.getBoundingClientRect();
+      const bw = (r.width - cvF.clientWidth) / 2 || 6;
+      const x = Math.floor((ev.clientX - r.left - bw) / cvF.clientWidth * 128), y = Math.floor((ev.clientY - r.top - bw) / cvF.clientHeight * 64);
+      return x >= 0 && x < 128 && y >= 0 && y < 64 ? { x, y } : null;
+    }
+    let pen = null;
+    cvF.addEventListener('pointerdown', (e) => { const p = pick(e); if (!p) return; pen = get(fb, p.x, p.y) ? 0 : 1; set(p.x, p.y, pen); st.x = p.x; st.y = p.y; $('#fb-x').value = p.x; $('#fb-y').value = p.y; inspect(); cvF.setPointerCapture(e.pointerId); });
+    cvF.addEventListener('pointermove', (e) => { if (pen == null) return; const p = pick(e); if (!p) return; set(p.x, p.y, pen); st.x = p.x; st.y = p.y; inspect(); });
+    ['pointerup', 'pointercancel'].forEach((t) => cvF.addEventListener(t, () => { pen = null; $('#fb-x').value = st.x; $('#fb-y').value = st.y; }));
+    const fromInputs = () => { st.x = Math.max(0, Math.min(127, Math.round(+$('#fb-x').value || 0))); st.y = Math.max(0, Math.min(63, Math.round(+$('#fb-y').value || 0))); inspect(); };
+    $('#fb-x').addEventListener('input', fromInputs); $('#fb-y').addEventListener('input', fromInputs);
+    $('#fb-tog').addEventListener('click', () => { set(st.x, st.y, !get(fb, st.x, st.y)); inspect(); });
+    $('#fb-clear').addEventListener('click', () => { fb.fill(0); inspect(); });
+    $('#fb-clock').addEventListener('click', () => {
+      fb.fill(0);
+      const now = new Date();
+      big(16, 2, `${p2(now.getHours())}:${p2(now.getMinutes())}:${p2(now.getSeconds())}`);
+      text(22, 5, `${DOW[now.getDay()]} ${p2(now.getDate())}.${p2(now.getMonth() + 1)}.${now.getFullYear()}`);
+      for (let x = 0; x < 128; x++) { fb[x] = x % 4 === 0 ? 0x18 : 0; }
+      inspect();
+    });
+    $('#fb-send').addEventListener('click', send);
+    segPick('#fb-mode', 'v', (v) => { st.mode = v; if (st.sent) send(); });
+    $('#fb-clock').click();
+    paint(cG, gd, false);
+    setTxt($('#fb-note'), 'Натисніть «Надіслати на дисплей». Потім змініть спосіб надсилання і надішліть ще раз.');
+  })();
+
+  /* cite links point into the collapsed source list: open it first */
+  const openTarget = () => {
+    const id = decodeURIComponent(location.hash.slice(1));
+    const el = id && document.getElementById(id);
+    const d = el && el.closest('details');
+    if (d && !d.open) { d.open = true; el.scrollIntoView(); }
+  };
+  window.addEventListener('hashchange', openTarget);
+  document.addEventListener('click', (e) => {
+    const a = e.target.closest('.cite a[href^="#src-"]');
+    if (a) { const d = document.getElementById(a.getAttribute('href').slice(1))?.closest('details'); if (d) d.open = true; }
+  });
+  openTarget();
+
+  /* =====================================================================
+     07 «Знайди несправність» (#hunt-i2c): firmware snippets; exactly one fault per case.
+     ===================================================================== */
+  {
+    const hkCode = (stage, file, rows) => {
+      const box = document.createElement('div');
+      box.className = 'hk-code';
+      box.innerHTML = `<div class="hk-h">${file}</div><pre>` + rows.map((r) => {
+        const [txt, k] = Array.isArray(r) ? r : [r, null];
+        return `<span class="hk-l"${k == null ? '' : ` data-hunt="${k}"`}>${txt || ' '}</span>`;
+      }).join('') + '</pre>';
+      stage.appendChild(box);
+    };
+    Study.hunt($('#hunt-i2c'), { key: '4-3', cases: [
+      { title: 'Годинник стоїть',
+        symptom: 'Новий модуль DS1307. Монітор щосекунди друкує <code>00:00:00 01.01.2000</code>, і час не змінюється. Сканер бачить 0x68, читання повертає ESP_OK.',
+        build(st) {
+          hkCode(st, 'src/main.c', ['if (rtc_read(&amp;t)) {', ['    t.sec = bcd2dec(r[0] &amp; 0x7F);   // CH відкинули маскою…', 1], ['    printf("%02d:%02d:%02d", t.hour, t.min, t.sec);', 2], '}', ['// rtc_set() ніде не викликається', 0]]);
+        },
+        options: ['Час ніхто не записував: CH = 1, генератор стоїть', 'Маска & 0x7F псує секунди', 'printf не вміє %02d'],
+        answer: 0,
+        explain: 'На новому DS1307 біт CH = 1 і генератор вимкнено<sup class="cite" data-fact="4-3-ds1307-ch"></sup>. Маска правильна, але вона ховає саме той біт, що пояснює симптом. Перевіряйте <code>r[0] &amp; 0x80</code> і один раз запишіть час.' },
+      { title: 'Секунди понад 59',
+        symptom: 'Секунди в моніторі йдуть 0, 1, … 9, а потім 16, 17, … 25, далі 32… Після 89 — знову 0.',
+        build(st) {
+          hkCode(st, 'src/main.c', [['i2c_master_transmit_receive(rtc, &amp;reg, 1, r, 7, 100);', 1], ['printf("%02d:%02d:%02d\\n", r[2], r[1], r[0] &amp; 0x7F);', 0], ['vTaskDelay(pdMS_TO_TICKS(100));', 2]]);
+        },
+        options: ['Байти BCD друкуються як двійкові числа', 'Треба читати 8 байтів, а не 7', 'Затримка 100 мс замала'],
+        answer: 0,
+        explain: '0x10 у BCD — це «10», а <code>%d</code> друкує його як 16. Перед друком — <code>bcd2dec()</code><sup class="cite" data-fact="4-3-ds1307-regmap"></sup>.' },
+      { title: 'Дисплей на STM32 темний',
+        symptom: 'STM32F411: сканер знаходить 0x3C, усі виклики HAL повертають HAL_OK, але дисплей так і лишається темним.',
+        build(st) {
+          hkCode(st, 'Core/Src/main.c', [['#define OLED_ADDR (0x3C &lt;&lt; 1)', 1], 'uint8_t control = 0x00;', ['HAL_I2C_Master_Transmit(&amp;hi2c1, OLED_ADDR, &amp;control, 1, 50);', 0], ['HAL_I2C_Master_Transmit(&amp;hi2c1, OLED_ADDR, init_cmds, sizeof(init_cmds), 50);', 2]]);
+        },
+        options: ['Керувальний байт і команди пішли двома транзакціями', 'Адресу не треба зсувати для HAL', 'init_cmds треба слати по одному байту'],
+        answer: 0,
+        explain: 'Кожен HAL_I2C_Master_Transmit закінчується STOP<sup class="cite" data-fact="4-3-hal-transmit-stop"></sup>. У другій транзакції 0xAE стає керувальним байтом, і команди розбираються неправильно. Один буфер <code>{0x00, команди…}</code> або <code>HAL_I2C_Mem_Write(…, 0x00, I2C_MEMADD_SIZE_8BIT, …)</code>.' },
+      { title: 'HAL_ERROR на годиннику',
+        symptom: 'STM32: <code>HAL_I2C_Mem_Read</code> до годинника щоразу повертає HAL_ERROR, у <code>hi2c1.ErrorCode</code> — HAL_I2C_ERROR_AF. На ESP32-S3 той самий модуль працює.',
+        build(st) {
+          hkCode(st, 'Core/Src/main.c', [['#define RTC_ADDR 0x68', 0], ['HAL_I2C_Mem_Read(&amp;hi2c1, RTC_ADDR, 0x00, I2C_MEMADD_SIZE_8BIT, buf, 7, 50);', 1], ['printf("%02X\\n", buf[0]);', 2]]);
+        },
+        options: ['HAL чекає зсунуту адресу: 0x68 << 1 = 0xD0', 'Регістр 0x00 треба передавати як 16-бітний', 'Тайм-аут 50 мс замалий'],
+        answer: 0,
+        explain: 'HAL кладе передане число на шину як перший байт, замінивши молодший біт на R/W<sup class="cite" data-fact="4-3-hal-shifted-addr"></sup>. 0x68 стає 7-бітною адресою 0x34 — там нікого, NACK (AF = acknowledge failure). Потрібно <code>0x68 &lt;&lt; 1</code>.' },
+      { title: '15:00 показує 23:00',
+        symptom: 'Після того як модуль налаштували в іншій програмі, о 15:05 екран показує <code>23:05</code>, а о 9:05 ранку — правильно <code>09:05</code>.',
+        build(st) {
+          hkCode(st, 'src/main.c', [['t-&gt;min  = bcd2dec(r[1]);', 2], ['t-&gt;hour = bcd2dec(r[2] &amp; 0x3F);', 0], ['t-&gt;day  = bcd2dec(r[4]);', 1]]);
+        },
+        options: ['Годинник у 12-годинному режимі, а маска 0x3F лишає біт PM', 'Треба маскувати хвилини', 'День читається не з того регістра'],
+        answer: 0,
+        explain: 'О 15:05 у 12-годинному режимі регістр 02h = 0x63: біт 6 — режим, біт 5 — PM, 0x03 — година. Маска 0x3F лишає 0x23, тобто «23»<sup class="cite" data-fact="4-3-ds1307-1224"></sup>. Перевіряйте біт 6 і для 12-годинного режиму беріть <code>&amp; 0x1F</code>.' },
+    ] });
+  }
+});
+</script>
+</body>
+</html>
