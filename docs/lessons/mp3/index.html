@@ -214,7 +214,7 @@ pre.term .cur { background: #9ef0b0; color: #12181c; }
       <li>Енкодер: опитування раз на 1&nbsp;мс, таблиця 16 переходів, крок лише в стані спокою 11. Брязкіт дає +1 і −1, які взаємно знищуються. <a href="#ideas">→ 04</a></li>
       <li>Кожне завдання — скінченний автомат: крок 8→4→2→1→8; сейф «цифра → підтвердження → перевірка»; калькулятор «число → дія → число → результат». <a href="#ideas">→ 04</a></li>
       <li><code>\b</code> лише зсуває курсор на клітинку ліворуч. Щоб стерти довше поле, допишіть пробіли і поверніться ще раз. Рядок без <code>\n</code> треба виштовхнути <code>fflush(stdout)</code>. <a href="#example">→ 06</a></li>
-      <li>Серво живиться від шини 5&nbsp;В MB-102, не від 3V3 плати; 2–4 × 100&nbsp;мкФ на шині і спільна GND. Зумер пасивний: йому потрібна частота з окремого таймера LEDC. <a href="#circuit">→ 08</a></li>
+      <li>Серво живиться від шини 5&nbsp;В MB-102, не від 3V3 плати; два конденсатори по 100&nbsp;мкФ (C1, C2) на шині і спільна GND. Зумер пасивний: йому потрібна частота з окремого таймера LEDC. <a href="#circuit">→ 08</a></li>
     </ol>
   </aside>
 
@@ -345,7 +345,7 @@ pre.term .cur { background: #9ef0b0; color: #12181c; }
 
     <article class="idea">
       <h3>Живлення серво і спільна земля</h3>
-      <p>SG90 розрахований на 4,8–5&nbsp;В<sup class="cite" data-fact="sg90-specs"></sup>, а на старті й під навантаженням бере стрибками сотні міліампер. Від виводу 3V3 плати це просаджує живлення ESP32-S3 аж до скидання детектором brownout (≈2,44&nbsp;В)<sup class="cite" data-fact="s3-brownout-default"></sup>. Тому червоний дріт — на шину 5&nbsp;В модуля MB-102, конденсатори 100&nbsp;мкФ з набору (2–4 штуки паралельно, разом 200–400&nbsp;мкФ) просто в шинах біля серво, а GND плати, MB-102 і серво — спільна. Сигнал 3,3&nbsp;В серво розуміє.</p>
+      <p>SG90 розрахований на 4,8–5&nbsp;В<sup class="cite" data-fact="sg90-specs"></sup>, а на старті й під навантаженням бере стрибками сотні міліампер. Від виводу 3V3 плати це просаджує живлення ESP32-S3 аж до скидання детектором brownout (≈2,44&nbsp;В)<sup class="cite" data-fact="s3-brownout-default"></sup>. Тому червоний дріт — на шину 5&nbsp;В модуля MB-102, два конденсатори 100&nbsp;мкФ з набору (C1 і C2 паралельно, разом 200&nbsp;мкФ; якщо плата перезавантажується, додайте ще один-два) просто в шинах біля серво, а GND плати, MB-102 і серво — спільна. Сигнал 3,3&nbsp;В серво розуміє.</p>
       <p class="key"><b>Головне</b>Сигнал з плати, енергія з MB-102, земля спільна. Те саме правило, що для мотора і реле.</p>
     </article>
   </section>
@@ -454,7 +454,7 @@ pre.term .cur { background: #9ef0b0; color: #12181c; }
     <p>Один стенд для всіх завдань. Енкодер KY-040: CLK → GPIO5, DT → GPIO6, SW → GPIO7, «+» модуля на 3,3&nbsp;В (тоді його підтяжки на CLK і DT тягнуть до 3,3&nbsp;В), а на SW підтяжки немає — вмикаємо внутрішню<sup class="cite" data-fact="ky040-module"></sup>. Серво: сигнал GPIO14, живлення з шини 5&nbsp;В MB-102. Зумер на GPIO15 через ключ 2N2222 (база через 1&nbsp;кОм) від 5&nbsp;В, з діодом 1N4007 паралельно. Реле — модуль 5&nbsp;В через BC547B на GPIO2, як у <a href="../mp1/">міні-проєкті 1</a>: HIGH на GPIO2 вмикає реле (модуль active-LOW<sup class="cite" data-fact="relay-module-active-low"></sup>). Фоторезистор класного проєкту — дільник з 10&nbsp;кОм на GPIO9 (ADC1_CH8)<sup class="cite" data-fact="s3-adc1-pins"></sup>.</p>
     <figure class="dual wide" id="dual-mp3" data-nets="v33=3V3; gpio5=GPIO5 · CLK; gpio6=GPIO6 · DT; gpio7=GPIO7 · SW; gpio14=GPIO14 · серво; gpio15=GPIO15 · зумер; gpio2=GPIO2 · реле; v5=+5 В MB-102; gnd=GND">
       <div class="view" data-view="sch">
-        <svg viewBox="0 0 630 470" role="img" aria-label="Схема: плата U1 ESP32-S3. Ліворуч виводи 3V3, GPIO5, GPIO6, GPIO7, GPIO15, GPIO2, GPIO14, GND. Енкодер KY-040: CLK на GPIO5, DT на GPIO6, SW на GPIO7, плюс на 3V3, GND на землю. GPIO15 через R1 1 кОм на базу VT1 2N2222; у колекторі пасивний зумер BZ1 з діодом VD1 1N4007 паралельно до +5 В; емітер на землю. GPIO2 через R3 10 кОм на базу VT2 BC547B; колектор на вхід IN модуля реле, R4 10 кОм між IN і VCC модуля (+5 В); емітер на землю. GPIO14 на сигнал серво M1 SG90; серво живиться від +5 В модуля живлення, C1 — 2–4 конденсатори по 100 мкФ між +5 В і землею біля серво. Усі землі спільні.">
+        <svg viewBox="0 0 720 470" role="img" aria-label="Схема: плата U1 ESP32-S3. Ліворуч виводи 3V3, GPIO5, GPIO6, GPIO7, GPIO15, GPIO2, GPIO14, GND. Енкодер KY-040: CLK на GPIO5, DT на GPIO6, SW на GPIO7, плюс на 3V3, GND на землю. GPIO15 через R1 1 кОм на базу VT1 2N2222; у колекторі пасивний зумер BZ1 з діодом VD1 1N4007 паралельно до +5 В; емітер на землю. GPIO2 через R3 10 кОм на базу VT2 BC547B; колектор на вхід IN модуля реле, R4 10 кОм між IN і VCC модуля (+5 В); емітер на землю. GPIO14 на сигнал серво M1 SG90; серво живиться від +5 В модуля живлення, C1 і C2 — два конденсатори по 100 мкФ паралельно між +5 В і землею біля серво. Усі землі спільні.">
           <rect class="sch-w" x="6" y="28" width="62" height="372" rx="3"/>
           <text class="sch-ref" x="6" y="18">U1 · ESP32-S3</text>
           <use class="sch-sym net-3v3" data-net="v33" href="#mcu-pin" x="88" y="50" transform="rotate(180 88 50)"/>
@@ -526,14 +526,17 @@ pre.term .cur { background: #9ef0b0; color: #12181c; }
           <rect class="sch-w" x="330" y="340" width="140" height="62" rx="4"/>
           <text class="sch-pin" x="338" y="357">сигнал</text><text class="sch-pin" x="338" y="376">+5 В</text><text class="sch-pin" x="338" y="395">GND</text>
           <text class="sch-ref" x="464" y="358" text-anchor="end">M1 · SG90</text>
-          <!-- C1 right at the servo: + plate on +5 V, − on GND -->
-          <path class="sch-w net-5v" data-net="v5" d="M470 372H540"/>
+          <!-- C1 ∥ C2 right at the servo: + plates on +5 V, − on GND -->
+          <path class="sch-w net-5v" data-net="v5" d="M470 372H600"/>
+          <use class="sch-sym net-5v" data-net="v5" href="#dot" x="540" y="372"/>
           <use class="sch-sym net-5v" data-net="v5" href="#dot" x="500" y="372"/>
           <use class="sch-sym net-5v" data-net="v5" href="#vcc" x="500" y="372"/>
           <text class="sch-pin net-5v" data-net="v5" x="500" y="350" text-anchor="middle">+5 В</text>
           <use class="sch-sym" href="#cap-pol" x="540" y="372" transform="rotate(90 540 372)"/>
-          <text class="sch-ref" x="568" y="400">C1</text><text class="sch-val" x="568" y="416">100 мкФ</text><text class="sch-val" x="568" y="432">× 2–4</text>
-          <path class="sch-w net-gnd" data-net="gnd" d="M470 391H500V440M540 432V440H500"/>
+          <use class="sch-sym" href="#cap-pol" x="600" y="372" transform="rotate(90 600 372)"/>
+          <text class="sch-ref" x="523" y="404" text-anchor="end">C1</text><text class="sch-ref" x="628" y="404">C2</text><text class="sch-val" x="628" y="420">по 100 мкФ</text>
+          <path class="sch-w net-gnd" data-net="gnd" d="M470 391H500V440M600 432V440H500"/>
+          <use class="sch-sym net-gnd" data-net="gnd" href="#dot" x="540" y="440"/>
           <use class="sch-sym net-gnd" data-net="gnd" href="#dot" x="500" y="440"/>
           <use class="sch-sym net-gnd" data-net="gnd" href="#gnd" x="500" y="440"/>
           <path class="sch-w net-gnd" data-net="gnd" d="M88 384H120"/>
@@ -542,7 +545,7 @@ pre.term .cur { background: #9ef0b0; color: #12181c; }
         </svg>
       </div>
       <div class="view" data-view="bb">
-        <svg id="bb-a" class="kit-bench bb-mp3" viewBox="-300 -700 2000 1500" role="img" aria-label="Макетка стенду завдань 1–3: модуль MB-102 на лівому краї, верхня перемичка 5 В, нижня OFF. Плата YD-ESP32-S3 у макетці з 34-го стовпчика. Під макеткою енкодер KY-040: CLK, DT, SW прямими дротами з j38, j39, j40, плюс з нижньої шини 3,3 В, GND з нижньої шини мінус. Справа зверху серво SG90: сигнал у a56, плюс на верхню шину 5 В, мінус на верхню шину мінус; конденсатор 100 мкФ у верхніх шинах (краще 2–4 паралельно). GPIO15 доріжкою під рядом j до стовпчика 61, резистор 1 кОм через канавку на базу 2N2222, зумер над макеткою між шиною 5 В і колектором. Ліворуч зверху ключ реле: BC547B, R3 і R4 по 10 кОм, модуль реле над макеткою; GPIO2 доріжкою над рядом a з a38 до a22."></svg>
+        <svg id="bb-a" class="kit-bench bb-mp3" viewBox="-300 -700 2000 1500" role="img" aria-label="Макетка стенду завдань 1–3: модуль MB-102 на лівому краї, верхня перемичка 5 В, нижня OFF. Плата YD-ESP32-S3 у макетці з 34-го стовпчика. Під макеткою енкодер KY-040: CLK, DT, SW прямими дротами з j38, j39, j40, плюс з нижньої шини 3,3 В, GND з нижньої шини мінус. Справа зверху серво SG90: сигнал у a56, плюс на верхню шину 5 В, мінус на верхню шину мінус; конденсатори C1 і C2 по 100 мкФ у верхніх шинах (стовпчики 39 і 45). GPIO15 доріжкою під рядом j до стовпчика 61, резистор 1 кОм через канавку на базу 2N2222, зумер над макеткою між шиною 5 В і колектором. Ліворуч зверху ключ реле: BC547B, R3 і R4 по 10 кОм, модуль реле над макеткою; GPIO2 доріжкою над рядом a з a38 до a22."></svg>
       </div>
       <figcaption>Наведіть або торкніться дроту: той самий вузол підсвітиться на обох видах.</figcaption>
     </figure>
@@ -554,7 +557,7 @@ pre.term .cur { background: #9ef0b0; color: #12181c; }
         <tr><td class="n"><b>U1</b></td><td>плата ESP32-S3 (N16R8)</td><td>мозок стенда</td></tr>
         <tr><td class="n"><b>ENC1</b></td><td>енкодер KY-040</td><td>CLK, DT — обертання; SW — кнопка</td></tr>
         <tr><td class="n"><b>M1</b></td><td>сервопривід SG90</td><td>«замок» і стрілка; живлення 5 В</td></tr>
-        <tr><td class="n"><b>C1</b></td><td>конденсатори 100 мкФ × 2–4</td><td>на шині 5 В біля серво: гасять просідання</td></tr>
+        <tr><td class="n"><b>C1, C2</b></td><td>два конденсатори 100 мкФ паралельно (разом 200 мкФ)</td><td>на шині 5 В біля серво: гасять просідання; якщо плата все одно перезавантажується, коли серво рушає, додайте ще один-два</td></tr>
         <tr><td class="n"><b>R1</b></td><td>резистор 1 кОм</td><td>обмежує струм бази VT1</td></tr>
         <tr><td class="n"><b>VT1</b></td><td>транзистор 2N2222</td><td>ключ зумера: GPIO15 вмикає BZ1</td></tr>
         <tr><td class="n"><b>BZ1</b></td><td>пасивний зумер</td><td>звук: частоту задає ШІМ</td></tr>
@@ -577,7 +580,7 @@ pre.term .cur { background: #9ef0b0; color: #12181c; }
         <tr><td>KY-040 SW</td><td class="n">GPIO7</td><td>j40</td><td>внутрішня підтяжка (<code>GPIO_PULLUP_ENABLE</code>)</td></tr>
         <tr><td>KY-040 + / GND</td><td class="n">3V3 / GND</td><td>нижні шини</td><td>не 5&nbsp;В: інакше на входах 5&nbsp;В</td></tr>
         <tr><td>SG90 помаранчевий</td><td class="n">GPIO14</td><td>a56</td><td>LEDC таймер 0, 50&nbsp;Гц, 14 біт</td></tr>
-        <tr><td>SG90 червоний / коричневий</td><td class="n">+5 В / GND</td><td>верхні шини</td><td>2–4 × 100&nbsp;мкФ у шинах поруч</td></tr>
+        <tr><td>SG90 червоний / коричневий</td><td class="n">+5 В / GND</td><td>верхні шини</td><td>C1, C2: 2 × 100&nbsp;мкФ у шинах (39, 45)</td></tr>
         <tr><td>Зумер через 2N2222</td><td class="n">GPIO15</td><td>R 1&nbsp;кОм f61→e61, E d60 B d61 C d62</td><td>LEDC таймер 1, 10 біт; 1N4007 паралельно зумеру</td></tr>
         <tr><td>Реле через BC547B</td><td class="n">GPIO2</td><td>R3 b18–b22, C e17 B e18 E e19, R4 b13–b17</td><td>HIGH — реле ввімкнене</td></tr>
         <tr><td>LDR + 10&nbsp;кОм (класний)</td><td class="n">GPIO9</td><td>LDR g59–g60, 10&nbsp;кОм h59–h61</td><td>ADC1_CH8, 12&nbsp;дБ</td></tr>

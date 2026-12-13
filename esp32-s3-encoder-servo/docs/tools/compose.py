@@ -8,7 +8,7 @@ sch, bb, out = sys.argv[1:4]
 # Legend: what each label means (same list as the «Позначення» table on lessons/mp3, section 08).
 LEGEND = [
     ('U1', 'плата ESP32-S3 (N16R8)'), ('ENC1', 'енкодер KY-040: CLK, DT, кнопка SW'),
-    ('M1', 'сервопривід SG90, живлення 5 В'), ('C1', 'конденсатори 100 мкФ × 2–4 на шині 5 В'),
+    ('M1', 'сервопривід SG90, живлення 5 В'), ('C1, C2', '2 × 100 мкФ паралельно на шині 5 В'),
     ('R1', 'резистор 1 кОм у базу VT1'), ('VT1', 'транзистор 2N2222 — ключ зумера'),
     ('BZ1', 'пасивний зумер'), ('VD1', 'діод 1N4007 паралельно зумеру'),
     ('R3', 'резистор 10 кОм у базу VT2'), ('VT2', 'транзистор BC547B — ключ реле'),
@@ -48,7 +48,7 @@ for i, (ref, what) in enumerate(LEGEND):
     tw = d.textlength(ref, font=tag)
     d.rounded_rectangle((x0, y0, x0 + tw + 28, y0 + 40), radius=9, fill='white', outline='#9a9aa0', width=2)
     d.text((x0 + 14, y0 + 2), ref, font=tag, fill='#1d1d1f')
-    d.text((x0 + 140, y0 + 3), what, font=note, fill='#1d1d1f')
+    d.text((x0 + 170, y0 + 3), what, font=note, fill='#1d1d1f')
 y += ROW * ((len(LEGEND) + COLS - 1) // COLS) + 10
 for k, line in enumerate(LETTERS):
     d.text((24, y + 38 * k), line, font=note, fill='#6b6b70')

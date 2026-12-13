@@ -172,14 +172,16 @@
     out.wire.sSig = out.w([out.servo.pin('sig'), A('a56')], 'orange', 'gpio14', 'net-sig3');
     out.wire.sPwr = out.w([out.servo.pin('+'), A('top+57')], 'red', 'v5', 'net-5v');
     out.wire.sGnd = out.w([out.servo.pin('GND'), A('top-58')], 'brown', 'gnd', 'net-gnd');
-    const cp = A('top+45');
-    out.cap = K.part('cap-electrolytic', { parent: svg, x: cp.x, y: cp.y, rot: 90, uf: 100, volts: 16, leg: 6, title: 'Конденсатор 100 мкФ 16 В прямо в шинах (краще 2–4 паралельно): плюс у шині +5 В, мінус у шині мінус (стовпчик 45)' });
+    // C1 and C2: two 100 µF cans side by side across the top rails (+ in +5 V, − in GND), 200 µF together
+    out.caps = [39, 45].map((c, k) => K.part('cap-electrolytic', { parent: svg, ...A('top+' + c), rot: 90, uf: 100, volts: 16, leg: 6,
+      title: `C${k + 1}: конденсатор 100 мкФ 16 В прямо в шинах біля серво: довга ніжка (плюс) у шині +5 В (${c}), смужка (мінус) у шині мінус` }));
+    out.cap = out.caps[1];
     out.strip('gpio14', 'net-sig3', 56, 'top');
     const X = (c) => H(c, 'a').x;
     out.pills = () => {   // call last, so the tags sit on top of wires and parts
       const sh = out.servo.pin('shaft'), cTop = A('top+45');
       pill(svg, sh.x - 215, sh.y, 'M1 · SG90');
-      pill(svg, X(45), cTop.y - KP * 1.5, 'C1');
+      pill(svg, X(39), cTop.y - KP * 1.5, 'C1'); pill(svg, X(45), cTop.y - KP * 1.5, 'C2');
       pill(svg, X(50), A('bottom-1').y + KP * 1.9, 'U1 · ESP32-S3');
     };
     out.X = X;
