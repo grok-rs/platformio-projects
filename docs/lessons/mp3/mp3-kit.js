@@ -175,10 +175,25 @@
     const cp = A('top+45');
     out.cap = K.part('cap-electrolytic', { parent: svg, x: cp.x, y: cp.y, rot: 90, uf: 100, volts: 16, leg: 6, title: 'Конденсатор 100 мкФ 16 В прямо в шинах (краще 2–4 паралельно): плюс у шині +5 В, мінус у шині мінус (стовпчик 45)' });
     out.strip('gpio14', 'net-sig3', 56, 'top');
+    const X = (c) => H(c, 'a').x;
+    out.pills = () => {   // call last, so the tags sit on top of wires and parts
+      const sh = out.servo.pin('shaft'), cTop = A('top+45');
+      pill(svg, sh.x - 215, sh.y, 'M1 · SG90');
+      pill(svg, X(45), cTop.y - KP * 1.5, 'C1');
+      pill(svg, X(50), A('bottom-1').y + KP * 1.9, 'U1 · ESP32-S3');
+    };
+    out.X = X;
     return out;
   }
+  // Reference label like on the schematic (R1, VT1, …): a rounded tag drawn on top of everything, outside part bodies.
+  function pill(svg, x, y, txt) {
+    const g = el('g', { class: 'kb-pill', 'aria-hidden': 'true' }, svg), W = 26 + 17 * [...txt].length;
+    el('rect', { x: x - W / 2, y: y - 22, width: W, height: 44, rx: 10 }, g);
+    el('text', { x, y: y + 2, 'text-anchor': 'middle', 'dominant-baseline': 'central' }, g).textContent = txt;
+    return g;
+  }
   function frame(svg, o, yTop, yBot) {
-    const x0 = o.bb.rail('top', '+', 1).x - 230, x1 = o.bb.size.w + 10;
+    const x0 = o.bb.rail('top', '+', 1).x - 230, x1 = o.bb.size.w + 150;   // room on the right for the labels
     svg.setAttribute('viewBox', `${x0.toFixed(0)} ${yTop.toFixed(0)} ${(x1 - x0).toFixed(0)} ${(yBot - yTop).toFixed(0)}`);
     svg.style.overflow = 'hidden';
   }
@@ -210,20 +225,27 @@
     o.buz = buzzer({ parent: svg, diode: true, x: bz.x, y: bz.y - KP * 2.6, title: 'Пасивний зумер над макеткою: плюс на шину +5 В (61), мінус на колектор 2N2222 (a62); діод 1N4148 припаяний паралельно виводам, смужка до плюса' });
     o.wire.bp = w([o.buz.pin('+'), A('top+61')], 'red', 'v5', 'net-5v');
     o.wire.bm = w([o.buz.pin('-'), A('a62')], 'grey', null, null);
-    // relay key: relay module above (VCC top+15, GND top−16, IN a17), BC547B C17 B18 E19 (row d), R4 b13–b17 + a13 → top+13,
+    // relay key: relay module above (VCC top+15, GND top−16, IN a17), BC547B C17 B18 E19 (row e, so its body stays clear of R3/R4 in row b), R4 b13–b17 + a13 → top+13,
     // R3 b18–b22, GPIO2 from a38 on the lane above row a to a22
     const rm = A('top+15');
     o.relay = K.part('relay-module', { parent: svg, x: rm.x, y: rm.y - KP * 2.6, rot: -90, title: 'Модуль реле 5 В над макеткою: VCC на шину +5 В (15), GND на шину мінус (16), IN на колектор BC547B (a17)' });
     o.wire.rv = w([o.relay.pin('VCC'), A('top+15')], 'red', 'v5', 'net-5v');
     o.wire.rg = w([o.relay.pin('GND'), A('top-16')], 'black', 'gnd', 'net-gnd');
     o.wire.ri = w([o.relay.pin('IN'), A('a17')], 'green', null, null);
-    o.qrl = K.part('npn', { parent: svg, model: 'BC547B', leg: 12, legLabels: false, ...H(17, 'd'), title: 'Транзистор BC547B плоским боком до вас: C d17, B d18, E d19' });
+    o.qrl = K.part('npn', { parent: svg, model: 'BC547B', leg: 12, legLabels: false, ...H(17, 'e'), title: 'Транзистор BC547B плоским боком до вас: C e17, B e18, E e19' });
     o.r4 = K.part('resistor', { parent: svg, ohms: 10000, ...H(13, 'b'), title: 'R4 10 кОм від колектора до 5 В: b13 → b17' });
     o.r3 = K.part('resistor', { parent: svg, ohms: 10000, ...H(18, 'b'), title: 'R3 10 кОм у базу: b18 → b22' });
     o.wire.r4v = w([A('a13'), A('top+13')], 'red', 'v5', 'net-5v');
     o.wire.qre = w([A('a19'), A('top-19')], 'black', 'gnd', 'net-gnd');
     o.wire.g2 = w([A('a38'), { x: A('a38').x, y: o.laneTop }, { x: A('a22').x, y: o.laneTop }, A('a22')], 'blue', 'gpio2', 'net-sig');
     o.strip('gpio2', 'net-sig', 38, 'top'); o.strip('gpio2', 'net-sig', 22, 'top');
+    o.pills();
+    const X = o.X, Y = (r) => H(1, r).y, bp = o.buz.pin('+'), rv = o.relay.pin('VCC'), ec = o.enc.pin('CLK');
+    pill(svg, X(13.9), Y('d'), 'R4'); pill(svg, X(24.6), Y('b'), 'R3'); pill(svg, X(21.8), Y('d'), 'VT2');
+    pill(svg, rv.x + KP * 10.5, rv.y - KP * 7, 'K1 · реле');
+    pill(svg, X(66.2), Y('b'), 'VT1'); pill(svg, X(66.2), Y('g'), 'R1');
+    pill(svg, bp.x + KP * 4.8, bp.y - 150, 'BZ1'); pill(svg, bp.x + KP * 4.8, bp.y - 54, 'VD1');
+    pill(svg, ec.x + KP * 11.5, ec.y + KP * 4, 'ENC1 · KY-040');
     frame(svg, o, o.servo.pin('shaft').y - 230, ey + 340);
     return o;
   }
@@ -239,6 +261,8 @@
     o.wire.lv = w([J(60), A('bottom+60')], 'orange', 'v33', 'net-3v3');
     o.wire.lg = w([J(61), A('bottom-61')], 'black', 'gnd', 'net-gnd');
     o.strip('gpio9', 'net-sig', 48); o.strip('gpio9', 'net-sig', 59); o.strip('gpio14', 'net-sig3', 53);
+    o.pills();
+    pill(svg, o.X(66.4), H(1, 'f').y, 'LDR'); pill(svg, o.X(67.2), H(1, 'h').y, '10 кОм');
     frame(svg, o, o.servo.pin('shaft').y - 230, A('bottom-1').y + 120);
     return o;
   }
