@@ -1155,21 +1155,24 @@ function buildBench(host) {
   K.route(g2, [v33, railP], 'orange');
   const gndA = at('a' + COLS.v33), railG = at('top-' + COLS.v33);
   K.route(g2, [gndA, railG], 'black');
-  // 3 · LDR: legs in 30i (middle point) and 31i; column 31 → bottom «+»
-  const g3 = grp(3), l0 = at('i' + N), LEG = 4;
+  // 3 · LDR: legs in 30j (middle point) and 31j, low enough that its light halo stays clear of R2's lead in 30f;
+  //     column 31 (31g) → bottom «+»: right past the LDR, down to the lane under row j, left, down into rail column 31
+  const g3 = grp(3), l0 = at('j' + N), LEG = 4;
   BENCH.ldr = K.part('ldr', { parent: g3, x: l0.x, y: l0.y, leg: LEG, title: 'Фоторезистор GL5528' });
-  const ldrJ = at('j' + Q), railPl = at('bottom+' + Q);
-  K.route(g3, [ldrJ, railPl], 'orange');
+  const laneY = bb.hole(1, 'j').y + P * 1.15, plusX = bb.hole(Q + 2, 'g').x;
+  const ldrJ = at('g' + Q), railPl = at('bottom+' + Q);
+  const plusRoute = [ldrJ, { x: plusX, y: ldrJ.y }, { x: plusX, y: laneY }, { x: railPl.x, y: laneY }, railPl];
+  K.route(g3, plusRoute, 'orange');
   LDR_X = l0.x + P / 2; LDR_Y = l0.y - LEG - 30;
   // 4 · R2 10 kΩ bridges the trench: 30f (middle point) → 30c; 30a → top «−»
   const g4 = grp(4), r0 = at('f' + N), r1 = at('c' + N);
   BENCH.res = K.part('resistor', { parent: g4, x: r0.x, y: r0.y, rot: -90, ohms: 10000, span: 5, title: 'Резистор 10 кОм' });
   const rA = at('a' + N), railNr = at('top-' + N);
   K.route(g4, [rA, railNr], 'black');
-  // 5 · GPIO4 (j7) → middle point (j30): down to the lane between row j and the bottom rails, along it, up
-  const g5 = grp(5), gpioJ = at('j' + COLS.gpio), nodeJ = at('j' + N);
-  const laneY = bb.hole(1, 'j').y + P * 1.15;
-  K.route(g5, [gpioJ, { x: gpioJ.x, y: laneY }, { x: nodeJ.x, y: laneY }, nodeJ], 'yellow');
+  // 5 · GPIO4 (j7) → middle point (30g): down to the lane between row j and the bottom rails, along it to column 28,
+  //     up to row g and right into 30g (left of the LDR)
+  const g5 = grp(5), gpioJ = at('j' + COLS.gpio), nodeJ = at('g' + N), upX = bb.hole(N - 2, 'g').x;
+  K.route(g5, [gpioJ, { x: gpioJ.x, y: laneY }, { x: upX, y: laneY }, { x: upX, y: nodeJ.y }, nodeJ], 'yellow');
   // 6 · UT136C+ on V⎓ above the breadboard; the tips sit on R2's bare legs: red on the lower one (middle point, 30f),
   // black on the upper one (30c, GND through the black jumper). Each lead leaves on its own side, so they never cross.
   const g6 = grp(6);
@@ -1187,12 +1190,12 @@ function buildBench(host) {
   // current: 3V3 → «+» → LDR → middle point → R2 → «−» → GND (R1)
   const pin3 = at('i' + COLS.v33), pinG = at('b' + COLS.v33), ldrTop = LDR_Y + 12;
   svg.querySelector('#flowBench').setAttribute('d', 'M' + [
-    pin3, v33, railP, railPl, ldrJ, { x: ldrJ.x, y: ldrTop }, { x: l0.x, y: ldrTop }, r0, r1, rA, railNr, railG, gndA, pinG,
+    pin3, v33, railP, ...plusRoute.slice().reverse(), { x: ldrJ.x, y: ldrTop }, { x: l0.x, y: ldrTop }, r0, r1, rA, railNr, railG, gndA, pinG,
   ].map(xy).join(' L'));
   // labels outside the hardware or beside the parts (theme colours)
   const lab = layer('labelLayer'), bbBottom = bb.size.h;
-  chip(lab, LDR_X + 1.9 * P, LDR_Y + 0.95 * P, 'LDR', 'start');
-  chip(lab, r0.x + 1.9 * P, r0.y + 0.3 * P, 'R2 10 кОм', 'start');
+  chip(lab, plusX + 1.1 * P, LDR_Y + 0.9 * P, 'LDR', 'start');      // right of the orange «+» jumper
+  chip(lab, plusX + 1.1 * P, r0.y + 0.9 * P, 'R2 10 кОм', 'start'); // below the red probe's tip
   chip(lab, v33.x + 10, bbBottom + 34, '3V3', 'end');
   chip(lab, gpioJ.x - 10, bbBottom + 34, 'GPIO4', 'start');
   chip(lab, gndA.x, -34, 'GND');
@@ -1483,9 +1486,9 @@ $$('[data-preset]').forEach(b => b.addEventListener('click', () => {
 const ASM = [
   'Ставимо плату в макетку: гребінка з 3V3 … GND — у ряд <b>i</b> (стовпчики 4–25, 3V3 у стовпчику 4), друга гребінка — у ряд <b>b</b>. Вільними лишаються ряди <b>j</b> і <b>a</b>: через них і підключаємося до пінів. Кожні п’ять отворів f–j (і a–e) в одному стовпчику з’єднані між собою всередині макетки.',
   'Живлення на шини: <b>3V3</b> (j4) — помаранчевим дротом на нижню «+», <b>GND</b> (a4, пін GND правої гребінки) — чорним на верхню «−». Шини WB-102 розірвані посередині (між стовпчиками 31 і 33), тож уся схема стоїть на лівих половинах.',
-  '<b>LDR</b>: ніжки в отвори 30i і 31i. Стовпчик 31 помаранчевою перемичкою (j31) — до нижньої «+». Полярності немає: LDR — звичайний резистор, тільки «світлочутливий».',
+  '<b>LDR</b>: ніжки в отвори 30j і 31j. Стовпчик 31 помаранчевою перемичкою (g31) — повз LDR праворуч і вниз до нижньої «+». Полярності немає: LDR — звичайний резистор, тільки «світлочутливий».',
   '<b>10 кОм</b> (коричневий-чорний-помаранчевий) стоїть через канавку: 30f → 30c. Стовпчик 30 зверху (a30) — чорним до верхньої «−». Подільник замкнувся, і тепер тече струм.',
-  'Середня точка (стовпчик 30, отвори f–j) — жовтим дротом до <b>GPIO4</b> (j7): униз, уздовж смужки під рядом j, угору в j30. Саме тут АЦП «підглядає» за напругою.',
+  'Середня точка (стовпчик 30, отвори f–j) — жовтим дротом до <b>GPIO4</b> (j7): униз, уздовж смужки під рядом j, угору біля стовпчика 28 і праворуч у g30. Саме тут АЦП «підглядає» за напругою.',
   'Перевірка мультиметром UT136C+ на V⎓: червоний щуп — на нижню ніжку резистора (середня точка), чорний — на верхню (GND). Закрийте LDR долонею — напруга має впасти. Тепер можна підключати USB-C і прошивати.',
 ];
 function setAsm(n) {

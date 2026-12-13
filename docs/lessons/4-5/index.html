@@ -590,7 +590,7 @@ dig_H6 = (int8_t)c2[6];                            // 0xE7</code></pre>
         </svg>
       </div>
       <div class="view" data-view="bb">
-        <svg id="bb-spi" class="kit-bench bb-spi" viewBox="-140 -360 1800 1080" role="img" aria-label="Макетка з YD-ESP32-S3: ліва гребінка в ряду i зі стовпчика 28 (3V3 у 28, GPIO10 у 43, GPIO11 у 44, GPIO12 у 45, GPIO13 у 46, GND у 49). Під макеткою модуль BME280 виводами вгору: VCC, GND, SCL, SDA, CSB, SDO під стовпчиками 36–41. Червоний дріт з j28 на VCC, чорний з GND модуля на нижню шину мінус, чорний з j49 на ту саму шину. Помаранчевий з j43 на CSB, синій з j44 на SDA, жовтий з j45 на SCL, фіолетовий з j46 на SDO."></svg>
+        <svg id="bb-spi" class="kit-bench bb-spi" data-allow-crossings="3" viewBox="-140 -360 1800 1080" role="img" aria-label="Макетка з YD-ESP32-S3: ліва гребінка в ряду i зі стовпчика 28 (3V3 у 28, GPIO10 у 43, GPIO11 у 44, GPIO12 у 45, GPIO13 у 46, GND у 49). Під макеткою модуль BME280 виводами вгору: VCC, GND, SCL, SDA, CSB, SDO під стовпчиками 36–41. Червоний дріт з j28 на VCC, чорний з GND модуля на нижню шину мінус, чорний з j49 на ту саму шину. Помаранчевий з j43 на CSB, синій з j44 на SDA, жовтий з j45 на SCL, фіолетовий з j46 на SDO."></svg>
       </div>
       <figcaption>Наведіть або торкніться дроту: той самий вузол підсвітиться на обох видах.</figcaption>
     </figure>
@@ -1390,10 +1390,12 @@ document.addEventListener('study:ready', () => {
     out.wire.v33 = w(via(J(C.v33), P.VCC, 0), 'red', 'v33', 'net-3v3');
     out.wire.bgnd = w([P.GND, A('bottom-37')], 'black', 'gnd', 'net-gnd');
     out.wire.gnd = w([J(C.gnd), A('bottom-' + C.gnd)], 'black', 'gnd', 'net-gnd');
-    out.wire.miso = w(via(J(C.g13), fault === 'swap' ? P.SDA : P.SDO, 1), 'purple', 'miso', 'net-sig3');
-    out.wire.cs = w(via(J(C.g10), P.CSB, 2), 'orange', 'cs', 'net-in');
-    out.wire.mosi = w(via(J(C.g11), fault === 'swap' ? P.SDO : P.SDA, 3), 'blue', 'mosi', 'net-sig2');
-    out.wire.sck = w(via(J(C.g12), P.SCL, 4), 'yellow', 'sck', 'net-sig');
+    // MISO (rightmost GPIO, rightmost pin) takes the deepest lane and crosses nothing. GPIO10…12 → CSB, SDA, SCL run in
+    // the opposite order to the module's pins, so those three must cross: no flat routing avoids it.
+    out.wire.cs = w(via(J(C.g10), P.CSB, 1), 'orange', 'cs', 'net-in');
+    out.wire.mosi = w(via(J(C.g11), fault === 'swap' ? P.SDO : P.SDA, 2), 'blue', 'mosi', 'net-sig2');
+    out.wire.sck = w(via(J(C.g12), P.SCL, 3), 'yellow', 'sck', 'net-sig');
+    out.wire.miso = w(via(J(C.g13), fault === 'swap' ? P.SDA : P.SDO, 4), 'purple', 'miso', 'net-sig3');
     const x0 = A('a17').x, x1 = A('a58').x, yT = A('a1').y - KP * 5.6, yB = oy + 5.4 * KP;
     svg.setAttribute('viewBox', `${x0.toFixed(0)} ${yT.toFixed(0)} ${(x1 - x0).toFixed(0)} ${(yB - yT).toFixed(0)}`);
     svg.style.overflow = 'hidden';

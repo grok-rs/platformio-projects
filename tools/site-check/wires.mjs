@@ -160,7 +160,12 @@ const MEASURE = `(() => {
       if (W.some((w) => w.pts.some((q) => inBox(q, A.r, -1)))) labels.push('«' + A.t.textContent.trim().slice(0, 14) + '» on a wire');
       for (const p of parts) { const r = (p.querySelector(':scope > .kit-sh') || p).getBoundingClientRect(); const ov = Math.max(0, Math.min(A.r.right, r.right) - Math.max(A.r.left, r.left)) * Math.max(0, Math.min(A.r.bottom, r.bottom) - Math.max(A.r.top, r.top)); if (ov > A.r.width * A.r.height * 0.04) { labels.push('«' + A.t.textContent.trim().slice(0, 14) + '» on ' + name(p)); break; } }
     }
-    out.push({ svg: label || '(svg)', wires: W.length, crossings, overParts, diagonal, labels, bodies });
+    // A drawing may declare crossings it cannot avoid (pin order on a real module is reversed): data-allow-crossings="N".
+    // Exactly up to N are accepted and reported as allowed; any more fail as usual.
+    const allow = +(svg.dataset.allowCrossings || 0);
+    const allowed = crossings.length <= allow ? crossings.length : 0;
+    if (allowed) crossings = [];
+    out.push({ svg: (label || '(svg)') + (allowed ? ' [' + allowed + ' crossing(s) allowed by data-allow-crossings]' : ''), wires: W.length, crossings, overParts, diagonal, labels, bodies });
   }
   return out;
 })()`;

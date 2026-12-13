@@ -206,7 +206,7 @@
         $('#lb-o-br').textContent = st.dead ? '0 %' : br > 100 ? 'понад 100 %' : fmt.num(br, 0) + ' %';
         $('#lb-heat').setAttribute('opacity', Math.min(0.95, pr / 0.25).toFixed(2));
         // thermometer max mark (per colour)
-        const tx = (T) => 242 + Math.min(1, (T - TA) / (TBREAK - TA)) * 106;
+        const tx = (T) => 264 + Math.min(1, (T - TA) / (TBREAK - TA)) * 84;
         $('#lb-thmax').setAttribute('d', `M${tx(led.tj)} 224V244`);
         const msg = note(s);
         if (msg !== lastMsg) { $('#lb-note').textContent = msg; lastMsg = msg; }
@@ -306,8 +306,8 @@
         $('#lb-glow').setAttribute('opacity', g.toFixed(2));
         $('#lb-glow').setAttribute('r', (24 + 16 * Math.min(1.5, I / led.imax)).toFixed(1));
         real.glow(g);
-        const tx = 242 + Math.min(1, (st.Tj - TA) / (TBREAK - TA)) * 106;
-        $('#lb-thf').setAttribute('width', Math.max(4, tx - 240).toFixed(1));
+        const tx = 264 + Math.min(1, (st.Tj - TA) / (TBREAK - TA)) * 84;
+        $('#lb-thf').setAttribute('width', Math.max(4, tx - 262).toFixed(1));
         $('#lb-thf').setAttribute('fill', st.Tj > led.tj ? 'var(--bad)' : 'var(--hi)');
         $('#lb-tht').textContent = fmt.num(st.Tj, 0) + ' °C';
         $('#lb-o-tj').textContent = fmt.num(st.Tj, 0) + ' °C';

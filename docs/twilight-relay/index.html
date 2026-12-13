@@ -1158,10 +1158,10 @@ function buildBench(svg) {
   const railT = bb.rail('top', '+', 60);
   const pm = K.part('power-module', { parent: gPm, x: railT.x, y: railT.y, title: 'Модуль живлення MB102' });
   pm.set({ on: true, top: 'OFF', bottom: '5V' });
-  // R1 LDR: legs in 39e (to «+») and 40e (middle point), face over rows c–d
-  const gR1 = group('R1', 3), l0 = H(39, 'e');
-  const ldr = K.part('ldr', { parent: gR1, x: l0.x, y: l0.y, leg: 4, title: 'Фоторезистор GL5528' });
-  const ldrFace = { x: l0.x + P / 2, y: l0.y - 34 };
+  // R1 LDR: legs in 39e (to «+») and 40e (middle point), bent down so its face lies over the trench, clear of R2 in row b
+  const gR1 = group('R1', 3), l0 = H(39, 'e'), l1 = H(40, 'e');
+  const ldr = K.part('ldr', { parent: gR1, x: l1.x, y: l1.y, rot: 180, leg: 4, title: 'Фоторезистор GL5528' });
+  const ldrFace = { x: l0.x + P / 2, y: l0.y + 34 };
   // resistors (horizontal, top view)
   const res = (id, asm, c1, c2, row, ohms) => {
     const g = group(id, asm), p = H(c1, row);
@@ -1271,10 +1271,10 @@ function buildBench(svg) {
   chip(lab, col(3), bot, 'GND');
   chip(lab, col(20), bot, 'GPIO2');
   const trench = (H(1, 'e').y + H(1, 'f').y) / 2;
-  chip(lab, ldrFace.x + 1.55 * P, ldrFace.y + 0.95 * P, 'R1 LDR', 'start');
+  chip(lab, col(41), H(1, 'd').y, 'R1 LDR', 'start');               // right of the LDR's legs, under R2
   chip(lab, col(44) + 0.2 * P, mR2.y, 'R2 10к', 'start');
-  chip(lab, col(32.7), trench, 'R3 10к');
-  chip(lab, col(39.1), trench, 'R4 10к');
+  chip(lab, col(34), H(1, 'i').y + 2, 'R3 10к');                // under R3 (row g left of R4 carries R4's label)
+  chip(lab, col(34.6), H(1, 'g').y - 4, 'R4 10к', 'end');       // beside R4's left end (the LDR hangs over its right end)
   chip(lab, col(33), H(1, 'c').y + 0.3 * P, 'VT1 BC547B');
   chip(lab, col(45) - 0.4 * P, trench, 'R5 220');
   chip(lab, ledTop.x + 1.4 * P, ledTop.y + 1.2 * P, 'LED1', 'start');

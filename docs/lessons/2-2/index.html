@@ -2057,7 +2057,8 @@ document.addEventListener('study:ready', () => {
   // split: true — the real WB-102 has its rails split between columns 31 and 33 (the crop keeps the real column numbers)
   const bb = K.part('breadboard', { parent: bbSvg, cols: 57, split: true, title: 'Макетна плата WB-102 (показано 57 стовпчиків), шини розірвані між стовпчиками 31 і 33' });
   const P = (c, r) => bb.hole(c, r), BA = (n) => bb.at(n);
-  K.part('power-module', { parent: bbSvg, ...bb.rail('top', '+', 1), title: 'Модуль живлення MB102 на лівому краї: верхня перемичка OFF, нижня 5 В' }).set({ top: 'OFF', bottom: '5V' });
+  const pmAt = bb.rail('top', '+', 1);
+  K.part('power-module', { parent: bbSvg, ...pmAt, title: 'Модуль живлення MB102 на лівому краї: верхня перемичка OFF, нижня 5 В' }).set({ top: 'OFF', bottom: '5V' });
   // column strips and the rails, invisible until their net is highlighted
   const NETC = { gpio5: 'var(--nsig)', base: 'var(--nsig2)', coll: 'var(--nsig3)', gnd: 'var(--ngnd)', v5: 'var(--n5)', ledk: 'var(--muted)' };
   const strip = (net, a, b2) => svgEl('rect', { class: 'kstrip', 'data-net': net, x: Math.min(a.x, b2.x) - 13, y: Math.min(a.y, b2.y) - 13,
@@ -2088,7 +2089,9 @@ document.addEventListener('study:ready', () => {
   const jBrG = kw([BA('top-31'), BA('top-33')], 'black', 'gnd', 'Перемичка через розрив верхньої шини мінус: стовпчик 31 → 33');
   const below = bb.size.h + 46;
   kvText(bbSvg, P(26, 'j').x, below, 'ESP32-S3', '', 'middle');
-  kvText(bbSvg, 60, below, 'MB-102 · 5 В', '', 'middle');
+  // the MB-102 overhangs the breadboard's bottom edge, so its label goes above the module (its top edge is 48 above the
+  // «+» pin), in the free top-left corner
+  kvText(bbSvg, pmAt.x, pmAt.y - 48 - 24, 'MB-102 · 5 В', '', 'middle');
   // part labels in clear spots of unused strips: R1 / R2 just below the trench on either side of R1, Q1 left of its body
   kvText(bbSvg, P(44, 'g').x, P(1, 'g').y + 12, 'R1', '', 'middle');
   kvText(bbSvg, P(49, 'g').x, P(1, 'g').y + 12, 'R2', '', 'middle');
