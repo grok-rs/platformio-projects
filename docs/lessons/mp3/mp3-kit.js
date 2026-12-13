@@ -117,7 +117,7 @@
       circ(g, cx, cy, 44, '#2a2a2d');
       circ(g, cx, cy, 8, '#000');
       text(g, cx - 36, cy - 36, '+', { size: 18 });
-      if (o.diode) {   // 1N4148 across the leads, band (cathode) on the + lead
+      if (o.diode) {   // 1N4007 across the leads, band (cathode) on the + lead
         rect(g, -3, -62, P + 6, 16, '#c96a3a', { rx: 7, opacity: 0.85, stroke: '#7a3a1a', 'stroke-width': 1.5 });
         rect(g, 2, -62, 5, 16, '#222');
       }
@@ -173,7 +173,7 @@
     out.wire.sPwr = out.w([out.servo.pin('+'), A('top+57')], 'red', 'v5', 'net-5v');
     out.wire.sGnd = out.w([out.servo.pin('GND'), A('top-58')], 'brown', 'gnd', 'net-gnd');
     const cp = A('top+45');
-    out.cap = K.part('cap-electrolytic', { parent: svg, x: cp.x, y: cp.y, rot: 90, uf: 470, volts: 16, leg: 6, title: 'Конденсатор 470 мкФ 16 В прямо в шинах: плюс у шині +5 В, мінус у шині мінус (стовпчик 45)' });
+    out.cap = K.part('cap-electrolytic', { parent: svg, x: cp.x, y: cp.y, rot: 90, uf: 100, volts: 16, leg: 6, title: 'Конденсатор 100 мкФ 16 В прямо в шинах (краще 2–4 паралельно): плюс у шині +5 В, мінус у шині мінус (стовпчик 45)' });
     out.strip('gpio14', 'net-sig3', 56, 'top');
     return out;
   }

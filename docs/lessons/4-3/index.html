@@ -126,7 +126,7 @@ pre.code { font-size: 13px; }
     <p class="lead">У 4.2 ми навчилися знаходити пристрій на шині. Тепер з ним треба говорити: вибрати регістр, прочитати кілька байтів одним запитом і правильно їх розшифрувати. Розберемося, чому одну адресу пишуть то 0x3C, то 0x78, як годинник DS1307 зберігає 59 секунд у байті 0x59, чому порядок байтів визначає датчик, а не I²C, і як малювати на SSD1306, який нічого не віддає назад. Наприкінці ESP32-S3 показує годинник на OLED.</p>
     <ul class="chips" aria-label="Про урок">
       <li><span class="chip"><span class="k">≈</span> 35 хв читання</span></li>
-      <li><a class="chip" href="#lab">Потрібно: ESP32-S3, OLED SSD1306 128×64, модуль DS1307, 2 × 4,7 кОм</a></li>
+      <li><a class="chip" href="#lab">Потрібно: ESP32-S3, OLED SSD1306 128×64, модуль DS1307, 2 × 10 кОм</a></li>
       <li><a class="chip" href="../4-2/">Спершу: урок 4.2 · I²C</a></li>
       <li><a class="chip" href="../4-1/">Урок 4.1 · UART</a></li>
     </ul>
@@ -533,7 +533,7 @@ HAL_I2C_Master_Transmit(&amp;hi2c1, OLED_ADDR, init_cmds, sizeof(init_cmds), 50)
     <p><b>Обережно з модулем.</b> На поширених модулях «Tiny RTC» на платі стоять свої резистори підтяжки SDA/SCL до VCC модуля, тобто до 5&nbsp;В<sup class="cite" data-fact="4-3-tinyrtc-pullups"></sup>. Перевірте мультиметром: на SDA модуля без проводів до ESP32 не має бути 5&nbsp;В. Якщо є — зніміть ці два резистори або живіть модуль так, щоб підтяжки йшли на 3,3&nbsp;В. Простіший шлях — модуль на DS3231: він працює від 2,3–5,5&nbsp;В, має ту саму адресу 0x68 і ті самі регістри часу 00h–06h<sup class="cite" data-fact="4-3-ds3231"></sup>.</p>
     <figure class="dual wide" id="dual-i2c" data-nets="sda=SDA · GPIO8; scl=SCL · GPIO9; v33=3V3; v5=5V (лише живлення DS1307); gnd=GND">
       <div class="view" data-view="sch">
-        <svg viewBox="0 0 420 330" role="img" aria-label="Схема: U1 ESP32-S3 ліворуч. GPIO8 — лінія SDA, GPIO9 — лінія SCL. Резистори R1 і R2 по 4,7 кОм підтягують SDA і SCL до 3V3. Праворуч U2 — OLED SSD1306, живлення 3V3, і U3 — модуль DS1307, живлення 5V. SDA і SCL обох модулів з'єднано з лініями шини, GND спільна.">
+        <svg viewBox="0 0 420 330" role="img" aria-label="Схема: U1 ESP32-S3 ліворуч. GPIO8 — лінія SDA, GPIO9 — лінія SCL. Резистори R1 і R2 по 10 кОм підтягують SDA і SCL до 3V3. Праворуч U2 — OLED SSD1306, живлення 3V3, і U3 — модуль DS1307, живлення 5V. SDA і SCL обох модулів з'єднано з лініями шини, GND спільна.">
           <rect class="sch-w" x="6" y="40" width="70" height="250" rx="3"/>
           <text class="sch-ref" x="6" y="30">U1 · ESP32-S3</text>
           <!-- 3V3 rail -->
@@ -543,9 +543,9 @@ HAL_I2C_Master_Transmit(&amp;hi2c1, OLED_ADDR, init_cmds, sizeof(init_cmds), 50)
           <path class="sch-w net-3v3" data-net="v33" d="M140 20H170M200 20V40"/>
           <!-- pull-ups -->
           <use class="sch-sym" href="#res" x="170" y="20" transform="rotate(90 170 20)"/>
-          <text class="sch-ref" x="162" y="48" text-anchor="end">R1</text><text class="sch-val" x="162" y="64" text-anchor="end">4,7к</text>
+          <text class="sch-ref" x="162" y="48" text-anchor="end">R1</text><text class="sch-val" x="162" y="64" text-anchor="end">10к</text>
           <use class="sch-sym" href="#res" x="200" y="40" transform="rotate(90 200 40)"/>
-          <text class="sch-ref" x="208" y="72">R2</text><text class="sch-val" x="208" y="88">4,7к</text>
+          <text class="sch-ref" x="208" y="72">R2</text><text class="sch-val" x="208" y="88">10к</text>
           <!-- SDA -->
           <use class="sch-sym net-sig" data-net="sda" href="#mcu-pin" x="96" y="130" transform="rotate(180 96 130)"/>
           <text class="sch-pin net-sig" data-net="sda" x="70" y="135" text-anchor="end">8</text>
@@ -626,7 +626,7 @@ HAL_I2C_Master_Transmit(&amp;hi2c1, OLED_ADDR, init_cmds, sizeof(init_cmds), 50)
   <section class="hs" id="lab">
     <h2><span class="n">09</span> Домашнє завдання: I²C годинник</h2>
     <p>Завдання LMS: ініціалізувати дисплей SSD1306 128×64; читати поточний час із DS1307; показувати час як <b>HH:MM:SS</b> (15:33:59) і дату як <b>EEE DD.MM.YYYY</b> (Sat 14.02.2026); оновлювати екран щонайменше раз на секунду; код структурований — окремі функції для ініціалізації, читання часу й оновлення екрана. Опційно: DS18B20 і температура під часом; анімація секунд (прогрес-бар, крапки); години й хвилини жирним, решта звичайним. Код і результат — на GitHub, у назві репозиторію, гілки чи коміту — номер модуля й уроку, посилання — у LMS.</p>
-    <p>Потрібно: YD-ESP32-S3, OLED SSD1306 128×64 на I²C, модуль DS1307 (або DS3231) з батарейкою CR2032, два резистори 4,7&nbsp;кОм (якщо на модулях немає своїх підтяжок до 3,3&nbsp;В), макетка, дроти. Бажано — логічний аналізатор на GPIO8/9. Наступне ДЗ (4.4) додасть на цей самий екран дані BME280, тож функції пишіть так, щоб у кадрі лишалось місце знизу.</p>
+    <p>Потрібно: YD-ESP32-S3, OLED SSD1306 128×64 на I²C, модуль DS1307 (або DS3231) з батарейкою CR2032, два резистори 10&nbsp;кОм (з набору курсу; 4,7&nbsp;кОм теж годиться) (якщо на модулях немає своїх підтяжок до 3,3&nbsp;В), макетка, дроти. Бажано — логічний аналізатор на GPIO8/9. Наступне ДЗ (4.4) додасть на цей самий екран дані BME280, тож функції пишіть так, щоб у кадрі лишалось місце знизу.</p>
     <div class="note"><b>Стан коду.</b> Готового проєкту в репозиторії ще немає. Нижче — опорний скелет для ESP-IDF: ми <b>зібрали його без попереджень</b> на ESP-IDF 6.1 у PlatformIO, але <b>на платі не запускали</b>. Це підказка до структури, а не здана робота.</div>
     <h3>План</h3>
     <ol>
@@ -687,7 +687,7 @@ static void bus_init(void) {
         .scl_io_num = PIN_SCL,
         .clk_source = I2C_CLK_SRC_DEFAULT,
         .glitch_ignore_cnt = 7,
-        .flags.enable_internal_pullup = false,  // зовнішні 4,7 кОм до 3V3
+        .flags.enable_internal_pullup = false,  // зовнішні 10 кОм до 3V3
     };
     i2c_master_bus_handle_t h;
     ESP_ERROR_CHECK(i2c_new_master_bus(&amp;bus, &amp;h));

@@ -112,7 +112,7 @@ pre.code { font-size: 13px; }
     <p class="lead">Дисплей, годинник і пам'ять на одній парі дротів. Розберемося, чому лінії I²C тільки тягнуть до нуля, а одиницю дають резистори, як майстер починає обмін, називає адресу й отримує ACK або NACK, чому від номіналу підтяжки залежить, чи встигне фронт, і що показує сканер шини. Домашнє завдання — письмовий план ініціалізації дисплея SSD1306.</p>
     <ul class="chips" aria-label="Про урок">
       <li><span class="chip"><span class="k">≈</span> 35 хв читання</span></li>
-      <li><a class="chip" href="#circuit">Потрібно: ESP32-S3, OLED SSD1306, модуль Tiny RTC, 2 × 4,7 кОм</a></li>
+      <li><a class="chip" href="#circuit">Потрібно: ESP32-S3, OLED SSD1306, модуль Tiny RTC, 2 × 10 кОм</a></li>
       <li><a class="chip" href="../4-1/">Спершу: урок 4.1 · UART</a></li>
       <li><a class="chip" href="../1-4/">Урок 1.4 · підтяжки</a></li>
     </ul>
@@ -510,9 +510,9 @@ ESP_ERROR_CHECK(i2c_master_transmit_receive(rtc, &amp;reg, 1, &amp;sec, 1, 100))
   <!-- ============================================================ 08 circuit -->
   <section class="hs" id="circuit">
     <h2><span class="n">08</span> Схема і макетка</h2>
-    <p>Шина: <b>GPIO8 → SDA</b>, <b>GPIO9 → SCL</b>, по резистору 4,7&nbsp;кОм від кожної лінії до 3V3. OLED живиться від 3V3. Модуль Tiny RTC — від <b>5V</b>: DS1307 працює лише від 4,5–5,5&nbsp;В, а від 3,3&nbsp;В (з батареєю 3&nbsp;В) на I²C просто не відповідає: вважає, що живлення зникло, і переходить на батарею<sup class="cite" data-fact="4-2-ds1307-supply-speed"></sup><sup class="cite" data-fact="4-2-ds1307-vpf"></sup>. GND усіх трьох — спільна. GPIO8 і GPIO9 вільні на YD-ESP32-S3 і не конфліктують із GPIO15 (LED), GPIO21 (кнопка) і GPIO17/18 (UART1) з попередніх уроків. Якщо у вас на GPIO9 лишився фоторезистор із міні-проєкту 3, зніміть його.</p>
+    <p>Шина: <b>GPIO8 → SDA</b>, <b>GPIO9 → SCL</b>, по резистору 10&nbsp;кОм від кожної лінії до 3V3 (з набору курсу; 4,7&nbsp;кОм теж годиться; на 100&nbsp;кГц і короткій шині 10&nbsp;кОм вистачає — перевірте у віджеті «Підтяжка × ємність» вище). OLED живиться від 3V3. Модуль Tiny RTC — від <b>5V</b>: DS1307 працює лише від 4,5–5,5&nbsp;В, а від 3,3&nbsp;В (з батареєю 3&nbsp;В) на I²C просто не відповідає: вважає, що живлення зникло, і переходить на батарею<sup class="cite" data-fact="4-2-ds1307-supply-speed"></sup><sup class="cite" data-fact="4-2-ds1307-vpf"></sup>. GND усіх трьох — спільна. GPIO8 і GPIO9 вільні на YD-ESP32-S3 і не конфліктують із GPIO15 (LED), GPIO21 (кнопка) і GPIO17/18 (UART1) з попередніх уроків. Якщо у вас на GPIO9 лишився фоторезистор із міні-проєкту 3, зніміть його.</p>
     <figure>
-      <svg viewBox="0 0 520 300" role="img" aria-label="Схема: U1 ESP32-S3 ліворуч. GPIO8 — лінія SDA, GPIO9 — лінія SCL, обидві йдуть праворуч до двох модулів. Резистори R1 і R2 по 4,7 кілоом з'єднують SDA і SCL з шиною 3,3 вольта. U2 — модуль OLED SSD1306, живлення 3,3 вольта. U3 — модуль Tiny RTC з DS1307 і AT24C32, живлення 5 вольт; власні підтяжки модуля до 5 вольт позначено як ті, що треба прибрати. Земля спільна.">
+      <svg viewBox="0 0 520 300" role="img" aria-label="Схема: U1 ESP32-S3 ліворуч. GPIO8 — лінія SDA, GPIO9 — лінія SCL, обидві йдуть праворуч до двох модулів. Резистори R1 і R2 по 10 кілоом з'єднують SDA і SCL з шиною 3,3 вольта. U2 — модуль OLED SSD1306, живлення 3,3 вольта. U3 — модуль Tiny RTC з DS1307 і AT24C32, живлення 5 вольт; власні підтяжки модуля до 5 вольт позначено як ті, що треба прибрати. Земля спільна.">
         <rect class="sch-w" x="10" y="40" width="80" height="220" rx="3"/>
         <text class="sch-ref" x="10" y="30">U1 · ESP32-S3</text>
         <text class="sch-pin net-3v3" x="84" y="64" text-anchor="end">3V3</text>
@@ -533,7 +533,7 @@ ESP_ERROR_CHECK(i2c_master_transmit_receive(rtc, &amp;reg, 1, &amp;sec, 1, 100))
         <path class="sch-w net-3v3" d="M166 60V80"/><rect class="sch-w" x="158" y="80" width="16" height="44"/><path class="sch-w net-sig" d="M166 124V190"/>
         <text class="sch-ref" x="112" y="104" text-anchor="end">R1</text>
         <text class="sch-ref" x="180" y="100">R2</text>
-        <text class="sch-val" x="180" y="118">4,7 кОм</text>
+        <text class="sch-val" x="180" y="118">10 кОм</text>
         <g fill="var(--ink)"><circle cx="130" cy="60" r="3.5"/><circle cx="166" cy="60" r="3.5"/><circle cx="130" cy="150" r="3.5"/><circle cx="166" cy="190" r="3.5"/></g>
         <!-- OLED -->
         <path class="sch-w net-3v3" d="M290 60V110"/><path class="sch-w net-sig2" d="M302 150V110"/><path class="sch-w net-sig" d="M314 190V110"/><path class="sch-w net-gnd" d="M326 240V110"/>
